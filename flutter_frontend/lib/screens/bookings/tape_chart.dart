@@ -111,7 +111,7 @@ class _TapeChartState extends ConsumerState<TapeChart>
                     const Expanded(
                       child: Text(
                         'Draft bookings',
-                        style: TextStyle(color: AppTheme.heading, fontSize: 17, fontWeight: FontWeight.w800),
+                        style: TextStyle(color: AppTheme.heading, fontSize: 17, fontWeight: FontWeight.w700),
                       ),
                     ),
                     IconButton(
@@ -497,12 +497,13 @@ class _TapeChartState extends ConsumerState<TapeChart>
     }
   }
 
+  // Returning to the app (alt-tab, another window) deliberately does nothing:
+  // re-snapping to today reset the window and made today flash at the far right
+  // before jumping left, and it threw away where the desk had scrolled to. The
+  // chart now stays exactly where it was left. Today is still the landing spot
+  // on first open and when coming back from a pushed screen ([didPopNext]).
   @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && mounted) {
-      setState(_snapToToday);
-    }
-  }
+  void didChangeAppLifecycleState(AppLifecycleState state) {}
 
   /// Jumps every strip straight back to today, the same landing spot the
   /// chart already picks for itself on first open. If today isn't in the
@@ -1159,7 +1160,7 @@ class _DormPartialPickerState extends State<_DormPartialPicker> {
             const SizedBox(height: 2),
             Padding(
               padding: const EdgeInsets.only(right: AppTheme.s8),
-              child: Text(formatDate(widget.day), style: const TextStyle(color: AppTheme.muted, fontSize: 12.5)),
+              child: Text(formatDate(widget.day), style: const TextStyle(color: AppTheme.muted, fontSize: 13)),
             ),
             const SizedBox(height: AppTheme.s12),
             Flexible(
@@ -1212,8 +1213,8 @@ class _DormPartialPickerState extends State<_DormPartialPicker> {
                                         textAlign: TextAlign.right,
                                         style: TextStyle(
                                           color: taken != null ? AppTheme.text : AppTheme.vacant,
-                                          fontSize: 12.5,
-                                          fontWeight: taken != null ? FontWeight.w500 : FontWeight.w600,
+                                          fontSize: 13,
+                                          fontWeight: taken != null ? FontWeight.w400 : FontWeight.w600,
                                         ),
                                       ),
                                     ),
@@ -1555,7 +1556,7 @@ class _CategoryChip extends StatelessWidget {
                   '$percent%',
                   style: TextStyle(
                     color: active ? Colors.white : AppTheme.accent,
-                    fontSize: 10.5,
+                    fontSize: 11,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
@@ -2105,7 +2106,7 @@ class _DateHeaderState extends State<_DateHeader> {
                                           overflow: TextOverflow.clip,
                                           style: const TextStyle(
                                             color: AppTheme.muted,
-                                            fontSize: 10.5,
+                                            fontSize: 11,
                                             fontWeight: FontWeight.w700,
                                             letterSpacing: 1,
                                           ),
@@ -2395,7 +2396,7 @@ class _CategoryBand extends StatelessWidget {
                 section.categoryName,
                 style: const TextStyle(
                   color: AppTheme.heading,
-                  fontSize: 14.5,
+                  fontSize: 15,
                   fontWeight: FontWeight.w700,
                   letterSpacing: -0.1,
                 ),
@@ -2915,7 +2916,7 @@ class _TileState extends State<_Tile> {
                   children: [
                     Container(width: 8, height: 8, decoration: BoxDecoration(color: topColor, shape: BoxShape.circle)),
                     const SizedBox(width: AppTheme.s8),
-                    Text(topLabel, style: TextStyle(color: topColor, fontSize: 11.5, fontWeight: FontWeight.w700)),
+                    Text(topLabel, style: TextStyle(color: topColor, fontSize: 12, fontWeight: FontWeight.w700)),
                   ],
                 ),
                 const SizedBox(height: 6),
@@ -2926,11 +2927,11 @@ class _TileState extends State<_Tile> {
                 const SizedBox(height: 2),
                 Text(
                   draft != null ? 'Room ${widget.room.roomNumber} · ${widget.room.categoryName}' : widget.room.categoryName,
-                  style: const TextStyle(color: AppTheme.muted, fontSize: 12.5),
+                  style: const TextStyle(color: AppTheme.muted, fontSize: 13),
                 ),
                 if (notReady != null && notReady.note.isNotEmpty) ...[
                   const SizedBox(height: 4),
-                  Text(notReady.note, style: const TextStyle(color: AppTheme.muted, fontSize: 12.5)),
+                  Text(notReady.note, style: const TextStyle(color: AppTheme.muted, fontSize: 13)),
                 ],
                 const SizedBox(height: 6),
                 Text(formatDate(widget.date), style: const TextStyle(color: AppTheme.text, fontSize: 13, fontWeight: FontWeight.w600)),
@@ -3308,7 +3309,7 @@ class _ChartToolbar extends StatelessWidget {
                   foregroundColor: AppTheme.heading,
                   minimumSize: const Size(0, 44),
                   padding: const EdgeInsets.symmetric(horizontal: 20),
-                  textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+                  textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
                   shape: navButtonShape,
                   elevation: 3,
                   shadowColor: AppTheme.draft.withValues(alpha: 0.5),
@@ -3326,7 +3327,7 @@ class _ChartToolbar extends StatelessWidget {
                   side: const BorderSide(color: AppTheme.sidebarBrand, width: 1.4),
                   minimumSize: const Size(0, 44),
                   padding: const EdgeInsets.symmetric(horizontal: 20),
-                  textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+                  textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
                   shape: navButtonShape,
                 ),
               ),
@@ -3342,7 +3343,7 @@ class _ChartToolbar extends StatelessWidget {
                   foregroundColor: AppTheme.ctaInk,
                   minimumSize: const Size(0, 44),
                   padding: const EdgeInsets.symmetric(horizontal: 22),
-                  textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+                  textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
                   shape: navButtonShape,
                   elevation: 3,
                   shadowColor: AppTheme.cta.withValues(alpha: 0.5),
@@ -3420,12 +3421,12 @@ class _LegendItem extends StatelessWidget {
           const SizedBox(width: 7),
           Text(
             label,
-            style: const TextStyle(color: AppTheme.heading, fontSize: 12.5, fontWeight: FontWeight.w600),
+            style: const TextStyle(color: AppTheme.heading, fontSize: 13, fontWeight: FontWeight.w600),
           ),
           const SizedBox(width: 6),
           Text(
             '$count',
-            style: const TextStyle(color: AppTheme.muted, fontSize: 12, fontWeight: FontWeight.w800),
+            style: const TextStyle(color: AppTheme.muted, fontSize: 12, fontWeight: FontWeight.w700),
           ),
         ],
       ),

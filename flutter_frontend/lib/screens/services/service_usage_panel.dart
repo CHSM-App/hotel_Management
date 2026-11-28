@@ -291,7 +291,7 @@ class _UsageDetailDialog extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Expanded(
-                    child: Text(usage.serviceName, style: const TextStyle(color: AppTheme.heading, fontWeight: FontWeight.w800, fontSize: 18)),
+                    child: Text(usage.serviceName, style: const TextStyle(color: AppTheme.heading, fontWeight: FontWeight.w700, fontSize: 18)),
                   ),
                   const SizedBox(width: AppTheme.s8),
                   StatusPill(label: kServiceUsageStatusLabel[usage.status] ?? usage.status, color: tone),
@@ -311,9 +311,9 @@ class _UsageDetailDialog extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('AMOUNT', style: TextStyle(color: AppTheme.muted, fontSize: 10.5, fontWeight: FontWeight.w700, letterSpacing: 0.4)),
+                    const Text('AMOUNT', style: TextStyle(color: AppTheme.muted, fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 0.4)),
                     const SizedBox(height: 4),
-                    Text(formatPrice(usage.lineTotal), style: const TextStyle(color: AppTheme.accent, fontWeight: FontWeight.w800, fontSize: 24)),
+                    Text(formatPrice(usage.lineTotal), style: const TextStyle(color: AppTheme.accent, fontWeight: FontWeight.w700, fontSize: 24)),
                     const SizedBox(height: AppTheme.s12),
                     Row(
                       children: [
@@ -385,9 +385,9 @@ class _StatCell extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label, style: const TextStyle(color: AppTheme.muted, fontSize: 9.5, fontWeight: FontWeight.w700, letterSpacing: 0.3)),
+          Text(label, style: const TextStyle(color: AppTheme.muted, fontSize: 10, fontWeight: FontWeight.w700, letterSpacing: 0.3)),
           const SizedBox(height: 2),
-          Text(value, style: const TextStyle(color: AppTheme.heading, fontSize: 12.5, fontWeight: FontWeight.w700)),
+          Text(value, style: const TextStyle(color: AppTheme.heading, fontSize: 13, fontWeight: FontWeight.w700)),
         ],
       ),
     );
@@ -411,7 +411,7 @@ class _DetailSection extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(title.toUpperCase(), style: const TextStyle(color: AppTheme.muted, fontSize: 10.5, fontWeight: FontWeight.w700, letterSpacing: 0.4)),
+          Text(title.toUpperCase(), style: const TextStyle(color: AppTheme.muted, fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 0.4)),
           const SizedBox(height: AppTheme.s8),
           for (final (label, value) in rows) ...[
             Padding(
@@ -420,7 +420,7 @@ class _DetailSection extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Expanded(
-                    child: Text(label, style: const TextStyle(color: AppTheme.muted, fontSize: 11.5, fontWeight: FontWeight.w600)),
+                    child: Text(label, style: const TextStyle(color: AppTheme.muted, fontSize: 12, fontWeight: FontWeight.w600)),
                   ),
                   Expanded(
                     child: Text(
@@ -428,7 +428,7 @@ class _DetailSection extends StatelessWidget {
                       textAlign: TextAlign.right,
                       style: TextStyle(
                         color: rowColors[label] ?? (value.isEmpty ? AppTheme.muted : AppTheme.heading),
-                        fontSize: 12.5,
+                        fontSize: 13,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
@@ -497,7 +497,7 @@ class _UsageCard extends StatelessWidget {
                     children: [
                       StatusPill(label: kServiceUsageStatusLabel[usage.status] ?? usage.status, color: tone),
                       if (meta.isNotEmpty) ...[
-                        Expanded(child: Text(meta, style: const TextStyle(color: AppTheme.muted, fontSize: 11.5), maxLines: 1, overflow: TextOverflow.ellipsis)),
+                        Expanded(child: Text(meta, style: const TextStyle(color: AppTheme.muted, fontSize: 12), maxLines: 1, overflow: TextOverflow.ellipsis)),
                       ],
                     ],
                   ),
@@ -505,7 +505,7 @@ class _UsageCard extends StatelessWidget {
               ),
             ),
             const SizedBox(width: AppTheme.s8),
-            Text(formatPrice(usage.lineTotal), style: const TextStyle(color: AppTheme.heading, fontWeight: FontWeight.w800, fontSize: 14)),
+            Text(formatPrice(usage.lineTotal), style: const TextStyle(color: AppTheme.heading, fontWeight: FontWeight.w700, fontSize: 14)),
           ],
         ),
             const SizedBox(height: 8),

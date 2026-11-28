@@ -348,7 +348,12 @@ class Booking {
   int? get nights {
     final a = DateTime.tryParse(checkInDate ?? '');
     final b = DateTime.tryParse(checkOutDate ?? '');
-    if (a == null || b == null) return null;
+    if (a == null) return null;
+    if (b == null) {
+      // Open stay: nights so far, at least one — matches what the backend prices.
+      final n = DateTime.now();
+      return DateTime(n.year, n.month, n.day).difference(a).inDays.clamp(1, 100000);
+    }
     return b.difference(a).inDays;
   }
 }

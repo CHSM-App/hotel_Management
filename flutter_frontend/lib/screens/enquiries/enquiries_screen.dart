@@ -279,11 +279,11 @@ class _EnquiriesScreenState extends ConsumerState<EnquiriesScreen> {
                         width: 96,
                         child: Text(
                           label,
-                          style: const TextStyle(color: AppTheme.muted, fontSize: 12.5),
+                          style: const TextStyle(color: AppTheme.muted, fontSize: 13),
                         ),
                       ),
                       Expanded(
-                        child: Text(value, style: const TextStyle(fontSize: 13.5)),
+                        child: Text(value, style: const TextStyle(fontSize: 14)),
                       ),
                     ],
                   ),
@@ -694,8 +694,8 @@ class _EnquiryTable extends StatelessWidget {
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
                               color: Colors.black,
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w800,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
                               letterSpacing: 0.3,
                             ),
                           ),
@@ -779,7 +779,7 @@ class _EnquiryTableRow extends StatelessWidget {
                             _statusLabel[e.status] ?? e.status,
                             style: TextStyle(
                               color: color,
-                              fontSize: 10.5,
+                              fontSize: 11,
                               fontWeight: FontWeight.w700,
                             ),
                           ),
@@ -793,7 +793,7 @@ class _EnquiryTableRow extends StatelessWidget {
                           color: c.key == 'ref' || c.key == 'received'
                               ? AppTheme.muted
                               : AppTheme.text,
-                          fontSize: 12.5,
+                          fontSize: 13,
                           fontWeight: c.key == 'name' ? FontWeight.w600 : FontWeight.w400,
                         ),
                       ),
@@ -922,18 +922,18 @@ class _EnquiryCard extends StatelessWidget {
             spacing: AppTheme.s12,
             runSpacing: 2,
             children: [
-              Text(e.phone, style: const TextStyle(fontSize: 12.5)),
+              Text(e.phone, style: const TextStyle(fontSize: 13)),
               Text(
                 _kindLabel[e.kind] ?? e.kind,
                 style: const TextStyle(
                   color: AppTheme.accent,
-                  fontSize: 12.5,
+                  fontSize: 13,
                   fontWeight: FontWeight.w700,
                 ),
               ),
               Text(
                 _lookingFor(e),
-                style: const TextStyle(color: AppTheme.text, fontSize: 12.5),
+                style: const TextStyle(color: AppTheme.text, fontSize: 13),
               ),
             ],
           ),

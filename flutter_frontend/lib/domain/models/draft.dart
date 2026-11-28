@@ -59,6 +59,9 @@ class GuestDraft {
   /// file has nothing here to re-send.
   XFile? idProofFile;
 
+  /// A document is already stored against this row (set when editing).
+  bool hasDocument;
+
   GuestDraft({
     this.id,
     this.name = '',
@@ -67,6 +70,7 @@ class GuestDraft {
     this.idProofNumber = '',
     this.isChild = false,
     this.idProofFile,
+    this.hasDocument = false,
   });
 
   bool get isEmpty => name.trim().isEmpty;

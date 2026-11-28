@@ -1,9 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
+import SizePicker, { sizeOf } from './SizePicker';
 import { apiGet, apiPost, apiPatch, apiDelete } from '../../lib/api';
 import PageLoader from '../../components/PageLoader';
 import { Modal } from './HousekeepingParts';
 import TablesPanel from './TablesPanel';
 import { Field, Note, Seg } from './BarBits';
+import { useUrlState } from '../../lib/urlState';
+import './RoomsAndRates.css';
 import { barToken, errText, stockText } from './barFormat';
 import { formatPrice } from './priceFormat';
 import './forms.css';
@@ -16,7 +19,9 @@ import './Bar.css';
 // under Settings.
 export default function BarSetup({ onViewReport = null }) {
   const token = barToken();
-  const [view, setView] = useState('stock');
+  // The tab lives in the URL, like Restaurant Setup's.
+  const [wanted, setView] = useUrlState('tab', 'stock');
+  const view = ['stock', 'menu', 'tables', 'settings'].includes(wanted) ? wanted : 'stock';
   const [menu, setMenu] = useState(null);
   const [error, setError] = useState('');
   const [msg, setMsg] = useState('');
@@ -51,9 +56,13 @@ export default function BarSetup({ onViewReport = null }) {
 
   return (
     <div className="bar">
-      <div className="bar-toolbar">
-        <Seg value={view} onChange={(v) => { setView(v); setMsg(''); setError(''); }} options={[['stock', 'Stock'], ['menu', 'Menu'], ['tables', 'Tables'], ['settings', 'Settings']]} />
-        {onViewReport && <button type="button" className="bar-link" onClick={onViewReport}>Bar report →</button>}
+      <div className="subtabs">
+        {[['stock', 'Stock'], ['menu', 'Menu'], ['tables', 'Tables'], ['settings', 'Settings']].map(([key, label]) => (
+          <button key={key} type="button" className="subtabs__item" aria-current={view === key ? 'page' : undefined} onClick={() => { setView(key); setMsg(''); setError(''); }}>
+            {label}
+          </button>
+        ))}
+        {onViewReport && <div className="subtabs__tools"><button type="button" className="bar-link" onClick={onViewReport}>Bar report →</button></div>}
       </div>
       {error && <Note kind="error">{error}</Note>}
       {msg && <Note kind="ok">✓ {msg}</Note>}
@@ -249,7 +258,7 @@ function StockView({ menu, token, run }) {
 }
 
 const PRESETS = [30, 60, 90, 180];
-const blankProduct = { name: '', brand: '', categoryId: '', bottleMl: '750', openingBottles: '', sizes: [{ label: '60 ml', ml: '60', price: '' }] };
+const blankProduct = { name: '', brand: '', categoryId: '', bottleMl: '750', openingBottles: '', sizes: [{ qty: '60', unit: 'ml', price: '' }] };
 
 function MenuView({ menu, token, run }) {
   const [cat, setCat] = useState('');
@@ -276,13 +285,13 @@ function MenuView({ menu, token, run }) {
   const [editCat, setEditCat] = useState(null); // { id, name } being renamed
   const [delCat, setDelCat] = useState(null); // id armed for a second click
   const [prod, setProd] = useState(blankProduct);
-  const [sizeFor, setSizeFor] = useState({}); // productId -> { label, ml, price }
+  const [sizeFor, setSizeFor] = useState({}); // productId -> { qty, unit, price }
   const [edit, setEdit] = useState(null); // { id, value } while a price is being edited
   const [filterCat, setFilterCat] = useState('ALL');
   const [query, setQuery] = useState('');
 
   const setSize = (i, patch) => setProd((p) => ({ ...p, sizes: p.sizes.map((s, j) => (i === j ? { ...s, ...patch } : s)) }));
-  const addPreset = (ml) => setProd((p) => ({ ...p, sizes: [...p.sizes, { label: `${ml} ml`, ml: String(ml), price: '' }] }));
+  const addPreset = (ml) => setProd((p) => ({ ...p, sizes: [...p.sizes, { qty: String(ml), unit: 'ml', price: '' }] }));
 
   const createProduct = async () => {
     const ok = await run(
@@ -295,7 +304,7 @@ function MenuView({ menu, token, run }) {
             categoryId: prod.categoryId ? Number(prod.categoryId) : null,
             bottleMl: Number(prod.bottleMl),
             openingBottles: Number(prod.openingBottles || 0),
-            sizes: prod.sizes.filter((s) => s.label && s.ml).map((s) => ({ label: s.label, ml: Number(s.ml), price: Number(s.price || 0) })),
+            sizes: prod.sizes.map((s) => ({ ...sizeOf(s, prod.bottleMl), price: Number(s.price || 0) })).filter((s) => s.ml),
           },
           { token }
         ),
@@ -380,7 +389,8 @@ function MenuView({ menu, token, run }) {
       {layout === 'cards' && (
         <div className="bar-st-cards">
           {visible.map((p) => {
-            const ns = sizeFor[p.id] ?? { label: '', ml: '', price: '' };
+            const ns = sizeFor[p.id] ?? { qty: '', unit: 'ml', price: '' };
+            const nsz = sizeOf(ns, p.bottleMl);
             const st = p.stockMl <= 0 ? 'out' : p.isLow ? 'low' : 'ok';
             return (
               <article className={`bar-st-card${p.isActive ? '' : ' is-hidden'}`} key={p.id}>
@@ -431,10 +441,9 @@ function MenuView({ menu, token, run }) {
                   <div className="bar-st-addrow"><button type="button" className="bar-link" onClick={() => setSizeOpen(p.id)}>+ Add size</button></div>
                 ) : (
                 <div className="bar-st-addsize">
-                  <input className="bar-input" aria-label="New size name" placeholder="New size (e.g. 90 ml)" value={ns.label} onChange={(e) => setSizeFor({ ...sizeFor, [p.id]: { ...ns, label: e.target.value } })} />
-                  <input className="bar-input" type="number" min="1" aria-label="ml" placeholder="ml" value={ns.ml} onChange={(e) => setSizeFor({ ...sizeFor, [p.id]: { ...ns, ml: e.target.value } })} />
+                  <SizePicker value={ns} bottleMl={p.bottleMl} onChange={(v) => setSizeFor({ ...sizeFor, [p.id]: v })} />
                   <input className="bar-input" type="number" min="0" aria-label="Price" placeholder="₹" value={ns.price} onChange={(e) => setSizeFor({ ...sizeFor, [p.id]: { ...ns, price: e.target.value } })} />
-                  <button type="button" className="bar-btn" disabled={!ns.label || !ns.ml} onClick={async () => (await run(() => apiPost(`/bar/products/${p.id}/sizes`, { label: ns.label, ml: Number(ns.ml), price: Number(ns.price || 0) }, { token }), 'Size added.')) && (setSizeFor({ ...sizeFor, [p.id]: undefined }), setSizeOpen(null))}>Add size</button>
+                  <button type="button" className="bar-btn" disabled={!nsz.ml} onClick={async () => (await run(() => apiPost(`/bar/products/${p.id}/sizes`, { label: nsz.label, ml: nsz.ml, price: Number(ns.price || 0) }, { token }), 'Size added.')) && (setSizeFor({ ...sizeFor, [p.id]: undefined }), setSizeOpen(null))}>Add size</button>
                   <button type="button" className="bar-btn" onClick={() => { setSizeOpen(null); setSizeFor({ ...sizeFor, [p.id]: undefined }); }}>Cancel</button>
                 </div>
                 )}
@@ -559,8 +568,7 @@ function MenuView({ menu, token, run }) {
               <div className="bar-stack">
                 {prod.sizes.map((s, i) => (
                   <div className="bar-size-row" key={i}>
-                    <Field label="Size name"><input value={s.label} onChange={(e) => setSize(i, { label: e.target.value })} /></Field>
-                    <Field label="ml per serving"><input type="number" min="1" value={s.ml} onChange={(e) => setSize(i, { ml: e.target.value })} /></Field>
+                    <div className="bar-flex"><SizePicker value={s} bottleMl={prod.bottleMl} onChange={(v) => setSize(i, v)} /></div>
                     <Field label="Price (₹)"><input type="number" min="0" value={s.price} onChange={(e) => setSize(i, { price: e.target.value })} /></Field>
                     <button type="button" className="bar-btn bar-btn--danger" onClick={() => setProd((p) => ({ ...p, sizes: p.sizes.filter((_, j) => j !== i) }))} aria-label="Remove size">Remove</button>
                   </div>
@@ -569,7 +577,7 @@ function MenuView({ menu, token, run }) {
               <div className="bar-flex" style={{ marginTop: 10 }}>
                 <span className="bar-muted">Quick add:</span>
                 {PRESETS.map((ml) => <button key={ml} type="button" className="bar-btn bar-btn--sm" onClick={() => addPreset(ml)}>{ml} ml</button>)}
-                <button type="button" className="bar-btn bar-btn--sm" onClick={() => setProd((p) => ({ ...p, sizes: [...p.sizes, { label: 'Full bottle', ml: p.bottleMl, price: '' }] }))}>Full bottle</button>
+                <button type="button" className="bar-btn bar-btn--sm" onClick={() => setProd((p) => ({ ...p, sizes: [...p.sizes, { qty: '1', unit: 'bottle', price: '' }] }))}>Full bottle</button>
               </div>
             </div>
           </div>
@@ -584,7 +592,8 @@ function MenuView({ menu, token, run }) {
 function EditProductModal({ p, menu, token, run, onClose }) {
   const [d, setD] = useState({ name: p.name, brand: p.brand || '', categoryId: p.categoryId ?? '', bottleMl: String(p.bottleMl) });
   const [edit, setEdit] = useState(null); // { id, value } while a price is being edited
-  const [ns, setNs] = useState({ label: '', ml: '', price: '' });
+  const [ns, setNs] = useState({ qty: '', unit: 'ml', price: '' });
+  const nsz = sizeOf(ns, p.bottleMl);
   const [showAdd, setShowAdd] = useState(false);
   const dirty = d.name !== p.name || d.brand !== (p.brand || '') || String(d.categoryId) !== String(p.categoryId ?? '') || d.bottleMl !== String(p.bottleMl);
 
@@ -663,11 +672,10 @@ function EditProductModal({ p, menu, token, run, onClose }) {
           <div><button type="button" className="bar-btn" onClick={() => setShowAdd(true)}>+ Add size</button></div>
         ) : (
         <div className="bar-st-addsize bar-mn-addsize">
-          <input className="bar-input" autoFocus aria-label="New size name" placeholder="New size (e.g. 90 ml)" value={ns.label} onChange={(e) => setNs({ ...ns, label: e.target.value })} />
-          <input className="bar-input" type="number" min="1" aria-label="ml" placeholder="ml" value={ns.ml} onChange={(e) => setNs({ ...ns, ml: e.target.value })} />
+          <SizePicker autoFocus value={ns} bottleMl={p.bottleMl} onChange={setNs} />
           <input className="bar-input" type="number" min="0" aria-label="Price" placeholder="₹" value={ns.price} onChange={(e) => setNs({ ...ns, price: e.target.value })} />
-          <button type="button" className="bar-btn" disabled={!ns.label || !ns.ml} onClick={async () => (await run(() => apiPost(`/bar/products/${p.id}/sizes`, { label: ns.label, ml: Number(ns.ml), price: Number(ns.price || 0) }, { token }), 'Size added.')) && (setNs({ label: '', ml: '', price: '' }), setShowAdd(false))}>Add size</button>
-          <button type="button" className="bar-btn" onClick={() => { setShowAdd(false); setNs({ label: '', ml: '', price: '' }); }}>Cancel</button>
+          <button type="button" className="bar-btn" disabled={!nsz.ml} onClick={async () => (await run(() => apiPost(`/bar/products/${p.id}/sizes`, { label: nsz.label, ml: nsz.ml, price: Number(ns.price || 0) }, { token }), 'Size added.')) && (setNs({ qty: '', unit: 'ml', price: '' }), setShowAdd(false))}>Add size</button>
+          <button type="button" className="bar-btn" onClick={() => { setShowAdd(false); setNs({ qty: '', unit: 'ml', price: '' }); }}>Cancel</button>
         </div>
         )}
       </div>

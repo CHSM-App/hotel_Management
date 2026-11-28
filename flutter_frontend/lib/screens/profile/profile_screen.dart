@@ -17,6 +17,7 @@ import '../../widgets/neu.dart';
 import '../rooms/room_form_pieces.dart';
 import '../printing/printer_settings_screen.dart';
 import '../shell/sign_out_dialog.dart';
+import 'privacy_policy_screen.dart';
 import 'whatsapp_settings_screen.dart';
 import '../theme.dart';
 
@@ -105,7 +106,7 @@ class ProfileScreen extends ConsumerWidget {
                                     'Edit',
                                     style: TextStyle(
                                       color: AppTheme.accent,
-                                      fontSize: 12.5,
+                                      fontSize: 13,
                                       fontWeight: FontWeight.w600,
                                     ),
                                   ),
@@ -265,6 +266,18 @@ class ProfileScreen extends ConsumerWidget {
                           iconColor: Color(0xFF7C5CFF),
                           label: 'Change password',
                           subtitle: 'A code is sent to your phone to confirm it',
+                          forceChevron: true,
+                        ),
+                      ),
+                      const SizedBox(height: AppTheme.s12),
+                      NeuCard(
+                        padding: EdgeInsets.zero,
+                        onTap: () => openPrivacyPolicy(context),
+                        child: const _ActionRow(
+                          icon: Icons.privacy_tip_outlined,
+                          iconColor: Color(0xFF1457AD),
+                          label: 'Privacy Policy',
+                          subtitle: 'What we collect and why',
                           forceChevron: true,
                         ),
                       ),
@@ -702,7 +715,7 @@ class _Header extends ConsumerWidget {
                             me.lodge.name,
                             style: const TextStyle(
                               color: AppTheme.text,
-                              fontSize: 13.5,
+                              fontSize: 14,
                               fontWeight: FontWeight.w600,
                             ),
                             overflow: TextOverflow.ellipsis,
@@ -847,7 +860,7 @@ class _InfoRow extends StatelessWidget {
                   style: Theme.of(context)
                       .textTheme
                       .titleMedium
-                      ?.copyWith(fontSize: 14.5),
+                      ?.copyWith(fontSize: 15),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -920,7 +933,7 @@ class _ActionRow extends StatelessWidget {
                   style: Theme.of(context)
                       .textTheme
                       .titleMedium
-                      ?.copyWith(fontSize: 14.5),
+                      ?.copyWith(fontSize: 15),
                 ),
                 if (subtitle != null) ...[
                   const SizedBox(height: 2),
@@ -995,7 +1008,7 @@ class _PublicLinkCardState extends State<_PublicLinkCard> {
                   style: Theme.of(context)
                       .textTheme
                       .titleSmall
-                      ?.copyWith(fontSize: 13.5),
+                      ?.copyWith(fontSize: 14),
                 ),
                 const SizedBox(height: 2),
                 Text(
@@ -1003,7 +1016,7 @@ class _PublicLinkCardState extends State<_PublicLinkCard> {
                   style: Theme.of(context)
                       .textTheme
                       .bodySmall
-                      ?.copyWith(fontSize: 11.5),
+                      ?.copyWith(fontSize: 12),
                 ),
               ],
             ),
@@ -1167,7 +1180,7 @@ class _LogoSectionState extends ConsumerState<_LogoSection> {
                       style: Theme.of(context)
                           .textTheme
                           .titleSmall
-                          ?.copyWith(fontSize: 13.5),
+                          ?.copyWith(fontSize: 14),
                     ),
                     const SizedBox(height: 2),
                     Text(
@@ -1179,7 +1192,7 @@ class _LogoSectionState extends ConsumerState<_LogoSection> {
                       style: Theme.of(context)
                           .textTheme
                           .bodySmall
-                          ?.copyWith(fontSize: 11.5),
+                          ?.copyWith(fontSize: 12),
                     ),
                   ],
                 ),
@@ -1188,7 +1201,7 @@ class _LogoSectionState extends ConsumerState<_LogoSection> {
           ),
           if (_error != null) ...[
             const SizedBox(height: AppTheme.s8),
-            Text(_error!, style: const TextStyle(color: AppTheme.danger, fontSize: 12.5)),
+            Text(_error!, style: const TextStyle(color: AppTheme.danger, fontSize: 13)),
           ],
           const SizedBox(height: AppTheme.s12),
           Wrap(
@@ -1526,14 +1539,14 @@ class _EditLodgeSheetState extends ConsumerState<_EditLodgeSheet> {
                                       'Logo on printed bills',
                                       style: TextStyle(
                                         color: AppTheme.heading,
-                                        fontSize: 13.5,
+                                        fontSize: 14,
                                         fontWeight: FontWeight.w600,
                                       ),
                                     ),
                                     SizedBox(height: 2),
                                     Text(
                                       'Prints above the hotel name.',
-                                      style: TextStyle(color: AppTheme.muted, fontSize: 11.5),
+                                      style: TextStyle(color: AppTheme.muted, fontSize: 12),
                                     ),
                                   ],
                                 ),
@@ -1642,7 +1655,7 @@ class _EditLodgeHeader extends StatelessWidget {
                   lodge.name,
                   style: const TextStyle(
                     color: Colors.white,
-                    fontSize: 15.5,
+                    fontSize: 16,
                     fontWeight: FontWeight.w700,
                   ),
                   maxLines: 1,
@@ -1653,7 +1666,7 @@ class _EditLodgeHeader extends StatelessWidget {
                   'Shown on bills, receipts and your public page',
                   style: TextStyle(
                     color: Colors.white.withValues(alpha: 0.8),
-                    fontSize: 11.5,
+                    fontSize: 12,
                   ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -1731,7 +1744,7 @@ class _PillButton extends StatelessWidget {
                   label,
                   style: const TextStyle(
                     color: AppTheme.accent,
-                    fontSize: 12.5,
+                    fontSize: 13,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
@@ -1790,7 +1803,7 @@ class _LinkButton extends StatelessWidget {
               label,
               style: const TextStyle(
                 color: AppTheme.accent,
-                fontSize: 12.5,
+                fontSize: 13,
                 fontWeight: FontWeight.w600,
               ),
             ),
@@ -1930,7 +1943,7 @@ class _ChangePasswordSheetState extends ConsumerState<_ChangePasswordSheet> {
         ),
         if (_error != null) ...[
           const SizedBox(height: AppTheme.s12),
-          Text(_error!, style: const TextStyle(color: AppTheme.danger, fontSize: 12.5)),
+          Text(_error!, style: const TextStyle(color: AppTheme.danger, fontSize: 13)),
         ],
         const SizedBox(height: AppTheme.s24),
         NeuButton(
@@ -1960,7 +1973,7 @@ class _ChangePasswordSheetState extends ConsumerState<_ChangePasswordSheet> {
           style: Theme.of(context)
               .textTheme
               .bodyMedium
-              ?.copyWith(fontSize: 13.5),
+              ?.copyWith(fontSize: 14),
         ),
         const SizedBox(height: AppTheme.s16),
         NeuField(
@@ -1973,7 +1986,7 @@ class _ChangePasswordSheetState extends ConsumerState<_ChangePasswordSheet> {
         ),
         if (_error != null) ...[
           const SizedBox(height: AppTheme.s12),
-          Text(_error!, style: const TextStyle(color: AppTheme.danger, fontSize: 12.5)),
+          Text(_error!, style: const TextStyle(color: AppTheme.danger, fontSize: 13)),
         ],
         const SizedBox(height: AppTheme.s16),
         NeuButton(
@@ -2058,13 +2071,13 @@ class _HeroImageSectionState extends ConsumerState<_HeroImageSection> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('Public page hero image', style: Theme.of(context).textTheme.titleSmall?.copyWith(fontSize: 13.5)),
+          Text('Public page hero image', style: Theme.of(context).textTheme.titleSmall?.copyWith(fontSize: 14)),
           const SizedBox(height: 2),
           Text(
             hasHero
                 ? 'Shown as the background of your public page.'
                 : 'Not set — the first room or venue photo is used instead.',
-            style: Theme.of(context).textTheme.bodySmall?.copyWith(fontSize: 11.5),
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(fontSize: 12),
           ),
           if (hasHero) ...[
             const SizedBox(height: AppTheme.s12),
@@ -2082,7 +2095,7 @@ class _HeroImageSectionState extends ConsumerState<_HeroImageSection> {
           ],
           if (_error != null) ...[
             const SizedBox(height: AppTheme.s8),
-            Text(_error!, style: const TextStyle(color: AppTheme.danger, fontSize: 12.5)),
+            Text(_error!, style: const TextStyle(color: AppTheme.danger, fontSize: 13)),
           ],
           const SizedBox(height: AppTheme.s12),
           Wrap(

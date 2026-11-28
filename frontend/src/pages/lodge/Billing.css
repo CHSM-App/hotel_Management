@@ -1723,7 +1723,7 @@
 
 .history-sheet.billing-sheet__bills .history-table th:nth-child(1),
 .history-sheet.billing-sheet__bills .history-table td:nth-child(1) {
-  width: 8%;
+  width: 7%;
 }
 
 .history-sheet.billing-sheet__bills .history-table th:nth-child(2),
@@ -1737,32 +1737,38 @@
    Room, the two columns either side with the least to say. */
 .history-sheet.billing-sheet__bills .history-table th:nth-child(3),
 .history-sheet.billing-sheet__bills .history-table td:nth-child(3) {
-  width: 15%;
+  width: 13%;
 }
 
 .history-sheet.billing-sheet__bills .history-table th:nth-child(4),
 .history-sheet.billing-sheet__bills .history-table td:nth-child(4) {
-  width: 20%;
+  width: 17%;
 }
 
 .history-sheet.billing-sheet__bills .history-table th:nth-child(5),
 .history-sheet.billing-sheet__bills .history-table td:nth-child(5) {
-  width: 8%;
+  width: 6%;
 }
 
 .history-sheet.billing-sheet__bills .history-table th:nth-child(6),
 .history-sheet.billing-sheet__bills .history-table td:nth-child(6) {
-  width: 13%;
+  width: 11%;
 }
 
 .history-sheet.billing-sheet__bills .history-table th:nth-child(7),
 .history-sheet.billing-sheet__bills .history-table td:nth-child(7) {
-  width: 15%;
+  width: 9%;
 }
 
 .history-sheet.billing-sheet__bills .history-table th:nth-child(8),
 .history-sheet.billing-sheet__bills .history-table td:nth-child(8) {
-  width: 12%;
+  width: 13%;
+}
+
+/* On credit (9th column) — widths above must total 100%. */
+.history-sheet.billing-sheet__bills .history-table th:nth-child(9),
+.history-sheet.billing-sheet__bills .history-table td:nth-child(9) {
+  width: 15%;
 }
 
 .history-sheet.billing-sheet__bills .history-table td:nth-child(4),
@@ -3662,3 +3668,132 @@ button.btn-secondary.btn-close-red:hover:not(:disabled) {
   color: #fff;
   box-shadow: 0 5px 12px color-mix(in srgb, var(--danger) 40%, transparent);
 }
+
+/* Free-text extra charges on a stay bill: name + price rows. */
+/* Extra charges sit under the price breakdown as their own section: a heading with the action on its
+   right, then one tidy row per charge (name, price, remove). Inputs match the modal's other fields. */
+.billing-panel__extras { margin-top: 0.75rem; }
+.billing-panel__extras-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.billing-panel__extras-head .form-section__title { margin: 0; }
+.billing-panel__add {
+  border: 1px solid var(--field-border, var(--border));
+  background: var(--surface);
+  color: var(--brand);
+  border-radius: 999px;
+  padding: 6px 14px;
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.billing-panel__add:hover { background: var(--paper); }
+.billing-panel__extras .billing-panel__hint { margin: 8px 0 0; }
+.billing-panel__extras-list { display: grid; gap: 8px; margin-top: 10px; }
+.billing-panel__extras-row { display: grid; grid-template-columns: minmax(0, 1fr) 150px 36px; gap: 8px; align-items: stretch; }
+.billing-panel__extras-row > input,
+.billing-panel__extras-row .issue-bill__money input {
+  min-width: 0;
+  height: 40px;
+  box-sizing: border-box;
+  padding: 0 12px;
+  font: inherit;
+}
+.billing-panel__extras-row > input {
+  border: 1px solid var(--field-border, var(--border));
+  border-radius: 10px;
+  background: var(--field, var(--surface));
+}
+.billing-panel__extras-row > input:focus {
+  outline: none;
+  border-color: var(--focus, var(--brand));
+  box-shadow: var(--shadow-well-focus, 0 0 0 3px color-mix(in srgb, var(--brand) 18%, transparent));
+}
+.billing-panel__extras-remove {
+  border: 1px solid var(--field-border, var(--border));
+  background: var(--surface);
+  color: var(--text-muted);
+  border-radius: 10px;
+  font-size: 1.25rem;
+  line-height: 1;
+  cursor: pointer;
+}
+.billing-panel__extras-remove:hover { color: var(--danger, #c0392b); border-color: currentColor; }
+.billing-panel__credit { margin-top: 0.75rem; }
+.billing-panel__credit .credit-section { margin-top: 0; padding-top: 0; border-top: 0; }
+
+/* Billing modal: the extra charges, discount, pay-later and payment sections read as one family — the same
+   rhythm, the same heading, fields of one height — instead of four differently spaced blocks. */
+.billing-steps__pane .billing-panel__extras,
+.billing-steps__pane .billing-panel__discount,
+.billing-steps__pane .billing-panel__credit,
+.billing-steps__pane .billing-panel__collect {
+  margin-top: 0;
+  padding: 16px 0;
+}
+.billing-steps__pane .billing-panel__extras .form-section__title,
+.billing-steps__pane .billing-panel__discount .form-section__title,
+.billing-steps__pane .billing-panel__credit .form-section__title,
+.billing-steps__pane .billing-panel__collect .form-section__title {
+  margin: 0 0 10px;
+}
+.billing-steps__pane .billing-panel__extras-head { min-height: 40px; }
+.billing-steps__pane .billing-panel__extras-head .form-section__title { margin: 0; }
+
+/* Discount: a short field, not a full-width bar, with its note beneath in the quiet hint style. */
+.billing-steps__pane .billing-panel__discount .field { max-width: 240px; margin: 0; }
+.billing-steps__pane .billing-panel__discount .issue-bill__money input { height: 42px; }
+.billing-steps__pane .billing-panel__discount .billing-panel__hint { margin: 8px 0 0; }
+
+/* Pay later: the platform checkbox becomes a switch, with the label beside it. */
+.billing-steps__pane .credit-section__toggle { gap: 12px; font-size: 0.95rem; min-height: 40px; }
+.billing-steps__pane .credit-section__toggle input[type='checkbox'] {
+  appearance: none;
+  -webkit-appearance: none;
+  flex: none;
+  width: 40px;
+  height: 22px;
+  border-radius: 999px;
+  background: var(--field-border, #d4d9e1);
+  position: relative;
+  cursor: pointer;
+  transition: background 160ms ease;
+}
+.billing-steps__pane .credit-section__toggle input[type='checkbox']::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+  transition: transform 160ms ease;
+}
+.billing-steps__pane .credit-section__toggle input[type='checkbox']:checked { background: var(--brand); }
+.billing-steps__pane .credit-section__toggle input[type='checkbox']:checked::after { transform: translateX(18px); }
+.billing-steps__pane .credit-section__toggle input[type='checkbox']:focus-visible {
+  outline: 2px solid var(--focus, var(--brand));
+  outline-offset: 2px;
+}
+
+/* Payment collection: one row, one height. The method, the amount and the remove button line up, and
+   the unanswered method is flagged by its border alone rather than by loud, oversized text. */
+.billing-steps__pane .billing-panel__collect-hint { margin: 0 0 12px; }
+.billing-steps__pane .pay-lines__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 160px 42px;
+  gap: 8px;
+  align-items: stretch;
+}
+.billing-steps__pane .pay-lines__row select,
+.billing-steps__pane .pay-lines__row input { height: 42px; font: inherit; }
+.billing-steps__pane .pay-lines__remove { height: 42px; width: 42px; }
+.billing-steps__pane .pay-lines__row select.pay-lines__method--needed {
+  font-weight: 500;
+  color: var(--ink);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(255, 193, 7, 0.22);
+}
+.billing-steps__pane .pay-lines__needed { margin: 8px 0 0; font-size: 12.5px; font-weight: 500; }
+.billing-steps__pane .pay-lines__add { margin-top: 10px; }

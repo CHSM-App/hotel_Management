@@ -19,8 +19,12 @@ import '../billing/event_billing_screen.dart';
 import '../billing/numbering_screen.dart';
 import '../bookings/bookings_screen.dart';
 import '../bookings/register_screen.dart';
+import '../credit/credit_screen.dart';
 import '../customers/customers_screen.dart';
 import '../events/events_screen.dart';
+import '../accounts/accounts_home.dart';
+import '../accounts/ledger_page.dart';
+import '../accounts/payroll_screen.dart';
 import '../expenses/expenses_screen.dart';
 import '../enquiries/enquiries_screen.dart';
 import '../food/food_billing_screen.dart';
@@ -584,6 +588,8 @@ class _DashboardShellState extends ConsumerState<DashboardShell> {
         return const BillingScreen();
       case 'customers':
         return const CustomersScreen();
+      case 'credit':
+        return const CreditScreen();
       case 'enquiries':
         return const EnquiriesScreen();
       case 'eventBilling':
@@ -615,6 +621,18 @@ class _DashboardShellState extends ConsumerState<DashboardShell> {
         return const ExpensesScreen();
       case 'income':
         return const IncomeScreen();
+      case 'acc-home':
+        return const AccountsHome();
+      case 'acc-sales':
+        return const LedgerPage(key: ValueKey('acc-sales'), kind: 'sales', title: 'Sales', hint: 'What you sold', embedded: true);
+      case 'acc-money':
+        return const LedgerPage(key: ValueKey('acc-money'), kind: 'money', title: 'Money In & Out', hint: 'Every payment', embedded: true);
+      case 'acc-payroll':
+        return const PayrollScreen();
+      case 'acc-gst':
+        return ReportsScreen(key: const ValueKey('acc-gst'), only: 'gst', headerActions: _headerActions);
+      case 'acc-pnl':
+        return ReportsScreen(key: const ValueKey('acc-pnl'), only: 'profitLoss', headerActions: _headerActions);
       case 'report-overview':
         return ReportsScreen(key: const ValueKey('report-overview'), only: 'overview', headerActions: _headerActions);
       case 'report-sales':
@@ -977,7 +995,7 @@ class _ProfileChip extends StatelessWidget {
                     initial,
                     style: const TextStyle(
                       color: AppTheme.ctaInk,
-                      fontWeight: FontWeight.w800,
+                      fontWeight: FontWeight.w700,
                       fontSize: 14,
                     ),
                   ),

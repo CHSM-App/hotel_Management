@@ -12,12 +12,13 @@ const EVENT_TYPE_LABEL = {
   OTHER: 'Other',
 };
 
-const PAYMENT_METHOD_LABEL = { CASH: 'Cash', UPI: 'UPI', CARD: 'Card', UNRECORDED: 'Other' };
+const PAYMENT_METHOD_LABEL = { CASH: 'Cash', UPI: 'UPI', CARD: 'Card', UNRECORDED: 'Other', CREDIT: 'On credit' };
 const PAYMENT_METHOD_COLOR = {
   CASH: 'var(--color-success)',
   UPI: 'var(--brand)',
   CARD: 'var(--accent)',
   UNRECORDED: 'var(--border)',
+  CREDIT: 'var(--color-warning, #e2a13c)',
 };
 
 function pctDelta(current, prior) {

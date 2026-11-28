@@ -2,6 +2,8 @@ const { getPool, sql } = require('../../config/connection');
 const { ApiError } = require('../../middleware/errorHandler');
 const ordersService = require('../orders/orders.service');
 const billing = require('../billing/billing.service');
+const creditService = require('../credit/credit.service');
+const { checkCreditSplit } = require('../credit/credit.logic');
 const { cleanTag, customerKey } = require('../orders/customerTag');
 
 // Bar module. Everything lives in bar_* tables so no restaurant report can pick
@@ -411,46 +413,76 @@ async function addFoodOrder(tx, lodgeId, barOrderId, ctx, foodItems, userId) {
     .query('UPDATE dbo.bar_orders SET subtotal = subtotal + @a, food_subtotal = food_subtotal + @a WHERE id = @o AND lodge_id = @lodgeId');
 }
 
+// Inserts the bar order row and its drink lines (stock goes down) inside tx. Shared by a bar
+// order and by the drinks of a restaurant order (input.restaurantOrderId set).
+async function insertBarOrder(tx, lodgeId, input, userId) {
+  const lines = await resolveLines(tx, lodgeId, input.items || []);
+  const date = todayIST();
+  const n = await new sql.Request(tx)
+    .input('lodgeId', sql.BigInt, lodgeId)
+    .input('d', sql.Date, date)
+    .query(
+      `SELECT ISNULL(MAX(order_number), 0) + 1 AS n
+       FROM dbo.bar_orders WITH (UPDLOCK, HOLDLOCK) WHERE lodge_id=@lodgeId AND order_date=@d`
+    );
+  const r = await new sql.Request(tx)
+    .input('lodgeId', sql.BigInt, lodgeId)
+    .input('d', sql.Date, date)
+    .input('n', sql.Int, n.recordset[0].n)
+    .input('src', sql.NVarChar, input.source)
+    .input('t', sql.BigInt, input.tableId ?? null)
+    .input('r', sql.BigInt, input.roomId ?? null)
+    .input('b', sql.BigInt, input.bookingId ?? null)
+    .input('ro', sql.BigInt, input.restaurantOrderId ?? null)
+    .input('gn', sql.NVarChar, input.guestName ?? null)
+    .input('gp', sql.NVarChar, input.guestPhone ?? null)
+    .input('u', sql.BigInt, userId ?? null)
+    .input('ct', sql.NVarChar, input.source === 'TABLE' ? cleanTag(input.customerTag) : null)
+    .input('ip', sql.Bit, input.source === 'COUNTER' && !!input.isParcel)
+    .query(
+      `INSERT INTO dbo.bar_orders (lodge_id, order_date, order_number, source, table_id, room_id, booking_id,
+         restaurant_order_id, guest_name, guest_phone, created_by, customer_tag, is_parcel)
+       OUTPUT inserted.id
+       VALUES (@lodgeId, @d, @n, @src, @t, @r, @b, @ro, @gn, @gp, @u, @ct, @ip)`
+    );
+  const orderId = r.recordset[0].id;
+  await insertLines(tx, lodgeId, orderId, lines, userId);
+  return { id: orderId, orderNumber: n.recordset[0].n };
+}
+
 async function createOrder(lodgeId, input, userId) {
   const tx = await begin();
   try {
-    const lines = await resolveLines(tx, lodgeId, input.items || []);
-    const date = todayIST();
-    const n = await new sql.Request(tx)
-      .input('lodgeId', sql.BigInt, lodgeId)
-      .input('d', sql.Date, date)
-      .query(
-        `SELECT ISNULL(MAX(order_number), 0) + 1 AS n
-         FROM dbo.bar_orders WITH (UPDLOCK, HOLDLOCK) WHERE lodge_id=@lodgeId AND order_date=@d`
-      );
-    const r = await new sql.Request(tx)
-      .input('lodgeId', sql.BigInt, lodgeId)
-      .input('d', sql.Date, date)
-      .input('n', sql.Int, n.recordset[0].n)
-      .input('src', sql.NVarChar, input.source)
-      .input('t', sql.BigInt, input.tableId ?? null)
-      .input('r', sql.BigInt, input.roomId ?? null)
-      .input('b', sql.BigInt, input.bookingId ?? null)
-      .input('ro', sql.BigInt, input.restaurantOrderId ?? null)
-      .input('gn', sql.NVarChar, input.guestName ?? null)
-      .input('gp', sql.NVarChar, input.guestPhone ?? null)
-      .input('u', sql.BigInt, userId ?? null)
-      .input('ct', sql.NVarChar, input.source === 'TABLE' ? cleanTag(input.customerTag) : null)
-      .input('ip', sql.Bit, input.source === 'COUNTER' && !!input.isParcel)
-      .query(
-        `INSERT INTO dbo.bar_orders (lodge_id, order_date, order_number, source, table_id, room_id, booking_id,
-           restaurant_order_id, guest_name, guest_phone, created_by, customer_tag, is_parcel)
-         OUTPUT inserted.id
-         VALUES (@lodgeId, @d, @n, @src, @t, @r, @b, @ro, @gn, @gp, @u, @ct, @ip)`
-      );
-    const orderId = r.recordset[0].id;
-    await insertLines(tx, lodgeId, orderId, lines, userId);
+    const { id: orderId, orderNumber } = await insertBarOrder(tx, lodgeId, input, userId);
     await addFoodOrder(tx, lodgeId, orderId, input, input.foodItems, userId);
     await tx.commit();
-    return { id: orderId, orderNumber: n.recordset[0].n };
+    return { id: orderId, orderNumber };
   } catch (err) {
     await tx.rollback().catch(() => {});
     throw err;
+  }
+}
+
+// Drinks ordered on a RESTAURANT order: a bar order tied to it by restaurant_order_id. It holds
+// the ml stock, but the restaurant owns the sale: it is billed on the restaurant bill (drinks
+// at the bar tax %) and reported under Restaurant, and stays out of the bar's own lists.
+async function addDrinksToRestaurantOrder(tx, lodgeId, restaurantOrderId, ctx, drinkItems, userId) {
+  if (!drinkItems?.length) return null;
+  const lodge = (await new sql.Request(tx).input('lodgeId', sql.BigInt, lodgeId).query('SELECT has_bar FROM dbo.lodges WHERE id = @lodgeId')).recordset[0];
+  if (!lodge?.has_bar) throw new ApiError('This property has no bar to order drinks from.', 400, 'drinkItems');
+  return insertBarOrder(tx, lodgeId, { ...ctx, restaurantOrderId, items: drinkItems }, userId);
+}
+
+// Cancels the drinks riding on a restaurant order and puts their ml back in stock.
+async function cancelRestaurantDrinks(tx, lodgeId, restaurantOrderId, userId) {
+  const rows = (
+    await new sql.Request(tx).input('lodgeId', sql.BigInt, lodgeId).input('ro', sql.BigInt, restaurantOrderId)
+      .query("SELECT id FROM dbo.bar_orders WHERE lodge_id = @lodgeId AND restaurant_order_id = @ro AND status = 'OPEN'")
+  ).recordset;
+  for (const r of rows) {
+    await cancelLines(tx, lodgeId, r.id, null, userId);
+    await new sql.Request(tx).input('lodgeId', sql.BigInt, lodgeId).input('o', sql.BigInt, r.id)
+      .query("UPDATE dbo.bar_orders SET status='CANCELLED', subtotal = 0, food_subtotal = 0 WHERE id=@o AND lodge_id=@lodgeId");
   }
 }
 
@@ -761,7 +793,8 @@ async function addToRoomBill(lodgeId, orderId, { bookingId, roomId, discountAmou
 async function listOrders(lodgeId, { status = 'OPEN', from = null, to = null } = {}) {
   const pool = await getPool();
   const history = status === 'HISTORY';
-  const where = history ? "o.status IN ('BILLED', 'CANCELLED') AND o.order_date BETWEEN @from AND @to" : 'o.status = @s AND o.on_room_bill = 0';
+  // Drinks on a restaurant order (restaurant_order_id set) belong to the restaurant's lists and bill.
+  const where = (history ? "o.status IN ('BILLED', 'CANCELLED') AND o.order_date BETWEEN @from AND @to" : 'o.status = @s AND o.on_room_bill = 0') + ' AND o.restaurant_order_id IS NULL';
   const bind = (r) => {
     r.input('lodgeId', sql.BigInt, lodgeId);
     if (history) r.input('from', sql.Date, from).input('to', sql.Date, to);
@@ -971,7 +1004,9 @@ async function issueBill(lodgeId, input, userId) {
          WHERE fo.lodge_id = @lodgeId AND fo.status <> 'CANCELLED' AND fo.bar_order_id IN (${idList(fq, ids)})`
       )
     ).recordset[0];
-    const drinks = round2(Number(drinkRow.drinks));
+    const extraCharges = billing.cleanExtraCharges(input.extraCharges);
+    // Extras are part of the drinks side: same tax, same discount share.
+    const drinks = round2(Number(drinkRow.drinks) + extraCharges.reduce((s, c) => s + c.amount, 0));
     const food = round2(Number(foodRow.food));
     const subtotal = round2(drinks + food);
     if (subtotal <= 0) throw new ApiError('Nothing to bill.', 400);
@@ -984,7 +1019,13 @@ async function issueBill(lodgeId, input, userId) {
     const netDrinks = round2(total - netFood);
 
     const paid = round2(input.payments.reduce((s, p) => s + p.amount, 0));
-    if (Math.abs(paid - total) > 0.009) throw new ApiError(`Payments (${paid}) must equal the bill total (${total}).`, 400, 'payments');
+    // Money collected plus what goes on credit must make up the bill.
+    let creditAmount = 0;
+    if (input.credit) {
+      creditAmount = checkCreditSplit({ owed: total, collected: paid, creditAmount: input.credit.amount });
+    } else if (Math.abs(paid - total) > 0.009) {
+      throw new ApiError(`Payments (${paid}) must equal the bill total (${total}).`, 400, 'payments');
+    }
 
     // Prices are tax-inclusive, so tax is extracted from the amount, not added on top.
     // Drinks: the bar's own rate (alcohol is outside GST). Food: the restaurant's GST
@@ -1022,11 +1063,12 @@ async function issueBill(lodgeId, input, userId) {
       .input('cn', sql.NVarChar, input.customerName ?? orders[0].customer_tag ?? orders[0].guest_name ?? null)
       .input('cp', sql.NVarChar, input.customerPhone ?? orders[0].guest_phone ?? null)
       .input('u', sql.BigInt, userId ?? null)
+      .input('xc', sql.NVarChar(sql.MAX), extraCharges.length ? JSON.stringify(extraCharges) : null)
       .query(
         `INSERT INTO dbo.bar_bills (lodge_id, bill_seq, bill_date, subtotal, tax_percent, tax_amount, total, customer_name, customer_phone, created_by,
-           food_subtotal, food_tax_percent, food_tax_amount, discount_amount)
+           food_subtotal, food_tax_percent, food_tax_amount, discount_amount, extra_charges)
          OUTPUT inserted.id
-         VALUES (@lodgeId, @s, @d, @sub, @tp, @ta, @total, @cn, @cp, @u, @fs, @ftp, @fta, @disc)`
+         VALUES (@lodgeId, @s, @d, @sub, @tp, @ta, @total, @cn, @cp, @u, @fs, @ftp, @fta, @disc, @xc)`
       );
     const billId = bill.recordset[0].id;
     for (const p of input.payments) {
@@ -1036,6 +1078,11 @@ async function issueBill(lodgeId, input, userId) {
         .input('a', sql.Decimal(10, 2), p.amount)
         .input('r', sql.NVarChar, p.reference ?? null)
         .query('INSERT INTO dbo.bar_bill_payments (bill_id, method, amount, reference) VALUES (@b, @m, @a, @r)');
+    }
+    if (creditAmount > 0) {
+      await creditService.applyCreditTx(tx, {
+        lodgeId, userId, credit: { ...input.credit, amount: creditAmount }, sourceType: 'BAR', barBillId: billId,
+      });
     }
     const u = new sql.Request(tx).input('lodgeId', sql.BigInt, lodgeId).input('b', sql.BigInt, billId);
     await u.query(`UPDATE dbo.bar_orders SET status='BILLED', bill_id=@b WHERE lodge_id=@lodgeId AND id IN (${idList(u, ids)})`);
@@ -1078,12 +1125,19 @@ async function getBill(lodgeId, billId) {
     ),
     pool.request().input('b', sql.BigInt, billId).query('SELECT method, amount, reference FROM dbo.bar_bill_payments WHERE bill_id=@b ORDER BY id'),
   ]);
+  let extraCharges = [];
+  try {
+    extraCharges = billing.cleanExtraCharges(JSON.parse(b.extra_charges || '[]'));
+  } catch {
+    extraCharges = [];
+  }
   return {
     id: b.id,
     billNumber: billNumber(b.bill_seq, await lodgeCode(pool, lodgeId)),
     billDate: b.bill_date,
     subtotal: Number(b.subtotal),
     discountAmount: Number(b.discount_amount ?? 0),
+    extraCharges,
     drinksSubtotal: round2(Number(b.subtotal) - Number(b.food_subtotal)),
     foodSubtotal: Number(b.food_subtotal),
     taxPercent: Number(b.tax_percent),
@@ -1091,17 +1145,24 @@ async function getBill(lodgeId, billId) {
     foodTaxPercent: Number(b.food_tax_percent),
     foodTaxAmount: Number(b.food_tax_amount),
     total: Number(b.total),
+    creditAmount: Number(b.credit_amount ?? 0),
+    creditParty: b.credit_party_id ? (await creditService.getPartyBrief(lodgeId, b.credit_party_id)) : null,
     customerName: b.customer_name,
     customerPhone: b.customer_phone,
     createdAt: b.created_at,
-    items: items.recordset.map((i) => ({
-      kind: 'DRINK',
-      name: i.item_name,
-      size: i.size_label,
-      unitPrice: Number(i.unit_price),
-      quantity: i.quantity,
-      lineTotal: Number(i.line_total),
-    })),
+    // Free-text extras ride with the drinks as plain lines, so every reader of a bill
+    // (print, history, the app's PDF) shows them without knowing about them.
+    items: [
+      ...items.recordset.map((i) => ({
+        kind: 'DRINK',
+        name: i.item_name,
+        size: i.size_label,
+        unitPrice: Number(i.unit_price),
+        quantity: i.quantity,
+        lineTotal: Number(i.line_total),
+      })),
+      ...extraCharges.map((c) => ({ kind: 'EXTRA', name: c.label, size: '', unitPrice: c.amount, quantity: 1, lineTotal: c.amount })),
+    ],
     foodItems: foodLines.recordset.map((i) => ({
       kind: 'FOOD',
       name: i.item_name,
@@ -1122,7 +1183,8 @@ async function listBills(lodgeId, { from, to }) {
     .input('f', sql.Date, from)
     .input('t', sql.Date, to)
     .query(
-      `SELECT id, bill_seq, bill_date, total, discount_amount, tax_amount, food_subtotal, food_tax_amount, customer_name, created_at
+      `SELECT id, bill_seq, bill_date, total, discount_amount, tax_amount, food_subtotal, food_tax_amount, customer_name, created_at,
+              credit_amount
        FROM dbo.bar_bills WHERE lodge_id=@lodgeId AND bill_date BETWEEN @f AND @t ORDER BY id DESC`
     );
   return r.recordset.map((b) => ({
@@ -1134,6 +1196,7 @@ async function listBills(lodgeId, { from, to }) {
     taxAmount: Number(b.tax_amount),
     foodTaxAmount: Number(b.food_tax_amount),
     foodSubtotal: Number(b.food_subtotal),
+    creditAmount: Number(b.credit_amount ?? 0),
     customerName: b.customer_name,
     createdAt: b.created_at,
   }));
@@ -1163,7 +1226,7 @@ async function salesReport(lodgeId, { from, to }) {
     rq().query(
       `SELECT COUNT(*) AS bills, ISNULL(SUM(total),0) AS total, ISNULL(SUM(tax_amount),0) AS tax,
               ISNULL(SUM(food_subtotal),0) AS food, ISNULL(SUM(food_tax_amount),0) AS food_tax,
-              ISNULL(SUM(discount_amount),0) AS discount
+              ISNULL(SUM(discount_amount),0) AS discount, ISNULL(SUM(credit_amount),0) AS credit
        FROM dbo.bar_bills WHERE lodge_id=@lodgeId AND bill_date BETWEEN @f AND @t`
     ),
     rq().query(
@@ -1203,6 +1266,7 @@ async function salesReport(lodgeId, { from, to }) {
               ISNULL(SUM(i.bar_discount_amount),0) AS discount
        FROM dbo.invoices i
        WHERE i.lodge_id=@lodgeId AND i.status='ISSUED' AND (i.bar_subtotal + i.bar_food_subtotal) > 0
+         AND ISNULL(i.number_series, '') <> 'FOOD' -- drinks on a restaurant bill are restaurant sales
          AND CAST(SWITCHOFFSET(i.created_at, '+05:30') AS date) BETWEEN @f AND @t`
     ),
     rq().query(
@@ -1212,6 +1276,7 @@ async function salesReport(lodgeId, { from, to }) {
        JOIN dbo.invoices i ON i.id = o.invoice_id
        JOIN dbo.bar_products p ON p.id = i2.product_id LEFT JOIN dbo.bar_categories c ON c.id = p.category_id
        WHERE o.lodge_id=@lodgeId AND i.lodge_id=@lodgeId AND o.on_room_bill=1 AND i.status='ISSUED' AND i2.is_cancelled=0
+         AND ISNULL(i.number_series, '') <> 'FOOD'
          AND CAST(SWITCHOFFSET(i.created_at, '+05:30') AS date) BETWEEN @f AND @t
        GROUP BY i2.item_name, i2.size_label, c.name`
     ),
@@ -1226,6 +1291,16 @@ async function salesReport(lodgeId, { from, to }) {
   ]);
   const t = totals.recordset[0];
   const rt = roomTotals.recordset[0];
+  // Paid later against bar bills put on credit: cash of this period, whenever the bill was written.
+  const recovered = await rq().query(
+    `SELECT r.method, SUM(a.amount) AS amount
+     FROM dbo.credit_receipt_allocations a
+     JOIN dbo.credit_receipts r ON r.id = a.receipt_id
+     JOIN dbo.credit_entries e ON e.id = a.credit_entry_id
+     WHERE r.lodge_id=@lodgeId AND e.lodge_id=@lodgeId AND r.status='ACTIVE' AND e.source_type='BAR'
+       AND CAST(r.received_at AS date) BETWEEN @f AND @t
+     GROUP BY r.method`
+  );
   const roomSales = round2(Number(rt.drinks) + Number(rt.food) - Number(rt.discount));
   return {
     from,
@@ -1243,6 +1318,13 @@ async function salesReport(lodgeId, { from, to }) {
     onRoomBill: { invoices: rt.invoices, total: roomSales },
     byDay: byDay.recordset.map((d) => ({ date: d.bill_date, bills: d.bills, total: Number(d.total) })),
     byPayment: byPay.recordset.map((p) => ({ method: p.method, amount: Number(p.amount) })),
+    // Billed but left on credit in the period (not money received), and what was paid back against bar
+    // credit in the period, by method. paid + creditGiven add up to the bar bills' total.
+    creditGiven: round2(Number(t.credit)),
+    creditRecovered: {
+      total: round2(recovered.recordset.reduce((sum, r) => sum + Number(r.amount), 0)),
+      byMethod: recovered.recordset.map((r) => ({ method: r.method, amount: round2(Number(r.amount)) })),
+    },
     byItem: [
       ...byItem.recordset.map((i) => ({ name: i.item_name, size: i.size_label, quantity: i.qty, ml: i.ml, amount: Number(i.amount), kind: 'DRINK' })),
       ...byFood.recordset.map((i) => ({ name: i.item_name, size: i.size_label, quantity: i.qty, ml: 0, amount: Number(i.amount), kind: 'FOOD' })),
@@ -1321,6 +1403,8 @@ module.exports = {
   adjustStock,
   listMovements,
   createOrder,
+  addDrinksToRestaurantOrder,
+  cancelRestaurantDrinks,
   addItems,
   cancelItem,
   cancelOrder,

@@ -68,6 +68,7 @@ class BillingImpl implements BillingRepository {
     num discountAmount = 0,
     String? discountReason,
     BillSettle? settle,
+    List<Map<String, dynamic>> extraCharges = const [],
   }) async {
     // A booking made on this device has no server record to ask about.
     if (bookingId >= 0) {
@@ -78,6 +79,7 @@ class BillingImpl implements BillingRepository {
           discountAmount: discountAmount,
           discountReason: discountReason,
           settle: settle,
+          extraCharges: extraCharges,
         );
       } on OfflineUnavailable {
         if (desk == null) rethrow;
@@ -89,6 +91,7 @@ class BillingImpl implements BillingRepository {
       discountAmount: discountAmount,
       discountReason: discountReason,
       settle: settle,
+      extraCharges: extraCharges,
       cachedRaw: await _cachedRaw(bookingId),
     );
   }
@@ -122,8 +125,11 @@ class BillingImpl implements BillingRepository {
   Future<List<FoodTab>> foodTabs() => _orEmpty(api.foodTabs);
 
   @override
-  Future<FoodBillPreview> previewFoodBill(String tab, {num discountAmount = 0}) =>
-      api.previewFoodBill(tab, discountAmount: discountAmount);
+  Future<FoodBillPreview> previewFoodBill(
+    String tab, {
+    num discountAmount = 0,
+    List<Map<String, dynamic>> extraCharges = const [],
+  }) => api.previewFoodBill(tab, discountAmount: discountAmount, extraCharges: extraCharges);
 
   @override
   Future<Invoice> issueFoodInvoice(String tab, Map<String, dynamic> body) =>
@@ -178,10 +184,12 @@ class BillingImpl implements BillingRepository {
     int eventId, {
     num discountAmount = 0,
     String? discountReason,
+    List<Map<String, dynamic>> extraCharges = const [],
   }) => api.previewEventBill(
     eventId,
     discountAmount: discountAmount,
     discountReason: discountReason,
+    extraCharges: extraCharges,
   );
 
   @override

@@ -43,7 +43,7 @@ class _OutOfOrderDialogState extends ConsumerState<_OutOfOrderDialog> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('It stays off the cleaning list until it is back in service.', style: TextStyle(color: AppTheme.text, fontSize: 12.5)),
+          const Text('It stays off the cleaning list until it is back in service.', style: TextStyle(color: AppTheme.text, fontSize: 13)),
           const SizedBox(height: AppTheme.s12),
           TextField(
             controller: _note,

@@ -500,7 +500,7 @@ class _IncomeFormScreenState extends ConsumerState<IncomeFormScreen> {
                     if (_categoryError == null)
                       const Padding(
                         padding: EdgeInsets.only(top: 4),
-                        child: Text("Pick from the list or type a new one — it's added the first time it's used.", style: TextStyle(color: AppTheme.muted, fontSize: 11.5)),
+                        child: Text("Pick from the list or type a new one — it's added the first time it's used.", style: TextStyle(color: AppTheme.muted, fontSize: 12)),
                       ),
                     const SizedBox(height: AppTheme.s12),
                     PayerComboField(controller: _payer, payers: state.payers, label: 'Payer', onPick: _onPayerPicked),
@@ -746,11 +746,11 @@ class _ViewTile extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(label, style: const TextStyle(color: AppTheme.muted, fontSize: 11.5, fontWeight: FontWeight.w500)),
+              Text(label, style: const TextStyle(color: AppTheme.muted, fontSize: 12, fontWeight: FontWeight.w400)),
               const SizedBox(height: 2),
               Text(
                 value,
-                style: TextStyle(color: valueColor ?? AppTheme.heading, fontSize: 13.5, fontWeight: onTap != null ? FontWeight.w600 : FontWeight.w500),
+                style: TextStyle(color: valueColor ?? AppTheme.heading, fontSize: 14, fontWeight: onTap != null ? FontWeight.w600 : FontWeight.w400),
               ),
             ],
           ),
@@ -824,7 +824,7 @@ class _IncomeHeroCard extends StatelessWidget {
                           statusLabel,
                           style: TextStyle(
                             color: income.paymentStatus == 'PENDING' ? AppTheme.danger : AppTheme.checkout,
-                            fontSize: 10.5,
+                            fontSize: 11,
                             fontWeight: FontWeight.w700,
                           ),
                         ),
@@ -947,7 +947,7 @@ class _ReceiptsSection extends StatelessWidget {
                                     if (receipts[i].referenceNumber != null && receipts[i].referenceNumber!.isNotEmpty)
                                       '${kPaymentReferenceLabel[receipts[i].paymentMethod] ?? 'Ref'}: ${receipts[i].referenceNumber}',
                                   ].join(' · '),
-                                  style: const TextStyle(color: AppTheme.muted, fontSize: 11.5),
+                                  style: const TextStyle(color: AppTheme.muted, fontSize: 12),
                                 ),
                               ],
                             ),

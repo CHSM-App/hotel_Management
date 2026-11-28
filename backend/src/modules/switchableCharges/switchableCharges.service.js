@@ -124,6 +124,29 @@ async function updateSwitchableCharge(lodgeId, chargeId, input) {
 // touching billing history.
 async function setSwitchableChargeActive(lodgeId, chargeId, isActive) {
   const pool = await getPool();
+  // Switching an extra off while a current stay (reserved or checked in) still
+  // carries it would make that booking impossible to edit or settle.
+  if (!isActive) {
+    const inUse = await pool
+      .request()
+      .input('lodgeId', sql.BigInt, lodgeId)
+      .input('chargeId', sql.BigInt, chargeId)
+      .query(`
+        SELECT COUNT(DISTINCT br.booking_id) AS n
+        FROM dbo.booking_room_switchable_charges c
+        JOIN dbo.booking_rooms br ON br.id = c.booking_room_id
+        JOIN dbo.bookings b ON b.id = br.booking_id
+        WHERE c.charge_id = @chargeId AND b.lodge_id = @lodgeId
+          AND br.status NOT IN ('CHECKED_OUT', 'CANCELLED')
+      `);
+    const n = inUse.recordset[0].n;
+    if (n > 0) {
+      throw new ApiError(
+        `This extra is on ${n} current booking${n === 1 ? '' : 's'}. Deactivate it once they have checked out or been cancelled.`,
+        409
+      );
+    }
+  }
   const result = await pool
     .request()
     .input('lodgeId', sql.BigInt, lodgeId)

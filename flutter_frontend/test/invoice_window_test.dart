@@ -1,8 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hotel_manager/domain/models/invoice_window.dart';
-import 'package:hotel_manager/domain/models/me.dart';
-import 'package:hotel_manager/presentation/view_models/booking_viewmodel.dart';
-import 'package:hotel_manager/domain/models/draft.dart';
+import 'package:checkin_karo/domain/models/invoice_window.dart';
+import 'package:checkin_karo/domain/models/me.dart';
+import 'package:checkin_karo/presentation/view_models/booking_viewmodel.dart';
+import 'package:checkin_karo/domain/models/draft.dart';
 
 void main() {
   test('edit window parses bounds; null window means no issued invoice', () {

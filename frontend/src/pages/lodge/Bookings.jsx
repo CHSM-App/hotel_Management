@@ -68,6 +68,10 @@ import {
   toggleRoomChoice,
 } from './multiRoom';
 import './forms.css';
+import { useNavigate } from 'react-router-dom';
+import PendingCreditNotice from './PendingCreditNotice';
+import { setCreditOpener } from './pendingCreditLink';
+import { ForeignGuestCard } from './FormC';
 import './chartSections.css';
 import './tapeChart.css';
 import './Bookings.css';
@@ -821,6 +825,10 @@ export default function Bookings({
   // dropped so a reload or a later visit doesn't reopen it.
   const [draftParam, setDraftParam] = useUrlState('draft');
   const pendingDraftId = useRef(draftParam);
+  // Set when the draft was opened by coming back from a customer's credit statement (?from=credit): finishing
+  // the booking then needs no detour through the register's Draft cut.
+  const [fromParam, setFromParam] = useUrlState('from');
+  const pendingFromCredit = useRef(fromParam === 'credit');
   // openDraft is defined further down, after the form state it works on; an
   // effect below keeps this pointed at it, and the fetch callback goes through
   // it — by the time the list arrives the effect has long since run.
@@ -852,9 +860,11 @@ export default function Bookings({
         if (wanted == null) return;
         pendingDraftId.current = null;
         setDraftParam(null);
+        setFromParam(null);
         const parked = list.find((d) => String(d.id) === String(wanted));
         if (!parked) return;
-        cameFromRegister.current = true;
+        cameFromRegister.current = !pendingFromCredit.current;
+        pendingFromCredit.current = false;
         openDraftRef.current?.(parked);
       })
       .catch(() => setDrafts([]));
@@ -1463,6 +1473,9 @@ export default function Bookings({
   // has changed but the answer might have — see applyDraft.
   const [roomsNonce, setRoomsNonce] = useState(0);
   const [bookingForm, setBookingForm] = useState(initialBookingForm);
+  // Form C particulars for foreign guests, keyed by position in the party: 0 is the primary
+  // guest, 1+ are the other adults in order. Saved right after the booking is created.
+  const [foreign, setForeign] = useState({});
   const [availableRooms, setAvailableRooms] = useState(null);
   const [availableRoomsError, setAvailableRoomsError] = useState('');
   // Set when a date change takes the chosen room away — see the availability
@@ -1601,6 +1614,7 @@ export default function Bookings({
 
   const openNewBooking = (presetRoomId, presetDate) => {
     const checkInDate = presetDate || todayIso();
+    setForeign({});
     setEditTarget(null);
     setDraftId(null);
     setDraftNote('');
@@ -1771,6 +1785,33 @@ export default function Bookings({
       setSubmitting(false);
     }
   };
+
+  // The pending-credit notice's link: the booking being typed is parked as a draft (so nothing is lost), the
+  // desk goes to that customer's statement in this same tab, and the statement's Back comes straight back to
+  // this draft. Editing an existing booking has nowhere to park, so it returns to the chart instead.
+  const navigate = useNavigate();
+  const openCreditFromForm = async (partyId) => {
+    if (submitting) return;
+    setSubmitting(true);
+    try {
+      let id = draftId;
+      if (!editTarget && hasFormContent(bookingForm)) {
+        const body = { form: draftableForm(bookingForm) };
+        if (draftId) await apiPut(`/bookings/drafts/${draftId}`, body, { token });
+        else id = (await apiPost('/bookings/drafts', body, { token })).draft.id;
+      }
+      const back = id && !editTarget ? `?section=bookings&draft=${id}&from=credit` : '?section=bookings';
+      navigate(`?section=credit&party=${partyId}&back=${encodeURIComponent(back)}`);
+    } catch (err) {
+      reportFormError(err instanceof ApiError ? err.message : 'Could not keep this booking before leaving.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+  useEffect(() => {
+    setCreditOpener(openCreditFromForm);
+    return () => setCreditOpener(null);
+  });
 
   // Puts a parked draft into the form. A draft can be days old and the room it
   // names may have been sold since; the room list only reloads when the dates
@@ -1964,10 +2005,19 @@ export default function Bookings({
     apiGet(quotePath, { token })
       .then((raw) => {
         if (!current) return;
-        const data =
+        let data =
           extras.length > 0
             ? combineQuote(raw, [selectedRoom?.roomNumber, ...extras.map((r) => r.meta?.roomNumber)])
             : raw;
+        // No check-out yet: the server quotes ₹0 and a per-night rate. Show one
+        // night (plus the extras ticked) as the total until the stay is dated.
+        const open = data.openEnded || data.rooms?.some((r) => r.nightlyRate != null);
+        if (open) {
+          const total = data.rooms
+            ? data.rooms.reduce((s, r) => s + (r.nightlyRate ?? r.totalPrice), 0)
+            : data.nightlyRate;
+          data = { ...data, openEnded: true, totalPrice: total, grossTotal: total };
+        }
         setQuote(data);
         // A full payment follows the total it was promised against: the rows
         // are rebuilt the moment the total moves, here rather than in an effect
@@ -2235,7 +2285,7 @@ export default function Bookings({
   // Settling the whole stay is recognised from the amount typed, not chosen.
   const advanceTyped = Number(bookingForm.advanceAmount) || 0;
   const paidInFull = Boolean(quote && advanceTyped > 0 && Math.abs(advanceTyped - quote.totalPrice) <= 0.005);
-  const advanceOverTotal = Boolean(quote && advanceTyped > quote.totalPrice + 0.005);
+  const advanceOverTotal = Boolean(quote && !quote.openEnded && advanceTyped > quote.totalPrice + 0.005);
   const stepDone = {
     1: Boolean(bookingForm.checkInDate && bookingForm.roomId),
     2: Boolean(bookingForm.adults[0]?.name?.trim()) && !overOccupancy,
@@ -2664,17 +2714,25 @@ export default function Bookings({
       }
     }
 
+    const badForeign = Object.entries(foreign).find(([, f]) => !f.nationality?.trim() || !f.passportNo?.trim());
+    if (!editing && badForeign) {
+      failOn('foreignGuests', 'Form C needs a nationality and passport number for each foreign guest.');
+      return;
+    }
+
     setSubmitting(true);
     try {
       // Everyone after the primary guest travels in the `guests` array, adults
       // first, each tagged so the split survives into the booking record.
       const otherGuests = [
-        ...bookingForm.adults.slice(1).map((g) => ({ ...g, isChild: false })),
+        ...bookingForm.adults.slice(1).map((g, i) => ({ ...g, isChild: false, _fk: `a${i + 1}` })),
         // A child needs no details: a row left empty is dropped (the count already
         // holds that child), and one with only an ID typed gets a placeholder name
         // so the record still has something to show.
+        // A child ticked as foreign is kept too: Form C needs their row to hang off.
         ...bookingForm.children
-          .filter((g) => g.name.trim() || g.idProofType || g.idProofNumber?.trim() || g.idProofFile)
+          .map((g, ci) => ({ ...g, _fk: `c${ci}` }))
+          .filter((g) => g.name.trim() || g.idProofType || g.idProofNumber?.trim() || g.idProofFile || foreign[g._fk])
           .map((g, i) => ({ ...g, name: g.name.trim() || `Child ${i + 1}`, phone: '', isChild: true })),
       ];
 
@@ -2827,6 +2885,26 @@ export default function Bookings({
         if (!pastMode && bookingForm.bookingType === 'WALK_IN') {
           await apiPatch(`/bookings/${created.id}/check-in`, { walkIn: true }, { token });
         }
+        // Form C for foreign guests. Best-effort like the quotation link: the booking is
+        // already safe, and the desk can finish from the stay's Form C button.
+        if (!pastMode && Object.keys(foreign).length > 0) {
+          try {
+            // Guests come back in the order they were sent, so position maps key -> row id.
+            const idOf = { a0: null };
+            if (Object.keys(foreign).some((k) => k !== 'a0')) {
+              const saved = (await apiGet(`/bookings/${created.id}`, { token })).booking.guests;
+              otherGuests.forEach((g, i) => { idOf[g._fk] = saved[i]?.id ?? null; });
+            }
+            await apiPut(
+              `/formc/bookings/${created.id}`,
+              { guests: Object.entries(foreign).map(([k, f]) => ({ ...f, bookingGuestId: idOf[k] ?? null })) },
+              { token }
+            );
+          } catch {
+            toast.show('Booking saved, but Form C was not. Open the stay and use Form C.', 'error');
+          }
+        }
+        setForeign({});
         // The draft was a stand-in for this booking; it exists now, so the
         // stand-in goes — otherwise the chart would carry both, and the desk
         // would be looking at a pending booking that has already been taken.
@@ -2860,7 +2938,7 @@ export default function Bookings({
           advanceMethod: bookingForm.advancePaymentMethod || null,
           // So the confirmation can say what the desk just did in its own
           // words: a full payment is not "an advance taken".
-          paidInFull: Boolean(quote && Math.abs((Number(bookingForm.advanceAmount) || 0) - quote.totalPrice) <= 0.005),
+          paidInFull: Boolean(quote && !quote.openEnded && Math.abs((Number(bookingForm.advanceAmount) || 0) - quote.totalPrice) <= 0.005),
         });
       }
 
@@ -3041,12 +3119,13 @@ export default function Bookings({
       // either way the distinction is spent. The toggle is hidden in edit mode.
       bookingType: 'RESERVATION',
       checkInDate: first?.checkInDate ?? bookingDetail.checkInDate,
-      checkOutDate: first?.checkOutDate ?? bookingDetail.checkOutDate,
+      // An open-ended stay has none: blank, never null (null reaches the URLs as "null").
+      checkOutDate: first?.checkOutDate ?? bookingDetail.checkOutDate ?? '',
       roomId: String(first?.roomId ?? bookingDetail.roomId),
       primaryBookingRoomId: first?.bookingRoomId ?? null,
       primaryStatus: first?.status ?? null,
       extraRooms: rest.map((room) => ({
-        ...blankExtraRoom({ checkInDate: room.checkInDate, checkOutDate: room.checkOutDate }),
+        ...blankExtraRoom({ checkInDate: room.checkInDate, checkOutDate: room.checkOutDate ?? '' }),
         bookingRoomId: room.bookingRoomId,
         roomId: String(room.roomId),
         bedIds: (room.bedIds || []).map(String),
@@ -5505,7 +5584,7 @@ export default function Bookings({
                     ))}
                     <div className="sim-result__total">
                       <span>
-                        Stay total · {quote.nights.length} night{quote.nights.length === 1 ? '' : 's'}
+                        Stay total · {quote.openEnded ? '1 night' : `${quote.nights.length} night${quote.nights.length === 1 ? '' : 's'}`}
                       </span>
                       <span>{formatPrice(quote.grossTotal)}</span>
                     </div>
@@ -5571,6 +5650,8 @@ export default function Bookings({
                     // settled — swapping them for someone else is a cancel and
                     // rebook, so no suggestions there.
                     guestLookupToken={editing ? null : token}
+                    token={token}
+                    bookingId={editing ? editTarget?.id : null}
                     // A walk-in is checked in the moment it is saved, and no
                     // stay can be checked in without an ID proof on record —
                     // so here these fields are required, and the labels have
@@ -5655,6 +5736,42 @@ export default function Bookings({
                   fieldErr={fieldErr}
                 />
               </details>
+
+              {!editing && !pastMode && (
+                <details className="form-section form-section--collapsible formc-section" id="foreignGuests" open={Object.keys(foreign).length > 0}>
+                  <summary>
+                    Foreign guests (Form C)
+                    {Object.keys(foreign).length > 0 && (
+                      <span className="form-section__badge">{Object.keys(foreign).length}</span>
+                    )}
+                  </summary>
+                  <p className="bookings-panel__hint">Tick any guest who is a foreign national — their details are reported to FRRO within 24 hours of check-in.</p>
+                  {[
+                    ...bookingForm.adults.map((g, i) => ({ g, key: `a${i}`, name: g.name.trim() || (i === 0 ? 'Primary guest' : `Guest ${i + 1}`) })),
+                    ...bookingForm.children.map((g, i) => ({ g, key: `c${i}`, name: g.name.trim() || `Child ${i + 1}` })),
+                  ].map(({ g, key, name }) => (
+                    <ForeignGuestCard
+                      key={key}
+                      name={name}
+                      value={foreign[key]}
+                      hint={g.idProofType === 'PASSPORT' ? 'Passport chosen as ID — foreign national?' : ''}
+                      onToggle={(on) =>
+                        setForeign((f) => {
+                          const next = { ...f };
+                          if (on) {
+                            next[key] = next[key] ?? {
+                              passportNo: g.idProofType === 'PASSPORT' ? (g.idProofNumber ?? '').trim().toUpperCase() : '',
+                            };
+                          } else delete next[key];
+                          return next;
+                        })
+                      }
+                      onChange={(field, v) => setForeign((f) => ({ ...f, [key]: { ...f[key], [field]: v } }))}
+                    />
+                  ))}
+                  {fieldErr('foreignGuests')}
+                </details>
+              )}
               </div>
 
               {pastMode && (
@@ -5701,7 +5818,7 @@ export default function Bookings({
                           find them while quoting a price is the moment a
                           booking gets taken wrong. */}
                       <span className="booking-form__total-label">
-                        {quote.nights.length} night{quote.nights.length === 1 ? '' : 's'}
+                        {quote.openEnded ? '1 night · open-ended' : `${quote.nights.length} night${quote.nights.length === 1 ? '' : 's'}`}
                         {selectedRoom
                           ? ` · Room${capacityRooms.length > 1 ? 's' : ''} ${capacityRooms.map((r) => r.roomNumber).join(', ')}`
                           : ''}
@@ -5916,10 +6033,10 @@ export default function Bookings({
                         <div className="modal-form__head">
                           <div className="modal-form__head-row">
                             <h3>ID proof</h3>
-                            <a className="btn-secondary" href={idProofPreviewUrl} download="id-proof">
+                            <a className="btn-secondary id-proof-preview__btn" style={{ marginLeft: "auto" }} href={idProofPreviewUrl} download="id-proof">
                               Download
                             </a>
-                            <button type="button" className="btn-secondary btn-close-red" onClick={closeIdProofPreview}>
+                            <button type="button" className="btn-secondary btn-close-red id-proof-preview__btn" onClick={closeIdProofPreview}>
                               Close
                             </button>
                           </div>
@@ -6820,7 +6937,14 @@ function EditableAmount({ id, label, value, onChange, invalid }) {
   );
 }
 
-function GuestNameField({ id, value, token, onChange, onPick }) {
+// The name just taken from a suggestion in either box. The other box's own lookup would otherwise see the
+// freshly filled value as something typed and reopen its list over it.
+let lastPickedGuestName = '';
+
+// kind: 'name' (default) or 'phone'. Both search the guest book and offer the same suggestions; the phone
+// box only starts after three digits and keeps its own digits-only behaviour.
+function GuestNameField({ id, value, token, onChange, onPick, kind = 'name' }) {
+  const isPhone = kind === 'phone';
   const [matches, setMatches] = useState([]);
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
@@ -6829,12 +6953,12 @@ function GuestNameField({ id, value, token, onChange, onPick }) {
   const picked = useRef('');
   const [chosen, setChosen] = useState(null);
   // Kept on screen after the pick, for as long as the name still is theirs.
-  const shown = chosen && value.trim() === chosen.name ? chosen : null;
+  const shown = !isPhone && chosen && value.trim() === chosen.name ? chosen : null;
   const boxRef = useRef(null);
 
   useEffect(() => {
     const term = value.trim();
-    if (term.length < 2 || term === picked.current) {
+    if (term.length < (isPhone ? 3 : 2) || term === picked.current || (!isPhone && term === lastPickedGuestName)) {
       setMatches([]);
       return undefined;
     }
@@ -6860,7 +6984,7 @@ function GuestNameField({ id, value, token, onChange, onPick }) {
       stale = true;
       clearTimeout(timer);
     };
-  }, [value, token]);
+  }, [value, token, isPhone]);
 
   // Clicking anywhere else is a dismissal. Listening on the document rather
   // than the input's blur, because blur fires before the click lands on a
@@ -6875,7 +6999,8 @@ function GuestNameField({ id, value, token, onChange, onPick }) {
   }, [open]);
 
   const take = (guest) => {
-    picked.current = guest.name;
+    picked.current = isPhone ? guest.phone : guest.name;
+    lastPickedGuestName = guest.name;
     setChosen(guest);
     setOpen(false);
     setMatches([]);
@@ -6910,7 +7035,10 @@ function GuestNameField({ id, value, token, onChange, onPick }) {
         aria-activedescendant={active >= 0 ? `${id}-suggestion-${active}` : undefined}
         // The browser's own saved-form dropdown would sit on top of this one.
         autoComplete="off"
-        onChange={(e) => onChange(capitalizeName(e.target.value))}
+        {...(isPhone
+          ? { type: 'tel', inputMode: 'numeric', maxLength: 10, placeholder: '10-digit mobile' }
+          : {})}
+        onChange={(e) => onChange(isPhone ? typedMobile(e.target.value) : capitalizeName(e.target.value))}
         onKeyDown={onKeyDown}
         onFocus={() => setOpen(matches.length > 0)}
       />
@@ -7050,6 +7178,10 @@ function PartyEditor({
   onRemove,
   onUpdate,
   guestLookupToken,
+  // For viewing a stored ID scan: the session token, and the booking being
+  // edited (null when taking a new one).
+  token,
+  bookingId = null,
   // Whether the primary guest's ID proof is being asked for now rather than at
   // check-in. Only the primary guest's: the co-guest rows are what the desk
   // types off whichever cards the party hands over, and check-in has never
@@ -7096,9 +7228,26 @@ function PartyEditor({
     setTimeout(() => URL.revokeObjectURL(url), 60000);
   };
 
-  const onFile = (person) =>
+  // The stored scan, fetched with the session token and opened in a new tab.
+  // Where it lives: the stay a picked guest's document is carried from, else
+  // this booking being edited (primary guest, or a co-guest row by its id).
+  const viewOnFile = async (person, isPrimary) => {
+    const path = person.fromBookingId
+      ? `/bookings/${person.fromBookingId}/id-proof`
+      : isPrimary
+        ? `/bookings/${bookingId}/id-proof`
+        : `/bookings/${bookingId}/guests/${person.id}/id-proof`;
+    try {
+      viewPicked(await apiGetBlob(path, { token }));
+    } catch {
+      window.alert('Could not open the ID proof.');
+    }
+  };
+
+  const onFile = (person, isPrimary = false) =>
     person.idProofFile ? (
-      <button type="button" className="btn-outline" style={{ marginTop: 6, padding: '4px 14px', minHeight: 32, fontSize: 13 }} onClick={() => viewPicked(person.idProofFile)}>
+      // on-file = out of flow under the input, so the row's inputs stay level.
+      <button type="button" className="on-file" style={{ marginTop: 7, padding: 0, border: 0, background: 'none', color: 'var(--brand)', cursor: 'pointer', textDecoration: 'underline', textUnderlineOffset: 3 }} onClick={() => viewPicked(person.idProofFile)}>
         View ID
       </button>
     ) : person.hasDocument ? (
@@ -7116,6 +7265,15 @@ function PartyEditor({
           <path d="M4 12.5 9.5 18 20 6.5" />
         </svg>
         On file
+        {(person.fromBookingId || (bookingId && (isPrimary || person.id))) && (
+          <button
+            type="button"
+            style={{ marginLeft: 8, padding: 0, border: 0, background: 'none', color: 'inherit', cursor: 'pointer', textDecoration: 'underline', textUnderlineOffset: 3, font: 'inherit' }}
+            onClick={() => viewOnFile(person, isPrimary)}
+          >
+            View
+          </button>
+        )}
       </span>
     ) : null;
 
@@ -7138,8 +7296,20 @@ function PartyEditor({
           // before the desk touches these fields — marking them then would
           // ask for a card that is already on record.
           const needsId = idRequired && isPrimary && !adult.fromBookingId;
+          // Taking a suggestion from the name box or the mobile box fills the same details.
+          const pickGuest = (guest) =>
+            onUpdate('adults', index, {
+              name: guest.name,
+              phone: guest.phone,
+              idProofType: guest.idProofType ?? '',
+              idProofNumber: guest.idProofNumber ?? '',
+              // Not the document itself — only the stay to copy it from, which the server resolves on save.
+              fromBookingId: guest.hasIdProofDocument ? guest.bookingId : null,
+              hasDocument: guest.hasIdProofDocument,
+            });
           return (
-            <div className="bookings-panel__party-row" key={adult.id ?? `new-${index}`}>
+            <Fragment key={adult.id ?? `new-${index}`}>
+            <div className="bookings-panel__party-row">
               <div className="field">
                 {/* Every adult on the booking needs a name — the extra rows are
                     added by the desk, so an empty one is an unfinished row
@@ -7195,16 +7365,27 @@ function PartyEditor({
                   Mobile{isPrimary ? '' : ' (optional)'}
                   {isPrimary && <Req />}
                 </label>
-                <input
-                  id={`${idPrefix}AdultPhone-${index}`}
-                  value={adult.phone}
-                  onChange={(e) => onUpdate('adults', index, { phone: typedMobile(e.target.value) })}
-                  type="tel"
-                  inputMode="numeric"
-                  autoComplete="tel"
-                  maxLength={10}
-                  placeholder="10-digit mobile"
-                />
+                {isPrimary && guestLookupToken ? (
+                  <GuestNameField
+                    kind="phone"
+                    id={`${idPrefix}AdultPhone-${index}`}
+                    value={adult.phone}
+                    token={guestLookupToken}
+                    onChange={(phone) => onUpdate('adults', index, { phone })}
+                    onPick={pickGuest}
+                  />
+                ) : (
+                  <input
+                    id={`${idPrefix}AdultPhone-${index}`}
+                    value={adult.phone}
+                    onChange={(e) => onUpdate('adults', index, { phone: typedMobile(e.target.value) })}
+                    type="tel"
+                    inputMode="numeric"
+                    autoComplete="tel"
+                    maxLength={10}
+                    placeholder="10-digit mobile"
+                  />
+                )}
                 {fieldErr(`${idPrefix}AdultPhone-${index}`)}
               </div>
               <div className="field">
@@ -7256,7 +7437,7 @@ function PartyEditor({
                     accept={ID_PROOF_ACCEPT}
                     onChange={(e) => onUpdate('adults', index, { idProofFile: e.target.files[0] || null })}
                   />
-                  {onFile(adult)}
+                  {onFile(adult, isPrimary)}
                   {fieldErr(`${idPrefix}AdultIdProofFile-${index}`)}
                 </div>
               </PairedFields>
@@ -7280,6 +7461,9 @@ function PartyEditor({
                 </button>
               )}
             </div>
+            {/* Across the whole row, not squeezed into the Mobile column. */}
+            {isPrimary && <PendingCreditNotice phone={adult.phone} />}
+            </Fragment>
           );
         })}
       </div>

@@ -36,6 +36,8 @@ function sheetsFor(view, d) {
         ['Food GST', money(d.foodTax)],
         ['Billed to rooms (included in total)', money(d.onRoomBill?.total)],
         ...d.byPayment.map((p) => [`Paid by ${PAY[p.method] || p.method}`, money(p.amount)]),
+        ...(d.creditGiven > 0 ? [['Billed on credit (not received)', money(d.creditGiven)]] : []),
+        ...(d.creditRecovered?.total > 0 ? [['Credit recovered in period', money(d.creditRecovered.total)]] : []),
       ],
     },
     { name: 'By day', head: ['Day', 'Bills', 'Sales'], rows: d.byDay.map((x) => [day(x.date), x.bills, money(x.total)]) },
@@ -84,13 +86,16 @@ function overviewFor(view, d) {
   const onRoom = money(d.onRoomBill?.total);
   return [
     ['Total sales', rs(d.total)],
-    ['Bills', String(d.bills) + (onRoom > 0 ? ` (+ ${rs(onRoom)} on room bills)` : '')],
+    ['Bills', String(d.bills)],
+    ...(onRoom > 0 ? [['On room bills', rs(onRoom)]] : []),
     ['Drinks', rs(d.drinks)],
     ['Food (kitchen)', rs(d.food)],
     ['Drinks tax', rs(d.tax)],
     ['Food GST', rs(d.foodTax)],
     ['Avg. bill', rs(d.bills ? Math.round((d.total - onRoom) / d.bills) : 0)],
     ...d.byPayment.map((p) => [`Paid by ${PAY[p.method] || p.method}`, rs(p.amount)]),
+    ...(d.creditGiven > 0 ? [['Billed on credit (not received)', rs(d.creditGiven)]] : []),
+    ...(d.creditRecovered?.total > 0 ? [['Credit recovered in period', rs(d.creditRecovered.total)]] : []),
   ];
 }
 
@@ -133,26 +138,32 @@ export async function buildBarReportPdf(view, data, range, lodgeName = '') {
     if (y > H - 80) { doc.addPage(); y = M; }
     doc.setFont('helvetica', 'bold').setFontSize(11).text(s.name, M, y);
     y += 8;
-    const colW = (W - M * 2) / s.head.length;
-    const row = (cells, bold) => {
+    // Text columns (first one widest) take more room than number columns; numbers right-align
+    // under right-aligned headings. Sales / amount columns show 2 decimals, counts and ml none.
+    const num = s.head.map((_, i) => i > 0 && s.rows.some((r) => typeof r[i] === 'number'));
+    const weight = s.head.map((_, i) => (i === 0 ? 3 : num[i] ? 1.2 : 2));
+    const total = weight.reduce((a, b) => a + b, 0);
+    const colW = weight.map((w) => ((W - M * 2) * w) / total);
+    const colX = colW.map((_, i) => M + colW.slice(0, i).reduce((a, b) => a + b, 0));
+    const isMoney = s.head.map((h) => /sales|amount|total|tax|gst/i.test(h));
+    const fmt = (c, i) => (typeof c === 'number' && i > 0 ? (isMoney[i] ? inr(c) : c.toLocaleString('en-IN', { maximumFractionDigits: 2 })) : String(c ?? ''));
+    const row = (cells, bold, shade) => {
+      if (bold) doc.setFillColor(230, 237, 244).rect(M, y - 10, W - M * 2, 15, 'F');
+      else if (shade) doc.setFillColor(246, 248, 251).rect(M, y - 10, W - M * 2, 15, 'F');
       doc.setFont('helvetica', bold ? 'bold' : 'normal').setFontSize(8.5);
       cells.forEach((c, i) => {
-        const text = String(typeof c === 'number' && i > 0 ? inr(c) : c ?? '');
-        const x = M + i * colW;
-        const fitted = doc.splitTextToSize(text, colW - 6)[0] || '';
-        if (typeof c === 'number' && i > 0) doc.text(fitted, x + colW - 6, y, { align: 'right' });
-        else doc.text(fitted, x + 2, y);
+        const fitted = doc.splitTextToSize(fmt(c, i), colW[i] - 10)[0] || '';
+        if (num[i]) doc.text(fitted, colX[i] + colW[i] - 6, y, { align: 'right' });
+        else doc.text(fitted, colX[i] + 6, y);
       });
-      y += 14;
+      y += 15;
     };
     y += 8;
-    doc.setDrawColor(200).line(M, y - 11, W - M, y - 11);
     row(s.head, true);
-    doc.line(M, y - 10, W - M, y - 10);
-    for (const r of s.rows) {
+    s.rows.forEach((r, n) => {
       if (y > H - M) { doc.addPage(); y = M + 8; row(s.head, true); }
-      row(r, false);
-    }
+      row(r, false, n % 2 === 1);
+    });
     if (s.rows.length === 0) row(['Nothing in this period.'], false);
     y += 14;
   }

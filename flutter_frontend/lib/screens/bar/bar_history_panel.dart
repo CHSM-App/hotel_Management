@@ -91,12 +91,12 @@ class _BarHistoryPanelState extends ConsumerState<BarHistoryPanel> {
                                       child: Column(
                                         crossAxisAlignment: CrossAxisAlignment.start,
                                         children: [
-                                          Text('Bill ${b.billNumber}', style: const TextStyle(fontWeight: FontWeight.w800, color: AppTheme.heading)),
-                                          Text('${formatIsoDate((b.billDate ?? '').split('T').first)}${(b.customerName ?? '').isEmpty ? '' : ' · ${b.customerName}'}', style: const TextStyle(color: AppTheme.muted, fontSize: 12.5)),
+                                          Text('Bill ${b.billNumber}', style: const TextStyle(fontWeight: FontWeight.w700, color: AppTheme.heading)),
+                                          Text('${formatIsoDate((b.billDate ?? '').split('T').first)}${(b.customerName ?? '').isEmpty ? '' : ' · ${b.customerName}'}', style: const TextStyle(color: AppTheme.muted, fontSize: 13)),
                                         ],
                                       ),
                                     ),
-                                    Text(formatPrice(b.total), style: const TextStyle(fontWeight: FontWeight.w800)),
+                                    Text(formatPrice(b.total), style: const TextStyle(fontWeight: FontWeight.w700)),
                                   ],
                                 ),
                               ),
@@ -110,7 +110,7 @@ class _BarHistoryPanelState extends ConsumerState<BarHistoryPanel> {
                                   children: [
                                     Row(
                                       children: [
-                                        Text('#${o.orderNumber}', style: const TextStyle(fontWeight: FontWeight.w900)),
+                                        Text('#${o.orderNumber}', style: const TextStyle(fontWeight: FontWeight.w700)),
                                         const SizedBox(width: 8),
                                         BarChip(o.label),
                                         const SizedBox(width: 6),
@@ -119,13 +119,13 @@ class _BarHistoryPanelState extends ConsumerState<BarHistoryPanel> {
                                           color: o.status == 'CANCELLED' ? AppTheme.danger : AppTheme.vacant,
                                         ),
                                         const Spacer(),
-                                        Text(formatPrice(o.subtotal), style: const TextStyle(fontWeight: FontWeight.w800)),
+                                        Text(formatPrice(o.subtotal), style: const TextStyle(fontWeight: FontWeight.w700)),
                                       ],
                                     ),
                                     const SizedBox(height: 4),
                                     Text(
                                       [...o.items.map((i) => '${i.name} ${i.size} × ${i.quantity}'), ...o.foodItems.map((f) => '${f.name} × ${f.quantity}')].join(', '),
-                                      style: const TextStyle(color: AppTheme.muted, fontSize: 12.5),
+                                      style: const TextStyle(color: AppTheme.muted, fontSize: 13),
                                     ),
                                   ],
                                 ),

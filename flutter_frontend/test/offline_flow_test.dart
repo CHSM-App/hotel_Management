@@ -4,13 +4,13 @@ import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hotel_manager/core/offline/offline_desk.dart';
-import 'package:hotel_manager/core/offline/offline_interceptor.dart';
-import 'package:hotel_manager/core/offline/offline_store.dart';
-import 'package:hotel_manager/core/offline/outbox_drain.dart';
-import 'package:hotel_manager/data/db/app_database.dart';
-import 'package:hotel_manager/domain/models/invoice.dart';
-import 'package:hotel_manager/screens/billing/bill_pdf.dart';
+import 'package:checkin_karo/core/offline/offline_desk.dart';
+import 'package:checkin_karo/core/offline/offline_interceptor.dart';
+import 'package:checkin_karo/core/offline/offline_store.dart';
+import 'package:checkin_karo/core/offline/outbox_drain.dart';
+import 'package:checkin_karo/data/db/app_database.dart';
+import 'package:checkin_karo/domain/models/invoice.dart';
+import 'package:checkin_karo/screens/billing/bill_pdf.dart';
 
 /// The whole offline desk, end to end, on a real SQLite file: take a booking,
 /// check the guest in, check them out with a bill — all with no server — then

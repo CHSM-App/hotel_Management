@@ -139,10 +139,10 @@ class _RecipesPanelState extends ConsumerState<RecipesPanel> {
                       child: TextField(
                         controller: _search,
                         onChanged: (v) => setState(() => _query = v),
-                        style: const TextStyle(color: AppTheme.heading, fontSize: 13.5),
+                        style: const TextStyle(color: AppTheme.heading, fontSize: 14),
                         decoration: const InputDecoration(
                           hintText: 'Search dishes',
-                          hintStyle: TextStyle(color: AppTheme.muted, fontSize: 13.5),
+                          hintStyle: TextStyle(color: AppTheme.muted, fontSize: 14),
                           border: InputBorder.none,
                           isDense: true,
                           contentPadding: EdgeInsets.symmetric(vertical: 12),
@@ -209,7 +209,7 @@ class _RecipesPanelState extends ConsumerState<RecipesPanel> {
               Text(
                 'A dish with no recipe still sells — it just doesn\'t take anything '
                 'out of the store cupboard when it\'s cooked.',
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(fontSize: 11.5),
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(fontSize: 12),
               ),
               const SizedBox(height: AppTheme.s12),
               if (dishes.isEmpty)
@@ -304,7 +304,7 @@ class _StatTile extends StatelessWidget {
             label,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: TextStyle(color: selected ? color : AppTheme.muted, fontSize: 10.5, height: 1.2),
+            style: TextStyle(color: selected ? color : AppTheme.muted, fontSize: 11, height: 1.2),
           ),
         ],
       ),
@@ -373,7 +373,7 @@ class _DishCard extends ConsumerWidget {
                     if (dish.portionCount > 0)
                       Text(
                         '${dish.portionCount} sizes',
-                        style: const TextStyle(color: AppTheme.muted, fontSize: 10.5),
+                        style: const TextStyle(color: AppTheme.muted, fontSize: 11),
                       ),
                     if (_warn)
                       const _Badge(color: AppTheme.danger, text: 'Sizes missing'),
@@ -396,7 +396,7 @@ class _DishCard extends ConsumerWidget {
                   color: _missing ? Colors.white : AppTheme.heading,
                 ),
                 const SizedBox(width: 3),
-                Text(_missing ? 'Add' : 'Edit', style: const TextStyle(fontSize: 12.5)),
+                Text(_missing ? 'Add' : 'Edit', style: const TextStyle(fontSize: 13)),
               ],
             ),
           ),
@@ -544,7 +544,7 @@ class _RecipeEditorScreenState extends ConsumerState<_RecipeEditorScreen> {
                 Expanded(
                   child: Text(
                     'What one serving takes out of the store cupboard.',
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(fontSize: 11.5, height: 1.3),
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(fontSize: 12, height: 1.3),
                   ),
                 ),
               ],
@@ -666,7 +666,7 @@ class _RecipeEditorScreenState extends ConsumerState<_RecipeEditorScreen> {
             ),
             child: Text(
               '${index + 1}',
-              style: const TextStyle(color: AppTheme.accent, fontSize: 10.5, fontWeight: FontWeight.w700),
+              style: const TextStyle(color: AppTheme.accent, fontSize: 11, fontWeight: FontWeight.w700),
             ),
           ),
           const SizedBox(width: AppTheme.s8),
@@ -703,7 +703,7 @@ class _RecipeEditorScreenState extends ConsumerState<_RecipeEditorScreen> {
           ),
           if (material != null) ...[
             const SizedBox(width: 3),
-            Text(_recipeUnitLabel(material.unit), style: const TextStyle(color: AppTheme.muted, fontSize: 11.5)),
+            Text(_recipeUnitLabel(material.unit), style: const TextStyle(color: AppTheme.muted, fontSize: 12)),
           ],
           const SizedBox(width: AppTheme.s4),
           GestureDetector(
@@ -860,7 +860,7 @@ class _SizeChip extends StatelessWidget {
             Text(
               label,
               style: TextStyle(
-                fontSize: 12.5,
+                fontSize: 13,
                 fontWeight: FontWeight.w600,
                 color: selected ? AppTheme.accent : AppTheme.text,
               ),
@@ -900,7 +900,7 @@ class _AddIngredientButton extends StatelessWidget {
             SizedBox(width: 4),
             Text(
               'Add an ingredient',
-              style: TextStyle(color: AppTheme.accent, fontSize: 12.5, fontWeight: FontWeight.w600),
+              style: TextStyle(color: AppTheme.accent, fontSize: 13, fontWeight: FontWeight.w600),
             ),
           ],
         ),
@@ -949,7 +949,7 @@ class _MaterialField extends StatelessWidget {
                   style: TextStyle(
                     color: selected != null ? AppTheme.heading : AppTheme.muted,
                     fontSize: 13,
-                    fontWeight: selected != null ? FontWeight.w500 : FontWeight.w400,
+                    fontWeight: selected != null ? FontWeight.w400 : FontWeight.w400,
                   ),
                 ),
               ),
@@ -1031,9 +1031,9 @@ class _MaterialPickerSheetState extends State<_MaterialPickerSheet> {
                         isDense: true,
                         border: InputBorder.none,
                         hintText: 'Search a material…',
-                        hintStyle: TextStyle(color: AppTheme.muted, fontSize: 13.5),
+                        hintStyle: TextStyle(color: AppTheme.muted, fontSize: 14),
                       ),
-                      style: const TextStyle(fontSize: 13.5),
+                      style: const TextStyle(fontSize: 14),
                     ),
                   ),
                 ],
@@ -1091,8 +1091,8 @@ class _MaterialMenuRow extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                fontSize: 13.5,
-                fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                fontSize: 14,
+                fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
                 color: selected ? AppTheme.accent : AppTheme.heading,
               ),
             ),

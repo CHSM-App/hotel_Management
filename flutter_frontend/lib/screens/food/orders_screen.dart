@@ -16,7 +16,6 @@ import '../billing/invoice_preview_screen.dart';
 import '../billing/issue_food_bill_screen.dart';
 import '../../widgets/pill_tabs.dart';
 import '../theme.dart';
-import '../rooms/quotation_screen.dart';
 import 'counter_order_screen.dart';
 
 /// The kitchen queue, and the day behind it.
@@ -112,12 +111,14 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
               : vm.loadHistory(),
           color: AppTheme.accent,
           child: TablePageBody(
-            table: state.listView == 'sheet',
+            table: _useSheet(context, state),
             padding: EdgeInsets.fromLTRB(
               AppTheme.gutter(context),
               AppTheme.s8,
               AppTheme.gutter(context),
-              88,
+              // Table view fills the screen and its rows scroll under the
+              // FAB (a trailing spacer clears it); card view scrolls as a page.
+              _useSheet(context, state) ? AppTheme.s8 : 88,
             ),
             children: [
               if (!widget.hideTabs) ...[
@@ -158,27 +159,21 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
           Positioned(
             right: AppTheme.s16,
             bottom: AppTheme.s16,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                FloatingActionButton.small(
-                  heroTag: 'food-quotation',
-                  tooltip: 'Quotation',
-                  backgroundColor: AppTheme.card,
-                  foregroundColor: AppTheme.sidebarBrand,
-                  onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const QuotationScreen(kind: 'FOOD'))),
-                  child: const Icon(Icons.request_quote_outlined),
-                ),
-                const SizedBox(width: AppTheme.s12),
-                _NewOrderButton(
-                  onPressed: () async {
-                    final placed = await Navigator.of(context).push<bool>(
-                      MaterialPageRoute(builder: (_) => const CounterOrderScreen()),
-                    );
-                    if (placed == true) await vm.loadQueue();
-                  },
-                ),
-              ],
+            child: FloatingActionButton.extended(
+              heroTag: 'food-take-order',
+              backgroundColor: AppTheme.sidebarBrand,
+              foregroundColor: Colors.white,
+              icon: const Icon(Icons.add_rounded),
+              label: const Text(
+                'Take order',
+                style: TextStyle(fontWeight: FontWeight.w600),
+              ),
+              onPressed: () async {
+                final placed = await Navigator.of(context).push<bool>(
+                  MaterialPageRoute(builder: (_) => const CounterOrderScreen()),
+                );
+                if (placed == true) await vm.loadQueue();
+              },
             ),
           ),
       ],
@@ -278,11 +273,12 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
               icon: Icons.search_off_rounded,
               message: 'Nothing matches that search.',
             )
-          else if (state.listView == 'sheet')
+          else if (_useSheet(context, state))
             _OrdersSheet(
               orders: filtered,
               now: state.now,
               live: true,
+              canBillFood: canDeliver, // enables Reprint KOT in the queue
               canCook: canCook,
               canDeliver: canDeliver,
               canAccept: canAccept,
@@ -298,6 +294,7 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
                     order: order,
                     now: state.now,
                     live: true,
+                    canBillFood: canDeliver, // enables Reprint KOT in the queue
                     canCook: canCook,
                     canDeliver: canDeliver,
                     canAccept: canAccept,
@@ -410,7 +407,7 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
             ),
           ];
         }
-        if (state.listView == 'sheet') {
+        if (_useSheet(context, state)) {
           return [
             _OrdersSheet(
               orders: orders,
@@ -525,7 +522,7 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
           ];
         }
 
-        if (state.listView == 'sheet') {
+        if (_useSheet(context, state)) {
           return [
             ...head,
             _OrdersSheet(
@@ -570,6 +567,11 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
   }
 }
 
+/// The spreadsheet is a desktop/tablet view: a phone always gets cards (no
+/// sideways scrolling), whatever view was last picked on a wider window.
+bool _useSheet(BuildContext context, OrdersState state) =>
+    state.listView == 'sheet' && !AppTheme.isPhone(context);
+
 /// Search + list-view toggle. Phone: search fills the row. Desktop: search at a
 /// readable 460 px with the toggle beside it, not pinned to the far edge.
 class _ToolbarRow extends StatelessWidget {
@@ -579,68 +581,49 @@ class _ToolbarRow extends StatelessWidget {
   /// Period chips (History). Desktop: same row as the search, after the
   /// toggle. Phone: on their own row underneath, as before.
   final Widget? below;
+
   const _ToolbarRow({required this.search, required this.toggle, this.below});
 
   @override
   Widget build(BuildContext context) {
-    final desktop = AppTheme.isDesktop(context);
-    if (desktop) {
-      // Flexible: everything sits on one row while it fits, and the chips
-      // (then the toggle) drop to the next line as the window narrows. The
-      // search shrinks first, down to 220 px, before anything wraps.
+    if (AppTheme.isDesktop(context)) {
+      // One tidy row: search then the view toggle; History's period chips sit
+      // on a second row underneath.
       return LayoutBuilder(
         builder: (context, c) {
-          final searchW = (c.maxWidth - 120).clamp(220.0, 380.0);
-          return Wrap(
-            spacing: AppTheme.s12,
-            runSpacing: AppTheme.s8,
-            crossAxisAlignment: WrapCrossAlignment.center,
+          const toggleW = 84.0;
+          final searchW = (c.maxWidth - toggleW - AppTheme.s12).clamp(220.0, 420.0);
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              SizedBox(width: searchW, child: search),
-              toggle,
-              if (below != null) below!,
+              Row(
+                children: [
+                  SizedBox(width: searchW, child: search),
+                  const SizedBox(width: AppTheme.s12),
+                  SizedBox(width: toggleW, child: toggle),
+                ],
+              ),
+              if (below != null) ...[
+                const SizedBox(height: AppTheme.s8),
+                below!,
+              ],
             ],
           );
         },
       );
     }
+    final phone = AppTheme.isPhone(context);
     final row = Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Expanded(child: search),
-        const SizedBox(width: AppTheme.s8),
-        toggle,
+        if (!phone) ...[const SizedBox(width: AppTheme.s8), toggle],
       ],
     );
     if (below == null) return row;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [row, const SizedBox(height: AppTheme.s8), below!],
-    );
-  }
-}
-
-/// New order: a round + on a phone, a labelled button on desktop.
-class _NewOrderButton extends StatelessWidget {
-  final VoidCallback onPressed;
-  const _NewOrderButton({required this.onPressed});
-
-  @override
-  Widget build(BuildContext context) {
-    if (!AppTheme.isDesktop(context)) {
-      return FloatingActionButton(
-        backgroundColor: AppTheme.ctaBg(context),
-        foregroundColor: AppTheme.ctaFg(context),
-        onPressed: onPressed,
-        child: const Icon(Icons.add_rounded),
-      );
-    }
-    return FloatingActionButton.extended(
-      backgroundColor: AppTheme.ctaBg(context),
-      foregroundColor: AppTheme.ctaFg(context),
-      onPressed: onPressed,
-      icon: const Icon(Icons.add_rounded),
-      label: const Text('New order'),
     );
   }
 }
@@ -696,7 +679,7 @@ class _SectionHeader extends StatelessWidget {
             style: const TextStyle(
               color: AppTheme.accent,
               fontSize: 12,
-              fontWeight: FontWeight.w800,
+              fontWeight: FontWeight.w700,
             ),
           ),
         ),
@@ -775,7 +758,7 @@ class _TabRow extends StatelessWidget {
     return Align(
       alignment: Alignment.centerLeft,
       child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: AppTheme.isDesktop(context) ? 440 : double.infinity),
+        constraints: BoxConstraints(maxWidth: double.infinity),
         child: PillTabs(
           selected: state.tab == OrdersTab.queue ? 'queue' : 'history',
           onSelect: (k) => onSelect(k == 'queue' ? OrdersTab.queue : OrdersTab.history),
@@ -889,7 +872,7 @@ class _SearchFieldState extends State<_SearchField> {
               style: const TextStyle(
                 color: AppTheme.heading,
                 fontSize: 14,
-                fontWeight: FontWeight.w500,
+                fontWeight: FontWeight.w400,
               ),
               decoration: InputDecoration(
                 hintText: widget.hint,
@@ -1042,7 +1025,7 @@ class _PeriodChipsRow extends StatelessWidget {
               label,
               style: TextStyle(
                 fontSize: 12,
-                fontWeight: on ? FontWeight.w700 : FontWeight.w500,
+                fontWeight: on ? FontWeight.w700 : FontWeight.w400,
                 color: on ? AppTheme.accent : AppTheme.text,
               ),
             ),
@@ -1134,28 +1117,13 @@ class _OrderCard extends ConsumerWidget {
     this.isRealQueue = false,
   });
 
-  /// Which of the order's own [FoodOrder.nextStatuses] this login may act
-  /// on from the whole-order action row — same per-status split
-  /// OrdersPanel.jsx's own `visibleStatuses` makes: accepting is front-of-
-  /// house, cooking-on is the kitchen, cancelling and handing over are the
-  /// captain's.
-  List<String> get _visibleStatuses => order.nextStatuses.where((s) {
-    switch (s) {
-      case 'QUEUED':
-        return canAccept;
-      case 'CANCELLED':
-        return canDeliver && order.items.any((i) => !i.isReady);
-      case 'DELIVERED':
-        return canDeliver && canHandOver;
-      default:
-        return canCook;
-    }
-  }).toList();
-
-  static Color _statusColour(String status) {
-    switch (status) {
+  /// Semantic stage colour. Red is reserved for "overdue" and "Cancel" so a
+  /// genuinely late ticket is the only thing on the screen that shouts.
+  static Color _statusColourOf(FoodOrder order) {
+    if (order.billed || order.onRoomBill) return AppTheme.vacant;
+    switch (order.status) {
       case 'PENDING':
-        return AppTheme.danger;
+        return AppTheme.checkout;
       case 'PREPARING':
         return AppTheme.checkedIn;
       case 'READY':
@@ -1163,16 +1131,15 @@ class _OrderCard extends ConsumerWidget {
       case 'DELIVERED':
         return AppTheme.stayed;
       case 'CANCELLED':
-        return AppTheme.danger;
-      default:
-        return AppTheme.reserved;
+        return AppTheme.muted;
+      default: // QUEUED — accepted, not started
+        return AppTheme.warningInk;
     }
   }
 
-  /// A small glyph for the status pill — purely decorative, so a ticket's
-  /// stage reads a beat faster than the label text alone.
+  /// A glyph for the status pill — status is never carried by colour alone.
   static IconData _statusIcon(FoodOrder order) {
-    if (order.billed) return Icons.receipt_rounded;
+    if (order.billed || order.onRoomBill) return Icons.receipt_rounded;
     if (order.readyToBill) return Icons.point_of_sale_rounded;
     switch (order.status) {
       case 'PENDING':
@@ -1186,9 +1153,27 @@ class _OrderCard extends ConsumerWidget {
       case 'CANCELLED':
         return Icons.cancel_rounded;
       default:
-        return Icons.circle;
+        return Icons.hourglass_top_rounded;
     }
   }
+
+  static String _statusText(FoodOrder order) => order.billed
+      ? 'Billed'
+      : order.onRoomBill
+      ? 'On room bill'
+      : order.readyToBill
+      ? 'Ready to bill'
+      : order.statusLabel;
+
+  /// Late only while the kitchen/floor still owes the guest something — a
+  /// delivered, billed or cancelled ticket lingering in the queue isn't late.
+  static bool _isOverdue(FoodOrder order, Duration? waited) =>
+      waited != null &&
+      waited.inMinutes >= 20 &&
+      !order.billed &&
+      !order.onRoomBill &&
+      order.status != 'DELIVERED' &&
+      order.status != 'CANCELLED';
 
   /// A small glyph for where the ticket is from — same vocabulary
   /// [_OrdersSheetState._whereCell] reads off `order.source`.
@@ -1258,429 +1243,226 @@ class _OrderCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final colour = _statusColour(order.status);
     final waited = order.waitingFor(now);
-    final overdue = waited != null && waited.inMinutes >= 20;
-    final actions = _visibleStatuses;
-
+    final overdue = _isOverdue(order, waited);
     final itemCount = order.items.fold<int>(0, (n, i) => n + i.quantity);
+    final acts = _orderActs(
+      context,
+      ref,
+      order,
+      canCook: canCook,
+      canBillFood: canBillFood,
+      canDeliver: canDeliver,
+      canAccept: canAccept,
+      canHandOver: canHandOver,
+      canIssueBill: canIssueBill,
+      canViewBill: canViewBill,
+      isRealQueue: isRealQueue,
+    );
+    final radius = BorderRadius.circular(AppTheme.rMedium + 2);
+    final handled = (order.handledBy ?? '').isNotEmpty
+        ? '${order.guestOrder ? 'Accepted' : 'Taken'} by ${order.handledBy}'
+        : null;
 
     return Container(
       decoration: BoxDecoration(
         color: AppTheme.card,
-        borderRadius: BorderRadius.circular(AppTheme.rLarge),
+        borderRadius: radius,
         border: Border.all(
           color: overdue
-              ? AppTheme.danger.withValues(alpha: 0.3)
+              ? AppTheme.danger.withValues(alpha: 0.45)
               : AppTheme.border,
           width: overdue ? 1.4 : 1,
         ),
-        boxShadow: AppTheme.elevated,
+        boxShadow: AppTheme.subtle,
       ),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(AppTheme.rLarge),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                AppTheme.s8 + 2,
-                AppTheme.s4 + 2,
-                AppTheme.s8 + 2,
-                AppTheme.s8,
-              ),
-              child: Column(
+        borderRadius: radius,
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Header: where it's for, who it's for, and its stage.
+              Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Container(
-                        width: 30,
-                        height: 30,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: _sourceColour(order).withValues(alpha: 0.12),
-                          borderRadius: BorderRadius.circular(9),
-                        ),
-                        child: Icon(
-                          _sourceIcon(order),
-                          size: 15,
-                          color: _sourceColour(order),
-                        ),
-                      ),
-                      const SizedBox(width: AppTheme.s8),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Text(
-                                  '#${order.orderNumber}',
-                                  style: const TextStyle(
-                                    fontSize: 12.5,
-                                    fontWeight: FontWeight.w700,
-                                    color: AppTheme.muted,
-                                    letterSpacing: 0.2,
-                                  ),
-                                ),
-                                const SizedBox(width: 6),
-                                Expanded(
-                                  child: Text(
-                                    order.target,
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .titleSmall
-                                        ?.copyWith(fontSize: 15.5),
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            if (order.customerLabel != null) ...[
-                              const SizedBox(height: 2),
-                              Text(
-                                order.customerLabel!,
-                                style: Theme.of(context).textTheme.labelSmall,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: AppTheme.s8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: colour.withValues(alpha: 0.1),
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(_statusIcon(order), size: 11, color: colour),
-                            const SizedBox(width: 4),
-                            Text(
-                              order.billed
-                                  ? 'Billed'
-                                  : order.onRoomBill
-                                  ? 'On room bill'
-                                  : order.readyToBill
-                                  ? 'Ready to bill'
-                                  : order.statusLabel,
-                              style: TextStyle(
-                                color: colour,
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                  if (live && waited != null) ...[
-                    const SizedBox(height: AppTheme.s4),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 7,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        color: overdue
-                            ? AppTheme.danger.withValues(alpha: 0.1)
-                            : AppTheme.muted.withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            overdue
-                                ? Icons.warning_rounded
-                                : Icons.access_time_filled_rounded,
-                            size: 12,
-                            color: overdue ? AppTheme.danger : AppTheme.muted,
-                          ),
-                          const SizedBox(width: 4),
-                          Text(
-                            'Waiting ${_elapsed(waited)}',
-                            style: TextStyle(
-                              fontSize: 10.5,
-                              fontWeight: overdue
-                                  ? FontWeight.w800
-                                  : FontWeight.w600,
-                              // A ticket that has sat for twenty minutes
-                              // should read as a problem without anybody
-                              // having to do the subtraction.
-                              color: overdue ? AppTheme.danger : AppTheme.muted,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-
-                  const SizedBox(height: AppTheme.s8),
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: AppTheme.s8,
-                      vertical: AppTheme.s4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: AppTheme.bg,
-                      borderRadius: BorderRadius.circular(AppTheme.rMedium),
-                    ),
+                  _SourceBadge(order: order, size: 38),
+                  const SizedBox(width: 10),
+                  Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        for (final (i, child) in _itemRows().indexed) ...[
-                          if (i > 0)
-                            Divider(
-                              height: AppTheme.s8,
-                              thickness: 1,
-                              color: AppTheme.border.withValues(alpha: 0.9),
+                        Row(
+                          children: [
+                            Text(
+                              '#${order.orderNumber}',
+                              style: const TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                                color: AppTheme.muted,
+                              ),
                             ),
-                          child,
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                order.target,
+                                style: const TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppTheme.heading,
+                                ),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
+                        ),
+                        if (order.customerLabel != null) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            order.customerLabel!,
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: AppTheme.text,
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ],
+                        if (handled != null) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            handled,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: AppTheme.muted,
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ],
                       ],
                     ),
                   ),
+                  const SizedBox(width: AppTheme.s8),
+                  _StatusChip(order: order),
+                ],
+              ),
 
-                  if ((order.note ?? '').isNotEmpty) ...[
-                    const SizedBox(height: AppTheme.s4),
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Icon(
-                          Icons.sticky_note_2_rounded,
-                          size: 13,
-                          color: AppTheme.muted,
-                        ),
-                        const SizedBox(width: 5),
-                        Expanded(
-                          child: Text(
-                            order.note!,
-                            style: Theme.of(context).textTheme.labelSmall,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
+              if (live && waited != null) ...[
+                const SizedBox(height: AppTheme.s8),
+                _WaitingPill(order: order, waited: waited),
+              ],
 
-                  const SizedBox(height: AppTheme.s8),
-                  Row(
-                    children: [
-                      Text(
-                        '$itemCount item${itemCount == 1 ? '' : 's'}',
-                        style: const TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w600,
-                          color: AppTheme.muted,
+              const SizedBox(height: AppTheme.s12),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppTheme.s12,
+                  vertical: AppTheme.s4,
+                ),
+                decoration: BoxDecoration(
+                  color: AppTheme.bg,
+                  borderRadius: BorderRadius.circular(AppTheme.rMedium),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    for (final (i, child) in _itemRows().indexed) ...[
+                      if (i > 0)
+                        Divider(
+                          height: AppTheme.s8,
+                          thickness: 1,
+                          color: AppTheme.border.withValues(alpha: 0.9),
                         ),
-                      ),
-                      const Spacer(),
-                      Text(
-                        formatPrice(order.subtotal),
-                        style: const TextStyle(
-                          color: AppTheme.heading,
-                          fontSize: 17,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: -0.3,
-                        ),
-                      ),
+                      child,
                     ],
-                  ),
+                  ],
+                ),
+              ),
 
-                  if (order.status == 'CANCELLED' &&
-                      (order.cancelReason ?? '').isNotEmpty) ...[
-                    const SizedBox(height: AppTheme.s4),
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: AppTheme.s8,
-                        vertical: AppTheme.s4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: AppTheme.danger.withValues(alpha: 0.08),
-                        borderRadius: BorderRadius.circular(AppTheme.rSmall),
-                      ),
+              if ((order.note ?? '').isNotEmpty) ...[
+                const SizedBox(height: AppTheme.s8),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Icon(
+                      Icons.sticky_note_2_rounded,
+                      size: 14,
+                      color: AppTheme.muted,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
                       child: Text(
-                        'Cancelled: ${order.cancelReason}',
-                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                          color: AppTheme.danger,
+                        order.note!,
+                        style: const TextStyle(
+                          fontSize: 13,
+                          color: AppTheme.text,
+                          fontStyle: FontStyle.italic,
                         ),
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
                   ],
+                ),
+              ],
 
-                  // Rendered only from what the server offered, filtered
-                  // the same way OrdersPanel.jsx filters visibleStatuses:
-                  // Accept (QUEUED) and Cancel are front-of-house,
-                  // everything else is the kitchen actually cooking the
-                  // order and needs orders.cook. A single action fills
-                  // the row; several share it evenly rather than
-                  // wrapping.
-                  // Not gated on [live]: [_visibleStatuses] already only
-                  // ever returns entries from the order's own
-                  // nextStatuses, which the server leaves empty once an
-                  // order is settled — so a History row still offers
-                  // Accept/Deliver/Cancel for an order still actually
-                  // open today, same as OrdersPanel.jsx's own
-                  // renderHistoryRow (distinct from the item ticks and
-                  // per-item Deliver below, which stay [live]-only: the
-                  // web's History table has no per-item button, only
-                  // the whole-order one).
-                  if (actions.isNotEmpty) ...[
-                    const SizedBox(height: AppTheme.s8),
-                    Row(
-                      children: [
-                        for (var i = 0; i < actions.length; i++) ...[
-                          if (i > 0) const SizedBox(width: AppTheme.s8),
-                          Expanded(
-                            child: _ActionPill(
-                              label:
-                                  kOrderActionLabels[actions[i]] ?? actions[i],
-                              danger: actions[i] == 'CANCELLED',
-                              onPressed: () =>
-                                  _advance(context, ref, actions[i]),
-                            ),
-                          ),
-                        ],
-                      ],
+              const SizedBox(height: AppTheme.s12),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(
+                    '$itemCount item${itemCount == 1 ? '' : 's'}',
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: AppTheme.muted,
                     ),
-                  ],
-
-                  // Still unbilled and not sent to billing: the captain
-                  // can correct what was rung in — same "Edit order" the
-                  // web offers alongside Accept/Cancel. Not on the real
-                  // Kitchen queue — OrdersPanel.jsx's renderOrder never
-                  // offers it there — but shown everywhere else,
-                  // including a captain's own "Kitchen" tab, same as
-                  // renderCaptainCard.
-                  if (canDeliver && order.isEditable) ...[
-                    const SizedBox(height: AppTheme.s8),
-                    NeuButton(
-                      expand: true,
-                      padding: const EdgeInsets.symmetric(
-                        vertical: AppTheme.s8 + 2,
-                      ),
-                      onPressed: () => _editOrder(context),
-                      child: const Text(
-                        'Edit order',
-                        style: TextStyle(fontSize: 13),
-                      ),
+                  ),
+                  const Spacer(),
+                  Text(
+                    formatPrice(order.subtotal),
+                    style: const TextStyle(
+                      color: AppTheme.heading,
+                      fontSize: 20,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -0.3,
                     ),
-                  ],
-
-                  // Already billed: open what was issued. Not on the
-                  // real Kitchen queue, same as OrdersPanel.jsx's own
-                  // `viewBill`.
-                  if (!isRealQueue &&
-                      canViewBill &&
-                      order.invoiceId != null) ...[
-                    const SizedBox(height: AppTheme.s8),
-                    NeuButton(
-                      expand: true,
-                      soft: true,
-                      padding: const EdgeInsets.symmetric(
-                        vertical: AppTheme.s8 + 2,
-                      ),
-                      onPressed: () =>
-                          _viewOrderBill(context, ref, order.invoiceId!),
-                      child: const Text(
-                        'View bill',
-                        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
-                      ),
-                    ),
-                  ],
-
-                  // Delivered and unbilled: either straight to a bill
-                  // (this login also holds billing.manage, same as
-                  // OrdersPanel.jsx's `readyToBill.issues`) or queued for
-                  // whoever does (`canBillFood` alone) — never both. Same as
-                  // OrdersPanel.jsx's `canIssue`, this doesn't gate on
-                  // source/bookingId — a room order can still get its own
-                  // standalone food bill instead of going on the room.
-                  if (canIssueBill && order.isDeliveredUnbilled) ...[
-                    const SizedBox(height: AppTheme.s8),
-                    NeuButton(
-                      primary: true,
-                      expand: true,
-                      padding: const EdgeInsets.symmetric(
-                        vertical: AppTheme.s8 + 2,
-                      ),
-                      onPressed: () => _issueBillForOrder(context, ref, order),
-                      child: const Text(
-                        'Issue bill',
-                        style: TextStyle(fontSize: 13),
-                      ),
-                    ),
-                  ],
-
-                  if (canBillFood && order.status != 'CANCELLED') ...[
-                    const SizedBox(height: AppTheme.s8),
-                    NeuButton(
-                      expand: true,
-                      padding: const EdgeInsets.symmetric(vertical: AppTheme.s8 + 2),
-                      onPressed: () async {
-                        final messenger = ScaffoldMessenger.of(context);
-                        final r = await runThermalPrint(
-                          context,
-                          ref,
-                          ReceiptDocs.kot(
-                            lodgeName: ref.read(authViewModelProvider).me?.lodge.name ?? '',
-                            where: order.target,
-                            orderNo: order.orderNumber,
-                            guest: order.guestName,
-                            note: order.note,
-                            time: order.placedAt,
-                            title: 'KOT (REPRINT)',
-                            items: [for (final i in order.items) (name: i.name, qty: i.quantity)],
-                          ),
-                        );
-                        if (r != null) messenger.showSnackBar(SnackBar(content: Text(r)));
-                      },
-                      child: const Text('Reprint KOT', style: TextStyle(fontSize: 13)),
-                    ),
-                  ],
-
-                  // A table or takeaway can also go on a staying guest's
-                  // room bill instead of being paid for here — and so can
-                  // a room-QR order already tied to its own stay, same as
-                  // OrdersPanel.jsx's own `readyToBill.addToRoom` check
-                  // (`o.source !== 'ROOM' || o.bookingId`).
-                  if ((canIssueBill || canBillFood) &&
-                      order.isDeliveredUnbilled &&
-                      (order.source != 'ROOM' || order.bookingId != null) &&
-                      (ref.watch(authViewModelProvider).me?.lodge.hasRooms ??
-                          false)) ...[
-                    const SizedBox(height: AppTheme.s8),
-                    NeuButton(
-                      expand: true,
-                      padding: const EdgeInsets.symmetric(
-                        vertical: AppTheme.s8 + 2,
-                      ),
-                      onPressed: () => _addOrderToRoom(context, ref, order),
-                      child: const Text(
-                        'Add to room',
-                        style: TextStyle(fontSize: 13),
-                      ),
-                    ),
-                  ],
+                  ),
                 ],
               ),
-            ),
-          ],
+
+              if (order.status == 'CANCELLED' &&
+                  (order.cancelReason ?? '').isNotEmpty) ...[
+                const SizedBox(height: AppTheme.s8),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppTheme.s8,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppTheme.danger.withValues(alpha: 0.08),
+                    borderRadius: BorderRadius.circular(AppTheme.rSmall),
+                  ),
+                  child: Text(
+                    'Cancelled: ${order.cancelReason}',
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: _ink(AppTheme.danger),
+                    ),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+
+              if (acts.isNotEmpty) ...[
+                const SizedBox(height: AppTheme.s12),
+                _RowActions(acts: acts, phone: true),
+              ],
+            ],
+          ),
         ),
       ),
     );
@@ -1689,154 +1471,10 @@ class _OrderCard extends ConsumerWidget {
   static String _elapsed(Duration d) {
     if (d.inMinutes < 1) return 'less than a minute';
     if (d.inMinutes < 60) return '${d.inMinutes}m';
+    if (d.inHours >= 24) return '${d.inDays}d ${d.inHours % 24}h';
     final hours = d.inHours;
     final minutes = d.inMinutes % 60;
     return minutes == 0 ? '${hours}h' : '${hours}h ${minutes}m';
-  }
-
-  Future<void> _advance(
-    BuildContext context,
-    WidgetRef ref,
-    String next,
-  ) async {
-    final vm = ref.read(ordersViewModelProvider.notifier);
-
-    String? reason;
-    if (next == 'CANCELLED') {
-      reason = await _askReason(context);
-      // Null is backing out. An empty string is a cancellation with no reason
-      // given, which the schema allows.
-      if (reason == null || !context.mounted) return;
-    }
-
-    final ok = await vm.advance(order.id, next, cancelReason: reason);
-    if (!context.mounted) return;
-    if (!ok) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            ref.read(ordersViewModelProvider).error ??
-                'Could not update that order.',
-          ),
-          backgroundColor: AppTheme.heading,
-        ),
-      );
-    }
-  }
-
-  Future<void> _editOrder(BuildContext context) async {
-    await Navigator.of(context).push<bool>(
-      MaterialPageRoute(
-        builder: (_) => CounterOrderScreen(editingOrder: order),
-      ),
-    );
-  }
-
-  Future<String?> _askReason(BuildContext context) {
-    final controller = TextEditingController();
-    return showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: AppTheme.bg,
-        title: const Text(
-          'Cancel this order?',
-          style: TextStyle(color: AppTheme.heading),
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Order #${order.orderNumber} for ${order.target}.',
-              style: const TextStyle(color: AppTheme.text, fontSize: 13),
-            ),
-            const SizedBox(height: AppTheme.s16),
-            NeuField(
-              controller: controller,
-              label: 'Why (optional)',
-              maxLength: 200,
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Keep it'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, controller.text.trim()),
-            child: const Text('Cancel order'),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// A whole-order action button — filled accent for anything that moves the
-/// ticket forward, outlined danger for Cancel, so a card's row of actions
-/// reads at a glance instead of every button looking equally weighted.
-class _ActionPill extends StatefulWidget {
-  final String label;
-  final bool danger;
-  final VoidCallback onPressed;
-
-  const _ActionPill({
-    required this.label,
-    required this.onPressed,
-    this.danger = false,
-  });
-
-  @override
-  State<_ActionPill> createState() => _ActionPillState();
-}
-
-class _ActionPillState extends State<_ActionPill> {
-  bool _down = false;
-
-  @override
-  Widget build(BuildContext context) {
-    return Opacity(
-      opacity: _down ? 0.8 : 1,
-      child: GestureDetector(
-        onTapDown: (_) => setState(() => _down = true),
-        onTapUp: (_) => setState(() => _down = false),
-        onTapCancel: () => setState(() => _down = false),
-        onTap: widget.onPressed,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 150),
-          curve: Curves.easeOut,
-          constraints: const BoxConstraints(minHeight: 34),
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: widget.danger ? Colors.transparent : AppTheme.accent,
-            borderRadius: BorderRadius.circular(999),
-            border: widget.danger
-                ? Border.all(color: AppTheme.danger.withValues(alpha: 0.4))
-                : null,
-            boxShadow: widget.danger
-                ? null
-                : [
-                    BoxShadow(
-                      color: AppTheme.accent.withValues(alpha: 0.25),
-                      offset: const Offset(0, 4),
-                      blurRadius: 10,
-                    ),
-                  ],
-          ),
-          child: Text(
-            widget.label,
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w700,
-              color: widget.danger ? AppTheme.danger : Colors.white,
-            ),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ),
-      ),
-    );
   }
 }
 
@@ -2048,7 +1686,7 @@ class _ItemLine extends ConsumerWidget {
                 formatPrice(item.lineTotal),
                 style: const TextStyle(
                   fontSize: 13,
-                  fontWeight: FontWeight.w500,
+                  fontWeight: FontWeight.w400,
                   color: AppTheme.heading,
                 ),
               ),
@@ -2070,20 +1708,447 @@ class _ItemLine extends ConsumerWidget {
   }
 }
 
+// ── Shared building blocks (card + table) ────────────────────────────────────
+
+/// A darker shade of a status colour, for text on its own light tint — the
+/// raw hues are too pale to hold 4.5:1 as 11-12px labels.
+Color _ink(Color c) => Color.lerp(c, Colors.black, 0.3)!;
+
+/// Where the ticket is for — room, table or counter — as a tinted tile.
+class _SourceBadge extends StatelessWidget {
+  final FoodOrder order;
+  final double size;
+
+  const _SourceBadge({required this.order, this.size = 34});
+
+  @override
+  Widget build(BuildContext context) {
+    final c = _OrderCard._sourceColour(order);
+    return Container(
+      width: size,
+      height: size,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: c.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Icon(
+        _OrderCard._sourceIcon(order),
+        size: size * 0.5,
+        color: _ink(c),
+      ),
+    );
+  }
+}
+
+/// Stage pill: glyph + label (never colour alone).
+class _StatusChip extends StatelessWidget {
+  final FoodOrder order;
+
+  const _StatusChip({required this.order});
+
+  @override
+  Widget build(BuildContext context) {
+    final c = _OrderCard._statusColourOf(order);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+      decoration: BoxDecoration(
+        color: c.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(_OrderCard._statusIcon(order), size: 13, color: _ink(c)),
+          const SizedBox(width: 5),
+          Flexible(
+            child: Text(
+              _OrderCard._statusText(order),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: _ink(c),
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// How long the ticket has waited — neutral until it is genuinely late, then
+/// red with a warning glyph.
+class _WaitingPill extends StatelessWidget {
+  final FoodOrder order;
+  final Duration waited;
+
+  /// In the table the column header already says "Waiting", so the pill is
+  /// just the duration.
+  final bool compact;
+
+  const _WaitingPill({
+    required this.order,
+    required this.waited,
+    this.compact = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final overdue = _OrderCard._isOverdue(order, waited);
+    final c = overdue ? AppTheme.danger : AppTheme.muted;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+      decoration: BoxDecoration(
+        color: c.withValues(alpha: overdue ? 0.1 : 0.12),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            overdue ? Icons.warning_amber_rounded : Icons.schedule_rounded,
+            size: 14,
+            color: _ink(c),
+          ),
+          const SizedBox(width: 5),
+          Flexible(
+            child: Text(
+              waited.inMinutes < 1
+                  ? 'Just now'
+                  : compact
+                  ? _OrderCard._elapsed(waited)
+                  : 'Waiting ${_OrderCard._elapsed(waited)}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: overdue ? FontWeight.w700 : FontWeight.w600,
+                color: _ink(c),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ── Actions: one primary, one side action, the rest in a ⋮ menu ──────────────
+
+enum _ActKind { primary, secondary, danger }
+
+class _OrderAct {
+  final String label;
+  final _ActKind kind;
+  final IconData icon;
+  final VoidCallback onTap;
+
+  const _OrderAct(this.label, this.kind, this.icon, this.onTap);
+}
+
+IconData _statusActionIcon(String status) => switch (status) {
+  'QUEUED' => Icons.check_rounded,
+  'PREPARING' => Icons.local_fire_department_rounded,
+  'READY' => Icons.done_all_rounded,
+  'DELIVERED' => Icons.room_service_rounded,
+  'CANCELLED' => Icons.close_rounded,
+  _ => Icons.arrow_forward_rounded,
+};
+
+/// Every action this login may take on [order], in priority order — the one
+/// permission split the card and the spreadsheet row now share: next-status
+/// buttons (Accept / Start cooking / Ready / Delivered), Issue bill, Edit,
+/// View bill, Add to room, Reprint KOT, and Cancel last.
+List<_OrderAct> _orderActs(
+  BuildContext context,
+  WidgetRef ref,
+  FoodOrder order, {
+  required bool canCook,
+  required bool canBillFood,
+  required bool canDeliver,
+  required bool canAccept,
+  required bool canHandOver,
+  required bool canIssueBill,
+  required bool canViewBill,
+  required bool isRealQueue,
+}) {
+  final statuses = order.nextStatuses.where((s) {
+    switch (s) {
+      case 'QUEUED':
+        return canAccept;
+      case 'CANCELLED':
+        return canDeliver && order.items.any((i) => !i.isReady);
+      case 'DELIVERED':
+        return canDeliver && canHandOver;
+      default:
+        return canCook;
+    }
+  }).toList();
+
+  final acts = <_OrderAct>[
+    for (final s in statuses)
+      if (s != 'CANCELLED')
+        _OrderAct(
+          kOrderActionLabels[s] ?? s,
+          _ActKind.primary,
+          _statusActionIcon(s),
+          () => _advanceOrderStatus(context, ref, order, s),
+        ),
+  ];
+
+  // No source/bookingId gate: a room order can still get its own standalone
+  // food bill instead of going on the room.
+  if (canIssueBill && order.isDeliveredUnbilled) {
+    acts.add(
+      _OrderAct(
+        'Issue bill',
+        _ActKind.primary,
+        Icons.receipt_long_rounded,
+        () => _issueBillForOrder(context, ref, order),
+      ),
+    );
+  }
+
+  if (canDeliver && order.isEditable) {
+    acts.add(
+      _OrderAct(
+        'Edit order',
+        _ActKind.secondary,
+        Icons.edit_outlined,
+        () => _openEditOrder(context, order),
+      ),
+    );
+  }
+
+  // Never on the real Kitchen queue (same as OrdersPanel.jsx's renderOrder).
+  if (!isRealQueue && canViewBill && order.invoiceId != null) {
+    acts.add(
+      _OrderAct(
+        'View bill',
+        _ActKind.secondary,
+        Icons.receipt_rounded,
+        () => _viewOrderBill(context, ref, order.invoiceId!),
+      ),
+    );
+  }
+
+  if ((canIssueBill || canBillFood) &&
+      order.isDeliveredUnbilled &&
+      (order.source != 'ROOM' || order.bookingId != null) &&
+      (ref.watch(authViewModelProvider).me?.lodge.hasRooms ?? false)) {
+    acts.add(
+      _OrderAct(
+        'Add to room',
+        _ActKind.secondary,
+        Icons.hotel_rounded,
+        () => _addOrderToRoom(context, ref, order),
+      ),
+    );
+  }
+
+  if (canBillFood && order.status != 'CANCELLED') {
+    acts.add(
+      _OrderAct('Reprint KOT', _ActKind.secondary, Icons.print_outlined, () async {
+        final messenger = ScaffoldMessenger.of(context);
+        final r = await runThermalPrint(
+          context,
+          ref,
+          ReceiptDocs.kot(
+            lodgeName: ref.read(authViewModelProvider).me?.lodge.name ?? '',
+            where: order.target,
+            orderNo: order.orderNumber,
+            guest: order.guestName,
+            note: order.note,
+            time: order.placedAt,
+            title: 'KOT (REPRINT)',
+            items: [
+              for (final i in order.items) (name: i.name, qty: i.quantity),
+            ],
+          ),
+        );
+        if (r != null) messenger.showSnackBar(SnackBar(content: Text(r)));
+      }),
+    );
+  }
+
+  if (statuses.contains('CANCELLED')) {
+    acts.add(
+      _OrderAct(
+        'Cancel order',
+        _ActKind.danger,
+        Icons.cancel_outlined,
+        () => _advanceOrderStatus(context, ref, order, 'CANCELLED'),
+      ),
+    );
+  }
+  return acts;
+}
+
+/// Lays [acts] out as: a filled primary button, one outlined side button, and
+/// a ⋮ menu for whatever is left (Cancel always lives there, never loud).
+/// [phone] gives full-width, 44px-tall touch targets; otherwise a compact
+/// inline group for a table row.
+class _RowActions extends StatelessWidget {
+  final List<_OrderAct> acts;
+  final bool phone;
+
+  const _RowActions({required this.acts, this.phone = false});
+
+  @override
+  Widget build(BuildContext context) {
+    _OrderAct? main;
+    for (final a in acts) {
+      if (main == null && a.kind == _ActKind.primary) main = a;
+    }
+    final h = phone ? 44.0 : 32.0;
+    if (!phone) {
+      // Table row: every action is a small icon-only button (label on
+      // hover) — no ⋮ menu to hunt through.
+      return Wrap(
+        spacing: 6,
+        runSpacing: 6,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          for (final a in acts)
+            _ActBtn(
+              act: a,
+              filled: a == main,
+              danger: a.kind == _ActKind.danger,
+              height: h,
+              iconOnly: true,
+            ),
+        ],
+      );
+    }
+
+    // Phone: no hidden menu — every action is a visible 44px button, in
+    // rows: [next step / Issue bill + Add to room], [Edit order + Cancel
+    // order], then anything else (View bill, Reprint KOT). Buttons in a row
+    // share the width evenly; a lone one spans it.
+    bool billRow(_OrderAct a) =>
+        a.kind == _ActKind.primary || a.label == 'Add to room';
+    bool editRow(_OrderAct a) =>
+        a.label == 'Edit order' || a.kind == _ActKind.danger;
+    final groups = [
+      acts.where(billRow).toList(),
+      acts.where((a) => !billRow(a) && editRow(a)).toList(),
+      acts.where((a) => !billRow(a) && !editRow(a)).toList(),
+    ];
+    final lines = <List<_OrderAct>>[
+      for (final g in groups)
+        for (var i = 0; i < g.length; i += 2)
+          g.sublist(i, i + 2 > g.length ? g.length : i + 2),
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (var i = 0; i < lines.length; i++)
+          Padding(
+            padding: EdgeInsets.only(top: i == 0 ? 0 : AppTheme.s8),
+            child: Row(
+              children: [
+                for (var j = 0; j < lines[i].length; j++) ...[
+                  if (j > 0) const SizedBox(width: AppTheme.s8),
+                  Expanded(
+                    child: _ActBtn(
+                      act: lines[i][j],
+                      filled: lines[i][j].kind == _ActKind.primary,
+                      danger: lines[i][j].kind == _ActKind.danger,
+                      height: h,
+                      expand: true,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _ActBtn extends StatelessWidget {
+  final _OrderAct act;
+  final bool filled;
+  final double height;
+  final bool expand;
+  final bool danger;
+  final bool iconOnly;
+
+  const _ActBtn({
+    required this.act,
+    required this.filled,
+    required this.height,
+    this.expand = false,
+    this.danger = false,
+    this.iconOnly = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final tone = danger ? _ink(AppTheme.danger) : AppTheme.accent;
+    final fg = filled ? Colors.white : tone;
+    const r = BorderRadius.all(Radius.circular(AppTheme.rSmall));
+    final btn = Material(
+      color: filled ? AppTheme.accent : Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: r,
+        side: filled
+            ? BorderSide.none
+            : BorderSide(color: tone.withValues(alpha: danger ? 0.55 : 0.45)),
+      ),
+      child: InkWell(
+        onTap: act.onTap,
+        borderRadius: r,
+        child: SizedBox(
+          height: height,
+          width: iconOnly ? height : null,
+          child: iconOnly
+              ? Center(child: Icon(act.icon, size: 16, color: fg))
+              : Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Row(
+              mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(act.icon, size: 16, color: fg),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    act.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: height > 40 ? 14 : 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: fg,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    return iconOnly ? Tooltip(message: act.label, child: btn) : btn;
+  }
+}
+
 // ── The spreadsheet ──────────────────────────────────────────────────────────
 
-/// One ticket per row, same column set OrdersPanel.jsx's own
-/// `renderQueueTable` (and History's own spreadsheet) lay out: order
-/// number, where it's for, the dishes, status, a time column, the total,
-/// and whatever actions this login may take — a dense read for a desk that
-/// wants to scan many tickets at once rather than scroll a wall of cards.
+/// One ticket per row: Order (where + who took it), Customer, Dishes with
+/// per-course progress, Status, Waiting, Total, and a compact action group.
+/// History swaps Waiting for Placed and adds Took.
 class _OrdersSheet extends ConsumerStatefulWidget {
   final List<FoodOrder> orders;
   final DateTime now;
 
   /// A live ticket shows how long it has been waiting; a settled one shows
-  /// when it was placed instead — same as the queue/History split elsewhere
-  /// on this screen.
+  /// when it was placed instead.
   final bool live;
 
   final bool canCook;
@@ -2091,17 +2156,12 @@ class _OrdersSheet extends ConsumerStatefulWidget {
   final bool canDeliver;
   final bool canAccept;
   final bool canHandOver;
-
-  /// Same `canBillHere`/`canViewBill && canDeliver` OrdersPanel.jsx computes
-  /// per screen — when true, a delivered order's bill button reads "Issue
-  /// bill" and opens it directly instead of only queueing it.
   final bool canIssueBill;
 
   /// History only — the Kitchen queue never offers "View bill".
   final bool canViewBill;
 
-  /// True only for the real Kitchen queue — see `_OrderCard.isRealQueue`,
-  /// which this mirrors.
+  /// True only for the real Kitchen queue — see `_OrderCard.isRealQueue`.
   final bool isRealQueue;
 
   const _OrdersSheet({
@@ -2123,78 +2183,61 @@ class _OrdersSheet extends ConsumerStatefulWidget {
 }
 
 class _OrdersSheetState extends ConsumerState<_OrdersSheet> {
-  /// Tickets whose dishes are open, by order id — same `<details>` behaviour
-  /// OrdersPanel.jsx's own `renderSections`/`sumline` toggle gives each
-  /// ticket, read by course rather than a bare count.
+  /// Tickets whose dishes are open, by order id.
   final Set<int> _open = {};
 
-  /// Queue columns: #, Where, Dishes, Status, Waiting, Total, Actions — same
-  /// as OrdersPanel.jsx's own `renderQueueTable`. History adds Placed and
-  /// Took (how long the ticket ran from placed to settled), same as its own
-  /// history-table columns.
-  static const _liveWidths = [
-    46.0,
-    118.0,
-    120.0,
-    190.0,
-    104.0,
-    72.0,
-    78.0,
-    132.0,
-  ];
+  // Order, Customer, Dishes, Status, Waiting, Total, Actions.
+  static const _liveWidths = [226.0, 136.0, 210.0, 150.0, 116.0, 92.0, 250.0];
+  // Order, Placed, Customer, Dishes, Status, Total, Took, Actions.
   static const _historyWidths = [
-    46.0,
-    70.0,
-    108.0,
-    120.0,
-    190.0,
-    104.0,
-    78.0,
-    70.0,
-    132.0,
+    226.0,
+    80.0,
+    136.0,
+    210.0,
+    150.0,
+    92.0,
+    80.0,
+    250.0,
   ];
 
-  List<double> get _widths => widget.live ? _liveWidths : _historyWidths;
+  /// "Total" sits at the same index in both layouts.
+  static const _totalIndex = 5;
 
-  /// The status-coloured strip down the left of every data row — the same
-  /// at-a-glance cue [_OrderCard]'s own rail gives, so a ticket's stage is
-  /// readable before the eye even reaches the Status column.
+  /// The status-coloured strip down the left of every data row.
   static const double _railWidth = 4;
 
+  List<double> get _widths => widget.live ? _liveWidths : _historyWidths;
   double get _totalWidth => _widths.reduce((a, b) => a + b) + _railWidth;
 
   @override
   Widget build(BuildContext context) {
-    Widget head(String label, {TextAlign align = TextAlign.left}) => Text(
+    Widget head(String label) => Text(
       label.toUpperCase(),
-      textAlign: align,
       style: const TextStyle(
         fontSize: 11,
-        fontWeight: FontWeight.w800,
-        letterSpacing: 0.5,
-        color: Colors.black,
+        fontWeight: FontWeight.w700,
+        letterSpacing: 0.6,
+        color: AppTheme.sidebarBrandInk,
       ),
     );
 
     final headerCells = widget.live
         ? [
-            head('#'),
-            head('Where'),
+            head('Order'),
             head('Customer'),
             head('Dishes'),
             head('Status'),
             head('Waiting'),
-            head('Total', align: TextAlign.right),
+            head('Total'),
             head('Actions'),
           ]
         : [
-            head('#'),
+            head('Order'),
             head('Placed'),
-            head('Where'),
             head('Customer'),
             head('Dishes'),
             head('Status'),
-            head('Total', align: TextAlign.right),
+            head('Total'),
             head('Took'),
             head('Actions'),
           ];
@@ -2202,31 +2245,36 @@ class _OrdersSheetState extends ConsumerState<_OrdersSheet> {
     return Container(
       decoration: BoxDecoration(
         color: AppTheme.card,
-        borderRadius: BorderRadius.circular(AppTheme.rMedium),
+        borderRadius: BorderRadius.circular(AppTheme.rMedium + 2),
         border: Border.all(color: AppTheme.border),
         boxShadow: AppTheme.subtle,
       ),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(AppTheme.rMedium),
+        borderRadius: BorderRadius.circular(AppTheme.rMedium + 2),
         child: HScrollTable(
           rowsScrollbar: true,
           child: TableSheet(
             width: _totalWidth,
             child: StickyHeaderTable(
-              header: _sheetRow(header: true, cells: headerCells),
+              header: _SheetRow(
+                header: true,
+                widths: _widths,
+                rail: _railWidth,
+                totalIndex: _totalIndex,
+                cells: headerCells,
+              ),
               rows: [
-                      for (var i = 0; i < widget.orders.length; i++) ...[
-                        _sheetRow(
-                          shaded: i.isOdd,
-                          accent: _OrderCard._statusColour(
-                            widget.orders[i].status,
-                          ),
-                          cells: _rowCells(context, widget.orders[i]),
-                        ),
-                        if (_open.contains(widget.orders[i].id))
-                          _dishesExpanded(widget.orders[i], shaded: i.isOdd),
-                      ],
-                      _sheetFooter(),
+                for (final order in widget.orders) ...[
+                  _SheetRow(
+                    widths: _widths,
+                    rail: _railWidth,
+                    totalIndex: _totalIndex,
+                    cells: _rowCells(context, order),
+                  ),
+                  if (_open.contains(order.id)) _dishesExpanded(order),
+                ],
+                _sheetFooter(),
+                const SizedBox(height: 80), // lets the last row scroll clear of the FAB
               ],
             ),
           ),
@@ -2235,67 +2283,60 @@ class _OrdersSheetState extends ConsumerState<_OrdersSheet> {
     );
   }
 
-  /// "N orders", and the total they add up to — same closing summary the
-  /// billing screen's own invoice table ends on (`_InvoiceTableFooter`), so
-  /// a spreadsheet full of tickets doesn't leave the day's total to be
-  /// added up by eye.
+  /// "N orders", and what they add up to.
   Widget _sheetFooter() {
     final total = widget.orders.fold<num>(0, (sum, o) => sum + o.subtotal);
-    // "Total" sits at the same column index (6) in both the live and
-    // history layouts — what trails it differs (Actions alone vs. Took then
-    // Actions), so the spacer after the amount sums whatever's left rather
-    // than assuming a fixed final column.
-    const totalIndex = 6;
-    final labelWidth =
-        _widths.sublist(0, totalIndex).reduce((a, b) => a + b);
-    final amountWidth = _widths[totalIndex];
+    final labelWidth = _widths
+        .sublist(0, _totalIndex)
+        .reduce((a, b) => a + b);
+    final amountWidth = _widths[_totalIndex];
     final trailingWidth = _widths
-        .sublist(totalIndex + 1)
+        .sublist(_totalIndex + 1)
         .fold<double>(0, (a, b) => a + b);
+
+    Widget pad(Widget child, {Alignment a = Alignment.centerLeft}) => Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+      child: Align(alignment: a, child: child),
+    );
 
     return Container(
       decoration: const BoxDecoration(
-        color: AppTheme.bg,
-        border: Border(top: BorderSide(color: AppTheme.border, width: 0.8)),
+        color: AppTheme.sidebarBrandWash,
+        border: Border(top: BorderSide(color: AppTheme.sidebarBrandWashEdge)),
       ),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           const SizedBox(width: _railWidth),
           TableCol(
             width: labelWidth,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppTheme.s8,
-                vertical: 10,
-              ),
-              child: Text(
+            child: pad(
+              Text(
                 '${widget.orders.length} order'
                 '${widget.orders.length == 1 ? '' : 's'}',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: AppTheme.muted, fontSize: 11.5),
+                style: const TextStyle(
+                  color: AppTheme.text,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
           ),
           TableCol(
             width: amountWidth,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppTheme.s8,
-                vertical: 10,
-              ),
-              child: Text(
+            child: pad(
+              Text(
                 formatPrice(total),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.right,
                 style: const TextStyle(
                   color: AppTheme.heading,
-                  fontSize: 12.5,
+                  fontSize: 14,
                   fontWeight: FontWeight.w700,
                 ),
               ),
+              a: Alignment.centerRight,
             ),
           ),
           TableCol(width: trailingWidth),
@@ -2304,50 +2345,7 @@ class _OrdersSheetState extends ConsumerState<_OrdersSheet> {
     );
   }
 
-  Widget _sheetRow({
-    required List<Widget> cells,
-    bool header = false,
-    bool shaded = false,
-    Color? accent,
-  }) {
-    return Container(
-      decoration: BoxDecoration(
-        color: header
-            ? AppTheme.sidebarBrandWash
-            : shaded
-            ? AppTheme.bg
-            : AppTheme.card,
-        border: Border(
-          bottom: BorderSide(
-            color: header ? AppTheme.sidebarBrandWashEdge : AppTheme.border,
-            width: header ? 1.6 : 0.8,
-          ),
-        ),
-      ),
-      child: IntrinsicHeight(
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Container(width: _railWidth, color: accent ?? Colors.transparent),
-            for (var i = 0; i < cells.length; i++)
-              TableCol(
-                width: _widths[i],
-                child: Padding(
-                  padding: EdgeInsets.symmetric(
-                    horizontal: AppTheme.s8,
-                    vertical: header ? AppTheme.s8 : AppTheme.s4 + 1,
-                  ),
-                  child: cells[i],
-                ),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  /// Dishes grouped by menu section, in menu order — same grouping
-  /// OrdersPanel.jsx's own `sectionsOf`/`renderSections` reads.
+  /// Dishes grouped by menu section, in menu order.
   static List<MapEntry<String, List<FoodOrderItem>>> _groups(FoodOrder order) {
     final sorted = [...order.items]
       ..sort((a, b) => a.categorySort.compareTo(b.categorySort));
@@ -2359,45 +2357,219 @@ class _OrdersSheetState extends ConsumerState<_OrdersSheet> {
     return groups.entries.toList();
   }
 
-  /// The Dishes cell itself — a tap target the whole row's width, summarised
-  /// by section ("Snacks 3/3"), same as the web's own `sumline`. Tapping
-  /// opens [_dishesExpanded] below with every dish named.
+  /// Order: where it's for, its number, and who is working it.
+  Widget _orderCell(FoodOrder order) {
+    final place = order.source == 'ROOM'
+        ? 'Room'
+        : order.source == 'TABLE'
+        ? 'Table'
+        : 'Counter';
+    final guest = order.guestOrder;
+    final tagColour = guest ? AppTheme.accent : AppTheme.muted;
+    return Row(
+      children: [
+        _SourceBadge(order: order, size: 34),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  Text(
+                    '#${order.orderNumber}',
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: AppTheme.muted,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      order.target,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: AppTheme.heading,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 3),
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 1,
+                    ),
+                    decoration: BoxDecoration(
+                      color: tagColour.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    child: Text(
+                      guest ? '$place QR' : 'Staff',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: _ink(tagColour),
+                      ),
+                    ),
+                  ),
+                  if ((order.handledBy ?? '').isNotEmpty) ...[
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        order.handledBy!,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: AppTheme.muted,
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _customerCell(FoodOrder order) {
+    final name = order.guestName ?? '';
+    final phone = order.guestPhone ?? '';
+    if (name.isEmpty && phone.isEmpty) {
+      return const Text(
+        '—',
+        style: TextStyle(fontSize: 13, color: AppTheme.muted),
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          name.isNotEmpty ? name : '—',
+          style: const TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w700,
+            color: AppTheme.heading,
+          ),
+          overflow: TextOverflow.ellipsis,
+        ),
+        if (phone.isNotEmpty)
+          Text(
+            phone,
+            style: const TextStyle(fontSize: 12, color: AppTheme.muted),
+            overflow: TextOverflow.ellipsis,
+          ),
+      ],
+    );
+  }
+
+  /// Dishes: one line per course with a ready/total tally and a thin progress
+  /// bar. The whole cell toggles [_dishesExpanded].
   Widget _dishesCell(FoodOrder order) {
     final isOpen = _open.contains(order.id);
     final groups = _groups(order);
+    const maxShown = 3;
     return InkWell(
+      borderRadius: BorderRadius.circular(AppTheme.rSmall),
       onTap: () => setState(() {
-        if (isOpen) {
-          _open.remove(order.id);
-        } else {
-          _open.add(order.id);
-        }
+        if (!_open.remove(order.id)) _open.add(order.id);
       }),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(
-            isOpen
-                ? Icons.keyboard_arrow_down_rounded
-                : Icons.keyboard_arrow_right_rounded,
-            size: 16,
-            color: AppTheme.muted,
-          ),
-          Expanded(
-            child: Wrap(
-              spacing: 8,
-              runSpacing: 2,
-              children: [
-                for (final g in groups)
-                  Text(
-                    '${g.key} ${g.value.where((i) => i.isReady).length}/${g.value.length}',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: AppTheme.heading,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 2),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(top: 1),
+              child: Icon(
+                isOpen
+                    ? Icons.keyboard_arrow_down_rounded
+                    : Icons.keyboard_arrow_right_rounded,
+                size: 18,
+                color: AppTheme.muted,
+              ),
+            ),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (final g in groups.take(maxShown))
+                    _courseLine(g.key, g.value),
+                  if (groups.length > maxShown)
+                    Text(
+                      '+${groups.length - maxShown} more',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppTheme.muted,
+                      ),
                     ),
-                  ),
-              ],
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _courseLine(String name, List<FoodOrderItem> items) {
+    final ready = items.where((i) => i.isReady).length;
+    final done = ready == items.length;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(
+        children: [
+          Flexible(
+            child: Text(
+              name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: AppTheme.heading,
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            '$ready/${items.length}',
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              color: done ? _ink(AppTheme.vacant) : AppTheme.muted,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+          const SizedBox(width: 6),
+          Container(
+            width: 30,
+            height: 4,
+            alignment: Alignment.centerLeft,
+            decoration: BoxDecoration(
+              color: AppTheme.border,
+              borderRadius: BorderRadius.circular(2),
+            ),
+            child: FractionallySizedBox(
+              widthFactor: items.isEmpty ? 0 : ready / items.length,
+              child: Container(
+                decoration: BoxDecoration(
+                  color: done ? AppTheme.vacant : AppTheme.accent,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
             ),
           ),
         ],
@@ -2405,46 +2577,42 @@ class _OrdersSheetState extends ConsumerState<_OrdersSheet> {
     );
   }
 
-  /// Every dish on [order], by name — the full-width row that opens under a
-  /// ticket once [_dishesCell] is tapped, same as the web's own
-  /// `queue-sub`/expanded `<details>`: each section's dishes as a row of
-  /// pills, a dish's pill tinted once the kitchen has ticked it ready.
-  Widget _dishesExpanded(FoodOrder order, {required bool shaded}) {
+  /// Every dish by name — opens under a ticket when its Dishes cell is tapped:
+  /// each course's dishes as pills, tinted once the kitchen has ticked them.
+  Widget _dishesExpanded(FoodOrder order) {
     return Container(
       width: double.infinity,
-      color: shaded ? AppTheme.border.withValues(alpha: 0.25) : AppTheme.bg,
-      padding: const EdgeInsets.fromLTRB(
-        AppTheme.s16 + AppTheme.s8,
-        0,
-        AppTheme.s8,
-        AppTheme.s8,
+      decoration: const BoxDecoration(
+        color: AppTheme.bg,
+        border: Border(bottom: BorderSide(color: AppTheme.border)),
       ),
+      padding: const EdgeInsets.fromLTRB(_railWidth + 58, 10, 12, 10),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
           for (final g in _groups(order))
             Padding(
-              padding: const EdgeInsets.only(bottom: AppTheme.s4),
+              padding: const EdgeInsets.only(bottom: AppTheme.s8),
               child: Wrap(
                 spacing: 6,
-                runSpacing: 4,
+                runSpacing: 6,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   Text(
                     g.key.toUpperCase(),
                     style: const TextStyle(
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 0.3,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.4,
                       color: AppTheme.sidebarBrandInk,
                     ),
                   ),
                   for (final item in g.value)
                     Container(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 3,
+                        horizontal: 10,
+                        vertical: 4,
                       ),
                       decoration: BoxDecoration(
                         color: item.isReady
@@ -2452,18 +2620,31 @@ class _OrdersSheetState extends ConsumerState<_OrdersSheet> {
                             : AppTheme.card,
                         border: item.isReady
                             ? null
-                            : Border.all(color: AppTheme.border),
+                            : Border.all(color: AppTheme.border2),
                         borderRadius: BorderRadius.circular(999),
                       ),
-                      child: Text(
-                        '${item.quantity}× ${item.name}',
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w700,
-                          color: item.isReady
-                              ? AppTheme.accent
-                              : AppTheme.heading,
-                        ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (item.isReady) ...[
+                            const Icon(
+                              Icons.check_rounded,
+                              size: 13,
+                              color: AppTheme.accent,
+                            ),
+                            const SizedBox(width: 4),
+                          ],
+                          Text(
+                            '${item.quantity}× ${item.name}',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: item.isReady
+                                  ? AppTheme.accent
+                                  : AppTheme.heading,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                 ],
@@ -2473,8 +2654,8 @@ class _OrdersSheetState extends ConsumerState<_OrdersSheet> {
             Text(
               '"${order.note}"',
               style: const TextStyle(
-                fontSize: 11,
-                color: AppTheme.muted,
+                fontSize: 12,
+                color: AppTheme.text,
                 fontStyle: FontStyle.italic,
               ),
             ),
@@ -2483,130 +2664,18 @@ class _OrdersSheetState extends ConsumerState<_OrdersSheet> {
     );
   }
 
-  /// Where this ticket is for, plus who it came from and who is working it
-  /// — a guest's own QR scan or a member of staff, and (once somebody has)
-  /// their name — same as OrdersPanel.jsx's own `SourceTag`/`HandledBy`.
-  Widget _whereCell(FoodOrder order) {
-    final place = order.source == 'ROOM'
-        ? 'Room'
-        : order.source == 'TABLE'
-        ? 'Table'
-        : 'Counter';
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Wrap(
-          spacing: 4,
-          runSpacing: 2,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            Text(
-              order.target,
-              style: const TextStyle(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-              decoration: BoxDecoration(
-                color: order.guestOrder
-                    ? AppTheme.accent.withValues(alpha: 0.12)
-                    : AppTheme.border.withValues(alpha: 0.6),
-                borderRadius: BorderRadius.circular(4),
-              ),
-              child: Text(
-                order.guestOrder ? '$place QR' : 'Staff',
-                style: TextStyle(
-                  fontSize: 9,
-                  fontWeight: FontWeight.w700,
-                  color: order.guestOrder ? AppTheme.accent : AppTheme.muted,
-                ),
-              ),
-            ),
-          ],
-        ),
-        if ((order.handledBy ?? '').isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(top: 2),
-            child: Text(
-              '${order.guestOrder ? 'Accepted' : 'Taken'} by ${order.handledBy}',
-              style: const TextStyle(fontSize: 10.5, color: AppTheme.muted),
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-      ],
-    );
-  }
-
-  /// Who the food is for — its own column, same as OrdersPanel.jsx's own
-  /// `history-table__customer` cell, separate from [_whereCell]'s table/room
-  /// number and who placed it.
-  Widget _customerCell(FoodOrder order) {
-    final name = order.guestName ?? '';
-    final phone = order.guestPhone ?? '';
-    if (name.isEmpty && phone.isEmpty) {
-      return const Text(
-        '—',
-        style: TextStyle(fontSize: 12, color: AppTheme.muted),
-      );
-    }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(
-          name.isNotEmpty ? name : '—',
-          style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
-          overflow: TextOverflow.ellipsis,
-        ),
-        if (phone.isNotEmpty)
-          Text(
-            phone,
-            style: const TextStyle(fontSize: 10.5, color: AppTheme.muted),
-            overflow: TextOverflow.ellipsis,
-          ),
-      ],
-    );
-  }
-
   Widget _statusCell(FoodOrder order) {
-    final colour = _OrderCard._statusColour(order.status);
-    final statusText = order.billed
-        ? 'Billed'
-        : order.onRoomBill
-        ? 'On room bill'
-        : order.readyToBill
-        ? 'Ready to bill'
-        : order.statusLabel;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-          decoration: BoxDecoration(
-            color: colour.withValues(alpha: 0.12),
-            borderRadius: BorderRadius.circular(999),
-          ),
-          child: Text(
-            statusText,
-            style: TextStyle(
-              color: colour,
-              fontSize: 10,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ),
-        // The bill this order settled on, once one exists — same as
-        // OrdersPanel.jsx's own `Bill {o.invoiceNumber}` note under Status.
+        _StatusChip(order: order),
         if ((order.invoiceNumber ?? '').isNotEmpty)
           Padding(
-            padding: const EdgeInsets.only(top: 2),
+            padding: const EdgeInsets.only(top: 3, left: 2),
             child: Text(
               'Bill ${order.invoiceNumber}',
-              style: const TextStyle(fontSize: 10, color: AppTheme.muted),
+              style: const TextStyle(fontSize: 12, color: AppTheme.muted),
             ),
           ),
       ],
@@ -2614,41 +2683,41 @@ class _OrdersSheetState extends ConsumerState<_OrdersSheet> {
   }
 
   List<Widget> _rowCells(BuildContext context, FoodOrder order) {
-    final numberCell = Text(
-      '#${order.orderNumber}',
-      style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5),
-    );
     final totalCell = Text(
       formatPrice(order.subtotal),
       textAlign: TextAlign.right,
-      style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5),
+      style: const TextStyle(
+        fontWeight: FontWeight.w700,
+        fontSize: 14,
+        color: AppTheme.heading,
+      ),
     );
-    // Desktop: the column is wide, so the buttons sit side by side instead
-    // of one under another (which made every row as tall as its button stack).
-    final actionsCell = AppTheme.isDesktop(context)
-        ? Wrap(spacing: AppTheme.s8, children: _sheetActionButtons(context, order))
-        : Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: _sheetActionButtons(context, order),
-          );
+    final actionsCell = _RowActions(
+      acts: _orderActs(
+        context,
+        ref,
+        order,
+        canCook: widget.canCook,
+        canBillFood: widget.canBillFood,
+        canDeliver: widget.canDeliver,
+        canAccept: widget.canAccept,
+        canHandOver: widget.canHandOver,
+        canIssueBill: widget.canIssueBill,
+        canViewBill: widget.canViewBill,
+        isRealQueue: widget.isRealQueue,
+      ),
+    );
 
     if (widget.live) {
       final waited = order.waitingFor(widget.now);
-      final overdue = waited != null && waited.inMinutes >= 20;
       return [
-        numberCell,
-        _whereCell(order),
+        _orderCell(order),
         _customerCell(order),
         _dishesCell(order),
         _statusCell(order),
-        Text(
-          waited == null ? '—' : _OrderCard._elapsed(waited),
-          style: TextStyle(
-            fontSize: 12,
-            color: overdue ? AppTheme.danger : AppTheme.muted,
-            fontWeight: overdue ? FontWeight.w700 : FontWeight.w400,
-          ),
-        ),
+        waited == null
+            ? const Text('—', style: TextStyle(color: AppTheme.muted))
+            : _WaitingPill(order: order, waited: waited, compact: true),
         totalCell,
         actionsCell,
       ];
@@ -2656,179 +2725,94 @@ class _OrdersSheetState extends ConsumerState<_OrdersSheet> {
 
     final took = order.took;
     return [
-      numberCell,
+      _orderCell(order),
       Text(
         formatTimeOfDay(order.placedAt),
-        style: const TextStyle(fontSize: 12),
+        style: const TextStyle(fontSize: 13, color: AppTheme.text),
       ),
-      _whereCell(order),
       _customerCell(order),
       _dishesCell(order),
       _statusCell(order),
       totalCell,
       Text(
         took == null ? '—' : _OrderCard._elapsed(took),
-        style: const TextStyle(fontSize: 12, color: AppTheme.muted),
+        style: const TextStyle(fontSize: 13, color: AppTheme.muted),
       ),
       actionsCell,
     ];
   }
-
-  /// Every action this login may take on [order] from the spreadsheet row —
-  /// the same per-status split `_OrderCard._visibleStatuses` makes, in the
-  /// same order OrdersPanel.jsx's own history row does: the next-status
-  /// buttons, then Edit, View bill, Issue/Ready to bill — so the spreadsheet
-  /// never offers less than the card view would. Full-width stacked buttons,
-  /// the same solid/outline pair the web's own `.history-table__btn` and
-  /// `.history-table__btn--danger` are, rather than a row of small chips.
-  List<Widget> _sheetActionButtons(BuildContext context, FoodOrder order) {
-    final actions = order.nextStatuses.where((s) {
-      switch (s) {
-        case 'QUEUED':
-          return widget.canAccept;
-        case 'CANCELLED':
-          return widget.canDeliver && order.items.any((i) => !i.isReady);
-        case 'DELIVERED':
-          return widget.canDeliver && widget.canHandOver;
-        default:
-          return widget.canCook;
-      }
-    });
-
-    final buttons = <Widget>[
-      for (final status in actions)
-        _SheetActionButton(
-          label: kOrderActionLabels[status] ?? status,
-          danger: status == 'CANCELLED',
-          primary: status != 'CANCELLED',
-          onTap: () => _advanceOrderStatus(context, ref, order, status),
-        ),
-    ];
-
-    // Edit and View bill are never on the real Kitchen queue, same as
-    // OrdersPanel.jsx's renderOrder — but a captain's own "Kitchen" tab
-    // (myOrdersMode, not isRealQueue) gets both, same as renderCaptainCard.
-    if (widget.canDeliver && order.isEditable) {
-      buttons.add(
-        _SheetActionButton(
-          label: 'Edit',
-          onTap: () => _openEditOrder(context, order),
-        ),
-      );
-    }
-    if (!widget.isRealQueue && widget.canViewBill && order.invoiceId != null) {
-      buttons.add(
-        _SheetActionButton(
-          label: 'View bill',
-          onTap: () => _viewOrderBill(context, ref, order.invoiceId!),
-        ),
-      );
-    }
-
-    // Same as OrdersPanel.jsx's `canIssue`: no source/bookingId gate here —
-    // a room order can still get its own standalone food bill.
-    if (widget.canIssueBill && order.isDeliveredUnbilled) {
-      buttons.add(
-        _SheetActionButton(
-          label: 'Issue bill',
-          primary: true,
-          onTap: () => _issueBillForOrder(context, ref, order),
-        ),
-      );
-    } else if (widget.canBillFood && order.canMarkReadyToBill) {
-      buttons.add(
-        _SheetActionButton(
-          label: 'Ready to bill',
-          primary: true,
-          onTap: () async {
-            final ok = await ref
-                .read(ordersViewModelProvider.notifier)
-                .markReadyToBill(order.id);
-            if (!context.mounted) return;
-            if (!ok) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text(
-                    ref.read(ordersViewModelProvider).error ??
-                        'Could not send that order to billing.',
-                  ),
-                  backgroundColor: AppTheme.heading,
-                ),
-              );
-            }
-          },
-        ),
-      );
-    }
-
-    // A table or takeaway can also go on a staying guest's room bill instead
-    // of being paid for here — and so can a room-QR order already tied to
-    // its own stay, same as OrdersPanel.jsx's own `readyToBill.addToRoom`
-    // check (`o.source !== 'ROOM' || o.bookingId`).
-    if ((widget.canIssueBill || widget.canBillFood) &&
-        order.isDeliveredUnbilled &&
-        (order.source != 'ROOM' || order.bookingId != null) &&
-        (ref.watch(authViewModelProvider).me?.lodge.hasRooms ?? false)) {
-      buttons.add(
-        _SheetActionButton(
-          label: 'Add to room',
-          onTap: () => _addOrderToRoom(context, ref, order),
-        ),
-      );
-    }
-
-    return buttons;
-  }
 }
 
-/// One full-width button inside a spreadsheet row's Actions cell — solid
-/// accent for the action that moves a ticket forward or bills it, a plain
-/// outline for a side action (Edit, View bill), a red outline for Cancel —
-/// the same three the web's own `.history-table__btn` carries, stacked
-/// instead of wrapped so each reads its whole label.
-class _SheetActionButton extends StatelessWidget {
-  final String label;
-  final bool primary;
-  final bool danger;
-  final VoidCallback onTap;
+/// One header or data row of the sheet: a status rail, fixed-width cells
+/// centred vertically, a hairline underneath, and a soft hover wash.
+class _SheetRow extends StatefulWidget {
+  final List<Widget> cells;
+  final List<double> widths;
+  final double rail;
+  final int totalIndex;
+  final bool header;
 
-  const _SheetActionButton({
-    required this.label,
-    this.primary = false,
-    this.danger = false,
-    required this.onTap,
+  const _SheetRow({
+    required this.cells,
+    required this.widths,
+    required this.rail,
+    required this.totalIndex,
+    this.header = false,
   });
 
   @override
-  Widget build(BuildContext context) {
-    final fg = danger
-        ? AppTheme.danger
-        : (primary ? Colors.white : AppTheme.accent);
-    final bg = primary && !danger ? AppTheme.accent : Colors.transparent;
-    final border = danger ? AppTheme.danger : AppTheme.accent;
+  State<_SheetRow> createState() => _SheetRowState();
+}
 
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 4),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(AppTheme.rSmall),
-        child: Container(
-          alignment: Alignment.center,
-          padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 6),
-          decoration: BoxDecoration(
-            color: bg,
-            border: Border.all(color: border),
-            borderRadius: BorderRadius.circular(AppTheme.rSmall),
+class _SheetRowState extends State<_SheetRow> {
+  bool _hover = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final header = widget.header;
+    return MouseRegion(
+      onEnter: header ? null : (_) => setState(() => _hover = true),
+      onExit: header ? null : (_) => setState(() => _hover = false),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 150),
+        curve: Curves.easeOut,
+        decoration: BoxDecoration(
+          color: header
+              ? AppTheme.sidebarBrandWash
+              : _hover
+              ? AppTheme.sidebarBrandWash.withValues(alpha: 0.55)
+              : AppTheme.card,
+          border: Border(
+            bottom: BorderSide(
+              color: header ? AppTheme.sidebarBrandWashEdge : AppTheme.border,
+              width: header ? 1.4 : 1,
+            ),
           ),
-          child: Text(
-            label,
-            textAlign: TextAlign.center,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
-              color: fg,
+        ),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: header ? 0 : 64),
+          child: IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SizedBox(width: widget.rail),
+                for (var i = 0; i < widget.cells.length; i++)
+                  TableCol(
+                    width: widget.widths[i],
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: header ? 11 : 9,
+                      ),
+                      child: Align(
+                        alignment: i == widget.totalIndex
+                            ? Alignment.centerRight
+                            : Alignment.centerLeft,
+                        child: widget.cells[i],
+                      ),
+                    ),
+                  ),
+              ],
             ),
           ),
         ),

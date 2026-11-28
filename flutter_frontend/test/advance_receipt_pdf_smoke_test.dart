@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hotel_manager/domain/models/invoice.dart';
-import 'package:hotel_manager/screens/bookings/advance_receipt_pdf.dart';
+import 'package:checkin_karo/domain/models/invoice.dart';
+import 'package:checkin_karo/screens/bookings/advance_receipt_pdf.dart';
 
 void main() {
   final receipt = const AdvanceReceipt(

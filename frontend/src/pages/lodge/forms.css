@@ -1325,3 +1325,62 @@
   flex: none;
   margin: 0;
 }
+
+/* Form C (foreign guest) fields: tick-box header, then Identity / Passport / Visa / Arrival groups. */
+.formc-toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  color: var(--ink);
+  cursor: pointer;
+}
+.formc-toggle input {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+.formc-group {
+  margin-top: 14px;
+}
+.formc-group__title {
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted, #6b7280);
+  margin-bottom: 8px;
+}
+
+/* Spans the whole Advance | Vehicles row in the booking form, and lays the four groups two across. */
+.formc-section {
+  grid-column: 1 / -1;
+}
+.formc-fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 24px;
+}
+@media (max-width: 720px) {
+  .formc-fields {
+    grid-template-columns: 1fr;
+  }
+}
+.formc-hint {
+  color: var(--brand-ink, #b45309);
+  font-style: normal;
+  font-weight: 600;
+}
+.formc-warning {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  margin: 10px 0;
+  border: 1px solid #f5c26b;
+  background: #fff7e6;
+  border-radius: 10px;
+  font-size: 13px;
+  color: #7a4b00;
+}

@@ -36,7 +36,7 @@ class _HousekeepingScreenState extends ConsumerState<HousekeepingScreen> {
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(AppTheme.s16, AppTheme.s12, AppTheme.s16, AppTheme.s8),
+          padding: PillTabs.stripPadding(context, top: AppTheme.s12, bottom: AppTheme.s8),
           child: _SubTabs(selected: _tab, issueCount: count, roomsLabel: roomsLabel, onSelect: (t) => setState(() => _tab = t)),
         ),
         Expanded(child: _tab == 'issues' ? const IssuesTab() : const RoomsTab()),
@@ -56,6 +56,7 @@ class _SubTabs extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return PillTabs(
+      inset: AppTheme.gutter(context),
       selected: selected,
       onSelect: onSelect,
       tabs: [

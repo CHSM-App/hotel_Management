@@ -15,7 +15,9 @@ const seasonsRoutes = require('./modules/seasons/seasons.routes');
 const pricingRoutes = require('./modules/pricing/pricing.routes');
 const bookingsRoutes = require('./modules/bookings/bookings.routes');
 const billingRoutes = require('./modules/billing/billing.routes');
+const creditRoutes = require('./modules/credit/credit.routes');
 const reportsRoutes = require('./modules/reports/reports.routes');
+const formcRoutes = require('./modules/formc/formc.routes');
 const rolesRoutes = require('./modules/roles/roles.routes');
 const customersRoutes = require('./modules/customers/customers.routes');
 const staffRoutes = require('./modules/staff/staff.routes');
@@ -28,6 +30,7 @@ const eventsRoutes = require('./modules/events/events.routes');
 const assetsRoutes = require('./modules/assets/assets.routes');
 const expensesRoutes = require('./modules/expenses/expenses.routes');
 const incomeRoutes = require('./modules/income/income.routes');
+const accountsRoutes = require('./modules/accounts/accounts.routes');
 const lodgeServicesRoutes = require('./modules/services/services.routes');
 const housekeepingRoutes = require('./modules/housekeeping/housekeeping.routes');
 const enquiriesRoutes = require('./modules/enquiries/enquiries.routes');
@@ -215,7 +218,17 @@ app.use('/vendor/pdfjs', express.static(path.join(__dirname, 'vendor', 'pdfjs'))
 // Built frontend (Vite output lands in src/public via CI). Serves index.html,
 // assets/*, favicon, etc. Static files take precedence over the SPA fallback below.
 const CLIENT_DIR = path.join(__dirname, 'public');
-app.use(express.static(CLIENT_DIR));
+
+// The marketing landing page owns "/" (built by landing/ into src/landing);
+// its Login button goes to /login, which the SPA fallback serves. Registered
+// before express.static so the SPA's own index.html doesn't answer "/". If the
+// landing build is absent (local dev), "/" falls through to the SPA as before.
+const LANDING_DIR = path.join(__dirname, 'landing');
+app.use('/landing-assets', express.static(path.join(LANDING_DIR, 'landing-assets')));
+app.get('/', (req, res, next) => {
+  res.sendFile(path.join(LANDING_DIR, 'index.html'), (err) => err && next());
+});
+app.use(express.static(CLIENT_DIR, { index: false }));
 
 // Two probes, because "is the process alive" and "can it actually serve a
 // request" are different questions and conflating them is how an outage stays
@@ -274,7 +287,9 @@ const API_ROUTES = [
   ['/pricing', pricingRoutes],
   ['/bookings', bookingsRoutes],
   ['/billing', billingRoutes],
+  ['/credit', creditRoutes],
   ['/reports', reportsRoutes],
+  ['/formc', formcRoutes],
   ['/roles', rolesRoutes],
   ['/customers', customersRoutes],
   ['/staff', staffRoutes],
@@ -287,6 +302,7 @@ const API_ROUTES = [
   ['/assets', assetsRoutes],
   ['/expenses', expensesRoutes],
   ['/income', incomeRoutes],
+  ['/accounts', accountsRoutes],
   ['/lodge-services', lodgeServicesRoutes],
   ['/housekeeping', housekeepingRoutes],
   ['/enquiries', enquiriesRoutes],

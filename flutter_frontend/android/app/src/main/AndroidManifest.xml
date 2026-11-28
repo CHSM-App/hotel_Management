@@ -12,6 +12,8 @@
     <!-- Taking a photo of a guest's ID proof or a room, from the camera. -->
     <uses-permission android:name="android.permission.CAMERA"/>
 
+    <uses-feature android:name="android.hardware.usb.host" android:required="false"/>
+
     <application
         android:label="Checkin Karo"
         android:name="${applicationName}"

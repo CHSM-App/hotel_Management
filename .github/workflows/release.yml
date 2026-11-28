@@ -58,11 +58,11 @@ jobs:
           fi
 
       - run: flutter build apk --release
-      - run: mv build/app/outputs/flutter-apk/app-release.apk hotel-manager-${{ github.ref_name }}.apk
+      - run: mv build/app/outputs/flutter-apk/app-release.apk checkin-karo-${{ github.ref_name }}.apk
       - uses: actions/upload-artifact@v4
         with:
           name: apk
-          path: flutter_frontend/hotel-manager-${{ github.ref_name }}.apk
+          path: flutter_frontend/checkin-karo-${{ github.ref_name }}.apk
 
   windows:
     runs-on: windows-2022
@@ -106,7 +106,7 @@ jobs:
           cat > build/windows/dist/windows-latest.json <<JSON
           {
             "version": "$(grep -m1 '^version:' pubspec.yaml | sed 's/version: *//' | cut -d+ -f1)",
-            "url": "https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/HotelManagerSetup.exe",
+            "url": "https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/CheckinKaroSetup.exe",
             "force": ${{ inputs.force || false }},
             "message": "${{ inputs.message }}"
           }
@@ -116,14 +116,14 @@ jobs:
       - name: Zip portable build
         shell: pwsh
         run: |
-          Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath build/windows/dist/hotel-manager-${{ github.ref_name }}-windows.zip
+          Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath build/windows/dist/checkin-karo-${{ github.ref_name }}-windows.zip
 
       - uses: actions/upload-artifact@v4
         with:
           name: windows
           path: |
-            flutter_frontend/build/windows/dist/HotelManagerSetup.exe
-            flutter_frontend/build/windows/dist/hotel-manager-*-windows.zip
+            flutter_frontend/build/windows/dist/CheckinKaroSetup.exe
+            flutter_frontend/build/windows/dist/checkin-karo-*-windows.zip
             flutter_frontend/build/windows/dist/windows-latest.json
 
   release:

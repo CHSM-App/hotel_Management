@@ -62,7 +62,7 @@ class _IncomeRecurringPanelState extends ConsumerState<IncomeRecurringPanel> {
                         const SizedBox(width: 4),
                         Text(
                           'Show paused ($pausedCount)',
-                          style: const TextStyle(color: AppTheme.text, fontSize: 13, fontWeight: FontWeight.w500),
+                          style: const TextStyle(color: AppTheme.text, fontSize: 13, fontWeight: FontWeight.w400),
                         ),
                       ],
                     ),
@@ -175,7 +175,7 @@ class _TemplateCard extends ConsumerWidget {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
                 decoration: BoxDecoration(color: dueColor.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(999)),
-                child: Text(dueLabel, style: TextStyle(color: dueColor, fontSize: 10.5, fontWeight: FontWeight.w700)),
+                child: Text(dueLabel, style: TextStyle(color: dueColor, fontSize: 11, fontWeight: FontWeight.w700)),
               ),
             ],
           ),

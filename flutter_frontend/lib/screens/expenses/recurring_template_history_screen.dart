@@ -151,7 +151,7 @@ class _OccurrenceCard extends StatelessWidget {
                           statusLabel,
                           style: TextStyle(
                             color: expense.paymentStatus == 'PENDING' ? AppTheme.danger : AppTheme.checkout,
-                            fontSize: 10.5,
+                            fontSize: 11,
                             fontWeight: FontWeight.w700,
                           ),
                         ),

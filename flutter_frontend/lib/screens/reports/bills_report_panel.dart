@@ -247,12 +247,15 @@ class _Loaded extends StatelessWidget {
         ReportTableColumn('Document', width: 100),
         ReportTableColumn('Status', width: 70),
         ReportTableColumn('Amount', width: 84, align: TextAlign.right),
+        // What was left to collect later. The amount is what was billed.
+        ReportTableColumn('On credit', width: 96, align: TextAlign.right),
       ],
       rows: [for (final inv in rows) _row(inv)],
       totals: [
         '${rows.length} bill${rows.length == 1 ? '' : 's'}',
         '', '', '', '', '', '',
         formatPrice(total),
+        formatPrice(live.fold<num>(0, (sum, i) => sum + i.creditAmount)),
       ],
     );
   }
@@ -266,6 +269,9 @@ class _Loaded extends StatelessWidget {
     _kDocumentLabel[inv.documentType] ?? inv.documentType ?? '—',
     inv.status == 'VOID' ? 'Void' : 'Issued',
     formatPrice(inv.totalAmount),
+    inv.creditAmount > 0
+        ? '${formatPrice(inv.creditAmount)}${(inv.creditPartyName ?? '').isEmpty ? '' : ' · ${inv.creditPartyName}'}'
+        : '—',
   ];
 }
 
@@ -319,7 +325,7 @@ class _BillTypeFilterButton extends StatelessWidget {
                   child: const Text(
                     '1',
                     textAlign: TextAlign.center,
-                    style: TextStyle(color: AppTheme.accent, fontSize: 9, fontWeight: FontWeight.w800),
+                    style: TextStyle(color: AppTheme.accent, fontSize: 9, fontWeight: FontWeight.w700),
                   ),
                 ),
               ),

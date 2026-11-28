@@ -116,7 +116,7 @@ class _LinenSendScreenState extends ConsumerState<LinenSendScreen> {
                     ErrorBanner(_error!),
                     const SizedBox(height: AppTheme.s16),
                   ],
-                  const Text('Already filled in with what is dirty. Change a count if you send less.', style: TextStyle(color: AppTheme.muted, fontSize: 12.5)),
+                  const Text('Already filled in with what is dirty. Change a count if you send less.', style: TextStyle(color: AppTheme.muted, fontSize: 13)),
                   const SizedBox(height: AppTheme.s12),
                   for (final i in shown)
                     Padding(
@@ -127,8 +127,8 @@ class _LinenSendScreenState extends ConsumerState<LinenSendScreen> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(i.name, style: const TextStyle(color: AppTheme.heading, fontWeight: FontWeight.w600, fontSize: 13.5)),
-                                Text('${i.dirty} dirty', style: const TextStyle(color: AppTheme.muted, fontSize: 11.5)),
+                                Text(i.name, style: const TextStyle(color: AppTheme.heading, fontWeight: FontWeight.w600, fontSize: 14)),
+                                Text('${i.dirty} dirty', style: const TextStyle(color: AppTheme.muted, fontSize: 12)),
                               ],
                             ),
                           ),

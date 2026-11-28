@@ -134,6 +134,11 @@ const PERMISSIONS = [
     capability: 'hasBar',
   },
   {
+    key: 'credit.manage',
+    label: 'Credit accounts',
+    description: 'Open the Credit page, manage credit accounts, and receive payments against bills that were put on credit. Putting a bill on credit only needs Billing.',
+  },
+  {
     key: 'profitLoss.view',
     label: 'Profit & Loss',
     description: 'View the combined revenue, expense, other-income and depreciation figures behind Profit & Loss.',

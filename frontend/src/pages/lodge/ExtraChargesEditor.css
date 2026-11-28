@@ -1,0 +1,17 @@
+/* Free-text extra charges on a bill: name + price rows. */
+.extras-editor { display: grid; gap: 8px; margin: 12px 0; }
+.extras-editor__head { display: flex; align-items: center; justify-content: space-between; font-weight: 600; }
+.extras-editor__row { display: grid; grid-template-columns: 1fr 110px auto; gap: 8px; }
+.extras-editor__row input { min-width: 0; }
+.extras-suggest { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 8px; }
+.extras-suggest__chip {
+  border: 1px solid var(--field-border, var(--border));
+  background: var(--surface);
+  color: var(--text, inherit);
+  border-radius: 999px;
+  padding: 4px 12px;
+  font: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+.extras-suggest__chip:hover { color: var(--brand); border-color: var(--brand); }

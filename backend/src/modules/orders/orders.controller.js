@@ -168,6 +168,10 @@ async function createCounterOrderHandler(req, res, next) {
   try {
     const input = parse(counterOrderSchema, req.body);
     const lodgeId = req.user.lodgeId;
+    // Drinks on a restaurant order are a bar sale: the login needs bar.take as well.
+    if (input.drinkItems.length && !(req.permissions || []).includes('bar.take')) {
+      throw new ApiError('You are not allowed to order drinks.', 403);
+    }
 
     let source = 'COUNTER';
     let roomId = null;
@@ -220,6 +224,7 @@ async function createCounterOrderHandler(req, res, next) {
       customerTag: input.customerTag,
       isParcel: input.isParcel,
       items: input.items,
+      drinkItems: input.drinkItems,
       status: 'QUEUED',
       createdBy: req.user.sub,
     });

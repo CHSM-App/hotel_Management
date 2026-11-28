@@ -417,7 +417,7 @@ class _DateSegment extends StatelessWidget {
                   style: TextStyle(
                     color: active ? AppTheme.heading : AppTheme.muted,
                     fontSize: 13,
-                    fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                    fontWeight: active ? FontWeight.w700 : FontWeight.w400,
                   ),
                 ),
               ),
@@ -497,9 +497,9 @@ class _SummaryStrip extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: [
-        Text('$count entr${count == 1 ? 'y' : 'ies'}', style: const TextStyle(color: AppTheme.muted, fontSize: 12.5, fontWeight: FontWeight.w500)),
-        const Text(' · ', style: TextStyle(color: AppTheme.muted, fontSize: 12.5)),
-        Text(formatPrice(total), style: const TextStyle(color: AppTheme.heading, fontSize: 12.5, fontWeight: FontWeight.w700)),
+        Text('$count entr${count == 1 ? 'y' : 'ies'}', style: const TextStyle(color: AppTheme.muted, fontSize: 13, fontWeight: FontWeight.w400)),
+        const Text(' · ', style: TextStyle(color: AppTheme.muted, fontSize: 13)),
+        Text(formatPrice(total), style: const TextStyle(color: AppTheme.heading, fontSize: 13, fontWeight: FontWeight.w700)),
       ],
     );
   }
@@ -518,7 +518,7 @@ class _StatusTag extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
       decoration: BoxDecoration(color: color.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(999)),
-      child: Text(label, style: TextStyle(color: color, fontSize: 10.5, fontWeight: FontWeight.w700)),
+      child: Text(label, style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w700)),
     );
   }
 }
@@ -752,11 +752,11 @@ class _IncomeTableRow extends StatelessWidget {
                       ? Align(
                           alignment: Alignment.centerLeft,
                           child: statusLabel == null
-                              ? const Text('—', style: TextStyle(color: AppTheme.muted, fontSize: 12.5))
+                              ? const Text('—', style: TextStyle(color: AppTheme.muted, fontSize: 13))
                               : Container(
                                   padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
                                   decoration: BoxDecoration(color: statusColor.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(999)),
-                                  child: Text(statusLabel, style: TextStyle(color: statusColor, fontSize: 10.5, fontWeight: FontWeight.w700)),
+                                  child: Text(statusLabel, style: TextStyle(color: statusColor, fontSize: 11, fontWeight: FontWeight.w700)),
                                 ),
                         )
                       : c.key == 'category'
@@ -766,7 +766,7 @@ class _IncomeTableRow extends StatelessWidget {
                                 cells[c.key] ?? '',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: TextStyle(color: _categoryColor(income.categoryName), fontSize: 12.5, fontWeight: FontWeight.w600),
+                                style: TextStyle(color: _categoryColor(income.categoryName), fontSize: 13, fontWeight: FontWeight.w600),
                               ),
                             )
                           : Text(
@@ -776,7 +776,7 @@ class _IncomeTableRow extends StatelessWidget {
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                 color: AppTheme.text,
-                                fontSize: 12.5,
+                                fontSize: 13,
                                 fontWeight: c.key == 'title' ? FontWeight.w600 : FontWeight.w400,
                               ),
                             ),
@@ -871,7 +871,7 @@ class _IncomeCard extends ConsumerWidget {
           Column(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              Text(formatPrice(income.amount), style: const TextStyle(color: AppTheme.heading, fontWeight: FontWeight.w700, fontSize: 14.5)),
+              Text(formatPrice(income.amount), style: const TextStyle(color: AppTheme.heading, fontWeight: FontWeight.w700, fontSize: 15)),
               _IncomeRowMenu(
                 showViewReceipt: income.hasReceiptDocument,
                 onEdit: () async {

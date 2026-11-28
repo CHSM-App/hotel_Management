@@ -1,7 +1,7 @@
-name: hotel_manager
+name: checkin_karo
 description: Front desk for the lodge — bookings, billing and the kitchen, on a phone.
 publish_to: 'none'
-version: 1.0.14+15
+version: 1.0.15+16
 
 environment:
   sdk: ^3.10.0
@@ -67,6 +67,8 @@ dependencies:
   path: ^1.9.1
   print_bluetooth_thermal: ^1.2.5
   universal_ble: ^3.1.0
+  win32: ^5.15.0
+  ffi: ^2.2.0
 
   # Serialization is hand-written rather than generated.
   #
@@ -94,6 +96,9 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+
+  assets:
+    - assets/images/logo.png
 
   # Devanagari (Marathi, Hindi) for thermal receipts drawn as images — a cheap
   # printer's ROM has no such font and the system may not either. SIL OFL.

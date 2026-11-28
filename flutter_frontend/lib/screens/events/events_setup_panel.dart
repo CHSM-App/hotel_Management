@@ -50,7 +50,7 @@ class _EventsSetupPanelState extends ConsumerState<EventsSetupPanel> {
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(AppTheme.s16, AppTheme.s8, AppTheme.s16, 0),
+          padding: PillTabs.stripPadding(context, top: AppTheme.s8, bottom: 0),
           child: _SubTabs(selected: _tab, onSelect: (t) => setState(() => _tab = t)),
         ),
         Expanded(
@@ -170,7 +170,7 @@ class _EventsSetupPanelState extends ConsumerState<EventsSetupPanel> {
         title: Text(
           active ? 'Deactivate "$name"?' : 'Activate "$name"?',
           textAlign: TextAlign.center,
-          style: const TextStyle(color: AppTheme.heading, fontSize: 15.5, fontWeight: FontWeight.w700),
+          style: const TextStyle(color: AppTheme.heading, fontSize: 16, fontWeight: FontWeight.w700),
         ),
         content: Text(
           active
@@ -205,6 +205,7 @@ class _SubTabs extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return PillTabs(
+      inset: AppTheme.gutter(context),
       selected: selected,
       onSelect: onSelect,
       tabs: const [
@@ -250,7 +251,7 @@ class _SectionCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(title, style: const TextStyle(color: AppTheme.heading, fontWeight: FontWeight.w700, fontSize: 15.5)),
+                    Text(title, style: const TextStyle(color: AppTheme.heading, fontWeight: FontWeight.w700, fontSize: 16)),
                     const SizedBox(height: 1),
                     Text(hint, style: Theme.of(context).textTheme.bodySmall),
                   ],
@@ -382,7 +383,7 @@ class _VenueRow extends StatelessWidget {
                       Flexible(
                         child: Text(
                           venue.name,
-                          style: const TextStyle(color: AppTheme.heading, fontWeight: FontWeight.w600, fontSize: 13.5),
+                          style: const TextStyle(color: AppTheme.heading, fontWeight: FontWeight.w600, fontSize: 14),
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
@@ -391,7 +392,7 @@ class _VenueRow extends StatelessWidget {
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
                           decoration: BoxDecoration(color: AppTheme.card, borderRadius: BorderRadius.circular(6)),
-                          child: const Text('inactive', style: TextStyle(color: AppTheme.muted, fontSize: 9.5, fontWeight: FontWeight.w600)),
+                          child: const Text('inactive', style: TextStyle(color: AppTheme.muted, fontSize: 10, fontWeight: FontWeight.w600)),
                         ),
                       ],
                     ],
@@ -451,7 +452,7 @@ class _AddonRow extends StatelessWidget {
                     Flexible(
                       child: Text(
                         addon.name,
-                        style: const TextStyle(color: AppTheme.heading, fontWeight: FontWeight.w600, fontSize: 13.5),
+                        style: const TextStyle(color: AppTheme.heading, fontWeight: FontWeight.w600, fontSize: 14),
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
@@ -460,7 +461,7 @@ class _AddonRow extends StatelessWidget {
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
                         decoration: BoxDecoration(color: AppTheme.card, borderRadius: BorderRadius.circular(6)),
-                        child: const Text('inactive', style: TextStyle(color: AppTheme.muted, fontSize: 9.5, fontWeight: FontWeight.w600)),
+                        child: const Text('inactive', style: TextStyle(color: AppTheme.muted, fontSize: 10, fontWeight: FontWeight.w600)),
                       ),
                     ],
                   ],
@@ -591,7 +592,7 @@ class _DialogShell extends StatelessWidget {
                               const Icon(Icons.error_outline_rounded, size: 15, color: AppTheme.danger),
                               const SizedBox(width: 6),
                               Expanded(
-                                child: Text(error!, style: const TextStyle(color: AppTheme.danger, fontSize: 12.5)),
+                                child: Text(error!, style: const TextStyle(color: AppTheme.danger, fontSize: 13)),
                               ),
                             ],
                           ),
@@ -770,7 +771,7 @@ class _VenueDialogState extends ConsumerState<_VenueDialog> {
           const SizedBox(height: 2),
           const Text(
             'Per hour, per day, or a fixed block (e.g. 4 hours only). Pick one when booking.',
-            style: TextStyle(color: AppTheme.muted, fontSize: 11.5),
+            style: TextStyle(color: AppTheme.muted, fontSize: 12),
           ),
           const SizedBox(height: AppTheme.s8),
           for (final (i, draft) in _rates.indexed)
@@ -899,12 +900,12 @@ class _AddonDialogState extends ConsumerState<_AddonDialog> {
                       children: [
                         const Text(
                           'Per unit',
-                          style: TextStyle(color: AppTheme.heading, fontSize: 13.5, fontWeight: FontWeight.w700),
+                          style: TextStyle(color: AppTheme.heading, fontSize: 14, fontWeight: FontWeight.w700),
                         ),
                         const SizedBox(height: 2),
                         Text(
                           'Price is charged for each unit (chair, drink…)',
-                          style: TextStyle(color: AppTheme.muted, fontSize: 11.5),
+                          style: TextStyle(color: AppTheme.muted, fontSize: 12),
                         ),
                       ],
                     ),

@@ -136,7 +136,7 @@ class _PhotoSourceTile extends StatelessWidget {
                   label,
                   style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                         color: AppTheme.heading,
-                        fontWeight: FontWeight.w500,
+                        fontWeight: FontWeight.w400,
                       ),
                 ),
               ),

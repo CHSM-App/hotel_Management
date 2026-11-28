@@ -13,6 +13,7 @@ const _kPaymentMethodLabel = <String, String>{
   'UPI': 'UPI',
   'CARD': 'Card',
   'UNRECORDED': 'Other',
+  'CREDIT': 'On credit',
 };
 
 /// Reports > Overview — the leftmost/default tab on the web, where
@@ -113,6 +114,7 @@ class OverviewReportPanel extends ConsumerWidget {
       'UPI': AppTheme.accent,
       'CARD': AppTheme.checkout,
       'UNRECORDED': AppTheme.muted,
+      'CREDIT': AppTheme.warningInk,
     };
     final paymentSlices = [
       for (final p in analytics.paymentMix)

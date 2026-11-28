@@ -33,12 +33,13 @@ class _BarSetupScreenState extends ConsumerState<BarSetupScreen> {
     return Column(
       children: [
         Padding(
-          padding: EdgeInsets.fromLTRB(AppTheme.gutter(context), AppTheme.s8, AppTheme.gutter(context), 0),
+          padding: PillTabs.stripPadding(context, top: AppTheme.s8, bottom: 0),
           child: Align(
             alignment: Alignment.centerLeft,
             child: ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: AppTheme.isDesktop(context) ? 560 : double.infinity),
+              constraints: BoxConstraints(maxWidth: double.infinity),
               child: PillTabs(
+                inset: AppTheme.gutter(context),
                 selected: _tab,
                 onSelect: (k) => setState(() => _tab = k),
                 tabs: [
@@ -116,8 +117,8 @@ class _StockTabState extends ConsumerState<_StockTab> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(p.name, style: const TextStyle(fontWeight: FontWeight.w800, color: AppTheme.heading)),
-                      Text('${p.stockText} · ${p.stockMl} ml${p.brand == null ? '' : ' · ${p.brand}'}', style: const TextStyle(color: AppTheme.muted, fontSize: 12.5)),
+                      Text(p.name, style: const TextStyle(fontWeight: FontWeight.w700, color: AppTheme.heading)),
+                      Text('${p.stockText} · ${p.stockMl} ml${p.brand == null ? '' : ' · ${p.brand}'}', style: const TextStyle(color: AppTheme.muted, fontSize: 13)),
                     ],
                   ),
                 ),
@@ -211,7 +212,7 @@ class _StockSheetState extends ConsumerState<_StockSheet> {
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(p.name, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 17)),
+            Text(p.name, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 17)),
             Text('In stock: ${p.stockText} (${p.stockMl} ml) · bottle ${p.bottleMl} ml', style: const TextStyle(color: AppTheme.muted)),
             const SizedBox(height: AppTheme.s12),
             SegmentedButton<String>(
@@ -262,7 +263,7 @@ class _StockSheetState extends ConsumerState<_StockSheet> {
             ),
             if (_moves != null)
               for (final m in _moves!.take(30))
-                Text('${m.reason} · ${m.changeMl > 0 ? '+' : ''}${m.changeMl} ml → ${m.balanceAfter} ml${(m.note ?? '').isEmpty ? '' : ' · ${m.note}'}', style: const TextStyle(fontSize: 12.5)),
+                Text('${m.reason} · ${m.changeMl > 0 ? '+' : ''}${m.changeMl} ml → ${m.balanceAfter} ml${(m.note ?? '').isEmpty ? '' : ' · ${m.note}'}', style: const TextStyle(fontSize: 13)),
           ],
         ),
       ),
@@ -329,7 +330,7 @@ class _MenuTab extends ConsumerWidget {
               children: [
                 Row(
                   children: [
-                    Expanded(child: Text(p.name, style: TextStyle(fontWeight: FontWeight.w800, color: p.isActive ? AppTheme.heading : AppTheme.muted))),
+                    Expanded(child: Text(p.name, style: TextStyle(fontWeight: FontWeight.w700, color: p.isActive ? AppTheme.heading : AppTheme.muted))),
                     Text(catName(p.categoryId), style: const TextStyle(color: AppTheme.muted, fontSize: 12)),
                     IconButton(visualDensity: VisualDensity.compact, icon: const Icon(Icons.edit_rounded, size: 18), onPressed: () => _productDialog(context, ref, menu, product: p)),
                   ],

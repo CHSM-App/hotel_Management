@@ -728,6 +728,29 @@ async function logLaundryExpense(lodgeId, { laundryOrderId, linenMovementId, tit
   await recalcExpensePaymentStatus(pool, expenseId);
 }
 
+// The category salaries and salary advances are filed under (Accounts > Staff
+// Salaries). Same get-or-create as the asset and laundry categories above.
+async function resolveStaffSalaryCategoryId(pool, lodgeId) {
+  const name = 'Staff Salaries';
+  const existing = await pool
+    .request()
+    .input('lodgeId', sql.BigInt, lodgeId)
+    .input('name', sql.NVarChar, name)
+    .query('SELECT id FROM dbo.expense_categories WHERE lodge_id = @lodgeId AND name = @name');
+  if (existing.recordset.length > 0) return existing.recordset[0].id;
+
+  const created = await pool
+    .request()
+    .input('lodgeId', sql.BigInt, lodgeId)
+    .input('name', sql.NVarChar, name)
+    .query(`
+      INSERT INTO dbo.expense_categories (lodge_id, name)
+      OUTPUT inserted.id
+      VALUES (@lodgeId, @name)
+    `);
+  return created.recordset[0].id;
+}
+
 // ---------------------------------------------------------------------------
 // Recurring templates
 // ---------------------------------------------------------------------------
@@ -901,4 +924,5 @@ module.exports = {
   logRecurringOccurrence,
   logAssetExpense,
   logLaundryExpense,
+  resolveStaffSalaryCategoryId,
 };

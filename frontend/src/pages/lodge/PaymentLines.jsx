@@ -40,7 +40,7 @@ const MethodOptions = () => (
 // settlement statement gets matched against — but the desk should not hold up
 // a guest hunting for a number the guest may not have to hand.
 const referencePlaceholder = (method) =>
-  method === 'UPI' ? 'UPI reference / UTR (optional)' : 'Approval code (optional)';
+  method === 'UPI' ? 'UPI reference / UTR (optional)' : 'Transaction number (optional)';
 
 // How the money arrived: a method and an amount, once per way it came in.
 //

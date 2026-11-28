@@ -452,9 +452,31 @@ export default function AdvanceReceiptModal({
         {!existing && existingReceipts.length === 0 && (
           <p className="bookings-panel__hint">
             {alreadyHeld > 0
-              ? `${formatPrice(alreadyHeld)} is recorded against this ${noun} but has no receipt — take it again below to raise one, or leave it and it will show on the bill as before.`
+              ? `${formatPrice(alreadyHeld)} is recorded against this ${noun} but has no receipt.`
               : `No advance has been taken against this ${noun} yet.`}
           </p>
+        )}
+        {/* Raises the receipt for money the stay already holds, without taking it again. */}
+        {!existing && existingReceipts.length === 0 && alreadyHeld > 0 && !eventBooking && !subject?.closed && (
+          <button
+            type="button"
+            className="btn-accent"
+            disabled={taking}
+            onClick={async () => {
+              setTaking(true);
+              try {
+                const data = await apiPost(`${subject.receiptPath}/held`, {}, { token });
+                setReceipt(data.receipt);
+                onTaken?.(data.receipt);
+              } catch (err) {
+                reportError(err instanceof ApiError ? err.message : 'Could not raise the receipt.');
+              } finally {
+                setTaking(false);
+              }
+            }}
+          >
+            Create receipt for {formatPrice(alreadyHeld)}
+          </button>
         )}
 
         {error && (

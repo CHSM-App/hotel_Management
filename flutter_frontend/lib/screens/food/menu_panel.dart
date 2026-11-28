@@ -343,57 +343,95 @@ class _StickySectionTabsDelegate extends SliverPersistentHeaderDelegate {
             : null,
       ),
       child: SizedBox(
-        height: 32,
+        height: 36,
         child: ListView.separated(
           scrollDirection: Axis.horizontal,
           itemCount: sections.length,
-          separatorBuilder: (_, __) => const SizedBox(width: AppTheme.s8),
+          separatorBuilder: (_, __) => const SizedBox(width: 6),
           itemBuilder: (context, i) {
             final s = sections[i];
             final selected = s.id == selectedId;
             final out = s.items.where((it) => !it.isAvailable).length;
-            return GestureDetector(
-              onTap: () => onSelect(s),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: AppTheme.s12),
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: selected ? AppTheme.accent : AppTheme.card,
-                  borderRadius: BorderRadius.circular(999),
-                  border: Border.all(
-                    color: selected ? AppTheme.accent : AppTheme.border,
+            final ink = selected
+                ? Colors.white
+                : (s.isActive ? AppTheme.heading : AppTheme.muted);
+            return Material(
+              color: Colors.transparent,
+              child: InkWell(
+                onTap: () => onSelect(s),
+                borderRadius: BorderRadius.circular(999),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 180),
+                  curve: Curves.easeOut,
+                  padding: const EdgeInsets.only(left: 14, right: 6),
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: selected ? AppTheme.sidebarBrand : AppTheme.card,
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(
+                      color: selected ? AppTheme.sidebarBrand : AppTheme.border,
+                    ),
+                    boxShadow: selected
+                        ? [
+                            BoxShadow(
+                              color: AppTheme.sidebarBrand.withValues(alpha: 0.22),
+                              blurRadius: 8,
+                              offset: const Offset(0, 3),
+                            ),
+                          ]
+                        : null,
                   ),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      s.name,
-                      style: TextStyle(
-                        color: selected
-                            ? Colors.white
-                            : (s.isActive ? AppTheme.text : AppTheme.muted),
-                        fontWeight: FontWeight.w600,
-                        fontSize: 13,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        s.name,
+                        style: TextStyle(
+                          color: ink,
+                          fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                          fontSize: 13,
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 4),
-                    Text(
-                      '${s.items.length}',
-                      style: TextStyle(
-                        color: selected ? Colors.white70 : AppTheme.muted,
-                        fontSize: 11,
+                      const SizedBox(width: 8),
+                      // Count in its own small badge, so the name stays the
+                      // loudest thing on the chip.
+                      Container(
+                        constraints: const BoxConstraints(minWidth: 20),
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: selected
+                              ? Colors.white.withValues(alpha: 0.2)
+                              : AppTheme.sidebarBrandWash,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          '${s.items.length}',
+                          style: TextStyle(
+                            color: selected ? Colors.white : AppTheme.sidebarBrand,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
                       ),
-                    ),
-                    if (out > 0) ...[
-                      const SizedBox(width: 4),
-                      Icon(
-                        Icons.error,
-                        size: 12,
-                        color: selected ? Colors.white : AppTheme.draft,
-                      ),
+                      // Something on this section is marked out.
+                      if (out > 0) ...[
+                        const SizedBox(width: 6),
+                        Tooltip(
+                          message: '$out marked out',
+                          child: Container(
+                            width: 8,
+                            height: 8,
+                            decoration: const BoxDecoration(
+                              color: AppTheme.draft,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                        ),
+                      ],
+                      const SizedBox(width: 8),
                     ],
-                  ],
+                  ),
                 ),
               ),
             );
@@ -867,7 +905,7 @@ class _ChipButton extends StatelessWidget {
                 label,
                 style: TextStyle(
                   color: filled ? Colors.white : color,
-                  fontSize: 11.5,
+                  fontSize: 12,
                   fontWeight: FontWeight.w600,
                 ),
               ),
@@ -1057,8 +1095,8 @@ class _DishTableHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     const style = TextStyle(
       color: Colors.black,
-      fontWeight: FontWeight.w800,
-      fontSize: 10.5,
+      fontWeight: FontWeight.w700,
+      fontSize: 11,
       letterSpacing: 0.5,
     );
     return Container(
@@ -1188,7 +1226,7 @@ class _DishTableRow extends ConsumerWidget {
                     style: TextStyle(
                       color: dimmed ? AppTheme.muted : AppTheme.heading,
                       fontWeight: FontWeight.w700,
-                      fontSize: 12.5,
+                      fontSize: 13,
                     ),
                   ),
                 ),
@@ -1203,7 +1241,7 @@ class _DishTableRow extends ConsumerWidget {
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                       color: AppTheme.muted,
-                      fontSize: 10.5,
+                      fontSize: 11,
                     ),
                   ),
                 ),
@@ -1271,7 +1309,7 @@ class _DishTableRow extends ConsumerWidget {
                                     ? AppTheme.danger
                                     : AppTheme.vacant,
                                 fontWeight: FontWeight.w600,
-                                fontSize: 10.5,
+                                fontSize: 11,
                               ),
                             ),
                           ),

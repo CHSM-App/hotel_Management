@@ -44,7 +44,11 @@ class _MenuSetupScreenState extends ConsumerState<MenuSetupScreen> {
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(AppTheme.s16, AppTheme.s8, AppTheme.s16, AppTheme.s8),
+          // Desktop: the tab line runs edge to edge; the tabs keep the gutter
+          // through PillTabs.inset instead.
+          padding: AppTheme.isDesktop(context)
+              ? const EdgeInsets.only(top: AppTheme.s8, bottom: AppTheme.s8)
+              : const EdgeInsets.fromLTRB(AppTheme.s16, AppTheme.s8, AppTheme.s16, AppTheme.s8),
           child: _SubTabs(
             tabs: tabs,
             selected: active,
@@ -100,6 +104,7 @@ class _SubTabs extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return PillTabs(
+      inset: AppTheme.gutter(context),
       selected: selected,
       onSelect: onSelect,
       tabs: [

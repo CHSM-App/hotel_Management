@@ -40,7 +40,7 @@ class OrdersState {
   /// box.
   final String historySearch;
 
-  /// 'sheet' (a dense spreadsheet, the default) or 'cards' — the same choice
+  /// 'cards' (the default) or 'sheet' (a dense spreadsheet) — the same choice
   /// OrdersPanel.jsx's own `listView` offers, shared between the Kitchen
   /// queue and History the same way the web lifts it to one state.
   final String listView;
@@ -76,7 +76,7 @@ class OrdersState {
     this.working = false,
     this.error,
     required this.now,
-    this.listView = 'sheet',
+    this.listView = 'cards',
   });
 
   OrdersState copyWith({

@@ -9,6 +9,7 @@ import LodgeDetail from './pages/internal/LodgeDetail';
 import LodgePublicPage from './pages/public/LodgePublicPage';
 import PrivacyPolicy from './pages/public/PrivacyPolicy';
 import DeleteAccount from './pages/public/DeleteAccount';
+import HelpCenter from './pages/public/HelpCenter';
 import OrderPage from './pages/public/OrderPage';
 import FeedbackPage from './pages/public/FeedbackPage';
 import AssetQrPage from './pages/lodge/AssetQrPage';
@@ -36,6 +37,7 @@ function App() {
               instructions, linked from the login footer. */}
           <Route path="/privacy" element={<PrivacyPolicy />} />
           <Route path="/delete-account" element={<DeleteAccount />} />
+          <Route path="/help" element={<HelpCenter />} />
 
           {/* Public, unauthenticated — what the food QR codes point at. One link
               per property for room service (the guest gives their room number and

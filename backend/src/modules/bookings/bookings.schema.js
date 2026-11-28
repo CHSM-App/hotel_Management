@@ -509,7 +509,8 @@ const updateBookingSchema = z
     // updateBooking. Once a guest is in the room, when they arrived is a fact,
     // not a field.
     checkInDate: dateField('Choose a valid check-in date.').optional(),
-    checkOutDate: dateField('Choose a valid check-out date.').optional(),
+    // Blank = keep the stay as it is (an open-ended stay stays open).
+    checkOutDate: optionalDateField('Choose a valid check-out date.'),
     // The whole room list, reconciled against what the booking holds: rooms
     // named here are updated (or added), rooms left out are taken off. Omitted
     // leaves the rooms alone, and the flat roomId / bedIds below then act on the

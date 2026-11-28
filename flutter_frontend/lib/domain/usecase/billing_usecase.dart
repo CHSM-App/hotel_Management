@@ -23,12 +23,14 @@ class BillingUsecase {
     num discountAmount = 0,
     String? discountReason,
     BillSettle? settle,
+    List<Map<String, dynamic>> extraCharges = const [],
   }) => repository.preview(
     bookingId,
     includeLateCheckout: includeLateCheckout,
     discountAmount: discountAmount,
     discountReason: discountReason,
     settle: settle,
+    extraCharges: extraCharges,
   );
 
   /// Cut the bill.
@@ -46,8 +48,11 @@ class BillingUsecase {
   Future<List<FoodTab>> foodTabs() => repository.foodTabs();
 
   /// What a food bill will say.
-  Future<FoodBillPreview> previewFoodBill(String tab, {num discountAmount = 0}) =>
-      repository.previewFoodBill(tab, discountAmount: discountAmount);
+  Future<FoodBillPreview> previewFoodBill(
+    String tab, {
+    num discountAmount = 0,
+    List<Map<String, dynamic>> extraCharges = const [],
+  }) => repository.previewFoodBill(tab, discountAmount: discountAmount, extraCharges: extraCharges);
 
   /// Close one food tab.
   Future<Invoice> issueFoodInvoice(String tab, Map<String, dynamic> body) =>
@@ -99,10 +104,12 @@ class BillingUsecase {
     int eventId, {
     num discountAmount = 0,
     String? discountReason,
+    List<Map<String, dynamic>> extraCharges = const [],
   }) => repository.previewEventBill(
     eventId,
     discountAmount: discountAmount,
     discountReason: discountReason,
+    extraCharges: extraCharges,
   );
 
   /// Cut the bill for a function.

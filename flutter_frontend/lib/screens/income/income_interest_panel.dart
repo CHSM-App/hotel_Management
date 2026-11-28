@@ -59,7 +59,7 @@ class _IncomeInterestPanelState extends ConsumerState<IncomeInterestPanel> {
                   children: [
                     const Text(
                       'Bank interest earned',
-                      style: TextStyle(color: AppTheme.muted, fontSize: 12.5, fontWeight: FontWeight.w500),
+                      style: TextStyle(color: AppTheme.muted, fontSize: 13, fontWeight: FontWeight.w400),
                     ),
                     const SizedBox(height: 4),
                     Text(formatPrice(total), style: const TextStyle(color: AppTheme.heading, fontSize: 20, fontWeight: FontWeight.w700)),
@@ -143,7 +143,7 @@ class _InterestCard extends ConsumerWidget {
           Column(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              Text(formatPrice(income.amount), style: const TextStyle(color: AppTheme.heading, fontWeight: FontWeight.w700, fontSize: 14.5)),
+              Text(formatPrice(income.amount), style: const TextStyle(color: AppTheme.heading, fontWeight: FontWeight.w700, fontSize: 15)),
               IconButton(
                 padding: EdgeInsets.zero,
                 constraints: const BoxConstraints(),

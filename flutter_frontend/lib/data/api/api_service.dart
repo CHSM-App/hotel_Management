@@ -11,10 +11,13 @@ import '../../domain/models/booking_edit.dart';
 import '../../domain/models/category.dart';
 import '../../domain/models/checkout_policy.dart';
 import '../../domain/models/saved_quotation.dart';
+import '../../domain/models/credit.dart';
 import '../../domain/models/customer.dart';
 import '../../domain/models/draft.dart';
 import '../../domain/models/enquiry.dart';
 import '../../domain/models/event_booking.dart';
+import '../../domain/models/accounts.dart';
+import '../../domain/models/payroll.dart';
 import '../../domain/models/expense.dart';
 import '../../domain/models/food_order.dart';
 import '../../domain/models/guest_match.dart';
@@ -662,11 +665,13 @@ class ApiService {
     num discountAmount = 0,
     String? discountReason,
     BillSettle? settle,
+    List<Map<String, dynamic>> extraCharges = const [],
   }) async {
     final res = await _dio.get(
       '/billing/bookings/$bookingId/preview',
       queryParameters: {
         'includeLateCheckout': includeLateCheckout,
+        if (extraCharges.isNotEmpty) 'extraCharges': jsonEncode(extraCharges),
         // Priced as if the guest left now: the bill that is also their checkout.
         if (settle != null) ...{
           'settle': 1,
@@ -727,6 +732,16 @@ class ApiService {
   }
 
   /// Tables, rooms, and takeaways holding delivered food nobody has paid for.
+  /// Free-text extras billed here before, most-used first, each with the price it
+  /// was last billed at: one-tap suggestions in the extra-charges editor.
+  Future<List<Map<String, dynamic>>> extraChargeSuggestions({bool bar = false}) async {
+    final res = await _dio.get(bar ? '/bar/extra-charge-suggestions' : '/billing/extra-charge-suggestions');
+    return [
+      for (final s in (_map(res.data)['suggestions'] as List? ?? const []))
+        {'label': (s as Map)['label'].toString(), 'amount': (s['amount'] as num)},
+    ];
+  }
+
   Future<List<FoodTab>> foodTabs() async {
     final res = await _dio.get('/billing/food-tabs');
     return (_map(res.data)['tabs'] as List? ?? [])
@@ -736,10 +751,17 @@ class ApiService {
 
   /// What a food bill will say. `tab` is the opaque id the queue row itself
   /// carries — "table-3", "room-12", "counter-88" — passed straight through.
-  Future<FoodBillPreview> previewFoodBill(String tab, {num discountAmount = 0}) async {
+  Future<FoodBillPreview> previewFoodBill(
+    String tab, {
+    num discountAmount = 0,
+    List<Map<String, dynamic>> extraCharges = const [],
+  }) async {
     final res = await _dio.get(
       '/billing/food-tabs/${Uri.encodeComponent(tab)}/preview',
-      queryParameters: {if (discountAmount > 0) 'discountAmount': discountAmount},
+      queryParameters: {
+        if (discountAmount > 0) 'discountAmount': discountAmount,
+        if (extraCharges.isNotEmpty) 'extraCharges': jsonEncode(extraCharges),
+      },
     );
     return FoodBillPreview.fromJson(_map(res.data));
   }
@@ -1954,10 +1976,12 @@ class ApiService {
     int eventId, {
     num discountAmount = 0,
     String? discountReason,
+    List<Map<String, dynamic>> extraCharges = const [],
   }) async {
     final res = await _dio.get(
       '/billing/events/$eventId/preview',
       queryParameters: {
+        if (extraCharges.isNotEmpty) 'extraCharges': jsonEncode(extraCharges),
         if (discountAmount > 0) ...{
           'discountAmount': discountAmount,
           'discountReason': (discountReason ?? '').trim(),
@@ -2196,6 +2220,66 @@ class ApiService {
 
   Future<void> updateExpenseVendor(int id, Map<String, dynamic> body) async {
     await _dio.patch('/expenses/vendors/$id', data: body);
+  }
+
+  // ── Accounts ledgers (read-only views + manual vouchers) ──────────────────
+
+  Future<LedgerResponse> accountsLedger(String kind, Map<String, dynamic> params) async {
+    final res = await _dio.get('/accounts/$kind', queryParameters: params);
+    return LedgerResponse.fromJson(_map(res.data));
+  }
+
+  Future<AccountVoucher> createAccountVoucher(Map<String, dynamic> body) async {
+    final res = await _dio.post('/accounts/vouchers', data: body);
+    return AccountVoucher.fromJson(_map(res.data)['voucher'] as Map<String, dynamic>);
+  }
+
+  Future<AccountVoucher> accountVoucher(int id) async {
+    final res = await _dio.get('/accounts/vouchers/$id');
+    return AccountVoucher.fromJson(_map(res.data)['voucher'] as Map<String, dynamic>);
+  }
+
+  Future<AccountVoucher> updateAccountVoucher(int id, Map<String, dynamic> body) async {
+    final res = await _dio.patch('/accounts/vouchers/$id', data: body);
+    return AccountVoucher.fromJson(_map(res.data)['voucher'] as Map<String, dynamic>);
+  }
+
+  Future<void> cancelAccountVoucher(int id, String reason) async {
+    await _dio.post('/accounts/vouchers/$id/cancel', data: {'reason': reason});
+  }
+
+  // ── Staff salaries ────────────────────────────────────────────────────────
+
+  Future<EmployeesResponse> payrollEmployees() async =>
+      EmployeesResponse.fromJson(_map((await _dio.get('/accounts/payroll/employees')).data));
+
+  Future<void> createPayrollEmployee(Map<String, dynamic> body) async {
+    await _dio.post('/accounts/payroll/employees', data: body);
+  }
+
+  Future<void> updatePayrollEmployee(int id, Map<String, dynamic> body) async {
+    await _dio.patch('/accounts/payroll/employees/$id', data: body);
+  }
+
+  Future<SalarySheet> payrollSheet(String month) async => SalarySheet.fromJson(
+    _map((await _dio.get('/accounts/payroll/sheet', queryParameters: {'month': month})).data),
+  );
+
+  /// Saves one employee's figures for the month; returns the entry id.
+  Future<int> savePayrollEntry(int employeeId, String month, Map<String, dynamic> body) async {
+    final res = await _dio.put('/accounts/payroll/sheet/$employeeId', queryParameters: {'month': month}, data: body);
+    return asInt(_map(res.data)['entryId']);
+  }
+
+  Future<void> payPayrollEntry(int entryId, Map<String, dynamic> body) async {
+    await _dio.post('/accounts/payroll/entries/$entryId/pay', data: body);
+  }
+
+  Future<AdvancesResponse> payrollAdvances() async =>
+      AdvancesResponse.fromJson(_map((await _dio.get('/accounts/payroll/advances')).data));
+
+  Future<void> givePayrollAdvance(Map<String, dynamic> body) async {
+    await _dio.post('/accounts/payroll/advances', data: body);
   }
 
   Future<List<Expense>> expenses({
@@ -2943,6 +3027,42 @@ class ApiService {
         .map((e) => BarStockRow.fromJson(Map<String, dynamic>.from(e as Map)))
         .toList();
   }
+
+  // ── Credit accounts ──────────────────────────────────────────────────────
+
+  /// Accounts matching [q] (name, phone, GSTIN), each with what it owes.
+  Future<List<CreditParty>> creditParties({String? q, bool includeInactive = false}) async {
+    final res = await _dio.get('/credit/parties', queryParameters: {
+      if (q != null && q.trim().isNotEmpty) 'q': q.trim(),
+      if (includeInactive) 'includeInactive': 'true',
+    });
+    return (_map(res.data)['parties'] as List? ?? [])
+        .map((e) => CreditParty.fromJson(Map<String, dynamic>.from(e as Map)))
+        .toList();
+  }
+
+  Future<CreditPartyDetail> creditParty(int id) async =>
+      CreditPartyDetail.fromJson(_map(_map((await _dio.get('/credit/parties/$id')).data)['party']));
+
+  /// Money received later against an account's bills; the server applies it
+  /// to the oldest bills first.
+  Future<CreditPartyDetail> createCreditReceipt(int partyId, Map<String, dynamic> body, {String? idempotencyKey}) async {
+    final res = await _dio.post('/credit/parties/$partyId/receipts', data: body, options: _keyed(idempotencyKey));
+    return CreditPartyDetail.fromJson(_map(_map(res.data)['party']));
+  }
+
+  Future<CreditPartyDetail> voidCreditReceipt(int receiptId, String reason) async {
+    final res = await _dio.post('/credit/receipts/$receiptId/void', data: {'reason': reason});
+    return CreditPartyDetail.fromJson(_map(_map(res.data)['party']));
+  }
+
+  Future<CreditAging> creditAging() async => CreditAging.fromJson(_map((await _dio.get('/credit/reports/outstanding')).data));
+
+  Future<CreditRegister> creditRegister(String from, String to, {String? source}) async => CreditRegister.fromJson(
+    _map((await _dio.get('/credit/reports/register', queryParameters: {'from': from, 'to': to, if (source != null && source.isNotEmpty) 'source': source})).data),
+  );
+
+  Future<CreditMonth> creditMonth() async => CreditMonth.fromJson(_map((await _dio.get('/credit/reports/summary')).data));
 
   /// Dio hands back `dynamic`; every one of these routes answers with an
   /// object. Narrowed in one place so no call site has to cast.

@@ -4,7 +4,8 @@ import { apiGet } from '../../lib/api';
 import PageLoader from '../../components/PageLoader';
 import ReportDownloadMenu from '../../components/ReportDownloadMenu';
 import { Note, Seg } from './BarBits';
-import { downloadBarReportExcel, downloadBarReportPdf, previewBarReportPdf } from './barReportFile';
+import ReportPreviewModal from '../../components/ReportPreviewModal';
+import { buildBarReportPdf, downloadBarReportExcel, downloadBarReportPdf } from './barReportFile';
 import { barToken, errText, firstOfMonthIso, stockParts, todayIso } from './barFormat';
 import { formatPrice } from './priceFormat';
 import './forms.css';
@@ -33,6 +34,9 @@ export default function BarReports({ from = null, to = null, lodgeName = '', vie
   const error = result.key === key ? result.error : '';
   const [busy, setBusy] = useState('');
   const [fileError, setFileError] = useState('');
+  const [previewUrl, setPreviewUrl] = useState('');
+  const closePreview = () => setPreviewUrl((u) => (u && URL.revokeObjectURL(u), ''));
+  const previewPdf = async (...a) => setPreviewUrl(URL.createObjectURL(await buildBarReportPdf(...a)));
   // One handler for preview, Excel and PDF: build the file from what is on screen.
   const makeFile = (kind, fn) => async () => {
     if (!data) return;
@@ -61,7 +65,7 @@ export default function BarReports({ from = null, to = null, lodgeName = '', vie
   const seg = <Seg value={view} onChange={setView} options={[['overview', 'Overview'], ['bar', 'Bar'], ['restaurant', 'Restaurant'], ['stock', 'Stock'], ['bills', 'Bills']]} />;
   const downloadMenu = data ? (
     <ReportDownloadMenu
-      onPreview={makeFile('preview', previewBarReportPdf)}
+      onPreview={makeFile('preview', previewPdf)}
       onExcel={makeFile('excel', downloadBarReportExcel)}
       onPdf={makeFile('pdf', downloadBarReportPdf)}
       previewBusy={busy === 'preview'}
@@ -72,6 +76,7 @@ export default function BarReports({ from = null, to = null, lodgeName = '', vie
 
   return (
     <div className="bar">
+      {previewUrl && <ReportPreviewModal title="Bar report preview" url={previewUrl} onClose={closePreview} />}
       {embedded ? (
         <>
           {createPortal(seg, viewHost)}
@@ -171,6 +176,16 @@ function Sales({ d }) {
         <section className="bar-card">
           <h3 className="bar-card__title">How it was paid</h3>
           <PayMix payments={d.byPayment} total={paid} />
+          {d.creditGiven > 0 && (
+            <div className="bar-muted">
+              <b>{formatPrice(d.creditGiven)}</b> of these bills was put on credit and is not in the split above.
+            </div>
+          )}
+          {d.creditRecovered?.total > 0 && (
+            <div className="bar-muted">
+              <b>{formatPrice(d.creditRecovered.total)}</b> was received this period against earlier bar credit.
+            </div>
+          )}
           {onRoom > 0 && <div className="bar-muted">Orders billed to rooms are collected on the stay bill, so they are not in this split.</div>}
         </section>
       </div>

@@ -97,7 +97,7 @@ class _State extends ConsumerState<WhatsAppSettingsScreen> {
                       ),
                       if (_error != null) ...[
                         const SizedBox(height: AppTheme.s8),
-                        Text(_error!, style: const TextStyle(color: AppTheme.danger, fontSize: 12.5)),
+                        Text(_error!, style: const TextStyle(color: AppTheme.danger, fontSize: 13)),
                       ],
                       for (final group in const ['Bookings', 'Billing']) ...[
                         const SizedBox(height: AppTheme.s16),
@@ -159,7 +159,7 @@ class _Row extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(title, style: Theme.of(context).textTheme.titleMedium?.copyWith(fontSize: 14.5)),
+                Text(title, style: Theme.of(context).textTheme.titleMedium?.copyWith(fontSize: 15)),
                 const SizedBox(height: 2),
                 Text(note, style: Theme.of(context).textTheme.bodySmall),
               ],

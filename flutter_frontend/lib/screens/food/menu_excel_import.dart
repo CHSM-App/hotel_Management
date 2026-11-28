@@ -150,7 +150,7 @@ class _MenuImportDialogState extends ConsumerState<_MenuImportDialog> {
                 'Columns: Section, Item Name, Description, Price, Type (Veg / Non-Veg). '
                 'A section or item that already exists by name is updated, not duplicated — '
                 'safe to re-upload after fixing a mistake.',
-                style: TextStyle(color: AppTheme.text, fontSize: 12.5, height: 1.4),
+                style: TextStyle(color: AppTheme.text, fontSize: 13, height: 1.4),
               ),
               Align(
                 alignment: Alignment.centerLeft,
@@ -213,7 +213,7 @@ class _ImportResultView extends StatelessWidget {
               padding: const EdgeInsets.only(top: 2),
               child: Text(
                 'Row ${e.row}${e.name != null ? ' (${e.name})' : ''}: ${e.message}',
-                style: const TextStyle(color: AppTheme.danger, fontSize: 11.5),
+                style: const TextStyle(color: AppTheme.danger, fontSize: 12),
               ),
             ),
         ],

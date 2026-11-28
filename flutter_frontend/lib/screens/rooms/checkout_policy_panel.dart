@@ -298,7 +298,7 @@ class _CheckoutPolicyPanelState extends ConsumerState<CheckoutPolicyPanel> {
                           style: const TextStyle(
                             color: AppTheme.sidebarBrandInk,
                             fontWeight: FontWeight.w700,
-                            fontSize: 10.5,
+                            fontSize: 11,
                           ),
                         ),
                       ),
@@ -340,7 +340,7 @@ class _CheckoutPolicyPanelState extends ConsumerState<CheckoutPolicyPanel> {
                             style: TextStyle(
                               color: AppTheme.heading,
                               fontWeight: FontWeight.w700,
-                              fontSize: 13.5,
+                              fontSize: 14,
                             ),
                           ),
                         ],
@@ -552,7 +552,7 @@ class _CheckoutPolicyPanelState extends ConsumerState<CheckoutPolicyPanel> {
                   const SizedBox(width: 4),
                   const Text(
                     'Saved',
-                    style: TextStyle(color: AppTheme.vacant, fontWeight: FontWeight.w600, fontSize: 12.5),
+                    style: TextStyle(color: AppTheme.vacant, fontWeight: FontWeight.w600, fontSize: 13),
                   ),
                   const Spacer(),
                 ] else
@@ -708,7 +708,7 @@ class _TimeField extends StatelessWidget {
                     style: TextStyle(
                       color: time == null ? AppTheme.muted : AppTheme.heading,
                       fontWeight: FontWeight.w600,
-                      fontSize: 13.5,
+                      fontSize: 14,
                     ),
                   ),
                 ),
@@ -722,7 +722,7 @@ class _TimeField extends StatelessWidget {
           ),
         ),
         const SizedBox(height: AppTheme.s4),
-        Text(hint, style: const TextStyle(color: AppTheme.muted, fontSize: 10.5, height: 1.3)),
+        Text(hint, style: const TextStyle(color: AppTheme.muted, fontSize: 11, height: 1.3)),
       ],
     );
   }

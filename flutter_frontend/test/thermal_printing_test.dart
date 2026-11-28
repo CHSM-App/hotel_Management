@@ -4,17 +4,17 @@ import 'dart:ui' as ui;
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hotel_manager/core/printing/receipt_logo.dart';
-import 'package:hotel_manager/core/printing/receipt_raster.dart';
-import 'package:hotel_manager/core/printing/thermal_printer.dart';
-import 'package:hotel_manager/core/printing/escpos.dart';
-import 'package:hotel_manager/core/printing/escpos_text.dart';
-import 'package:hotel_manager/core/printing/raw_io.dart' as raw;
-import 'package:hotel_manager/domain/models/bar.dart';
-import 'package:hotel_manager/domain/models/invoice.dart';
-import 'package:hotel_manager/domain/models/printer_config.dart';
-import 'package:hotel_manager/domain/models/receipt_doc.dart';
-import 'package:hotel_manager/screens/printing/thermal_receipt_pdf.dart';
+import 'package:checkin_karo/core/printing/receipt_logo.dart';
+import 'package:checkin_karo/core/printing/receipt_raster.dart';
+import 'package:checkin_karo/core/printing/thermal_printer.dart';
+import 'package:checkin_karo/core/printing/escpos.dart';
+import 'package:checkin_karo/core/printing/escpos_text.dart';
+import 'package:checkin_karo/core/printing/raw_io.dart' as raw;
+import 'package:checkin_karo/domain/models/bar.dart';
+import 'package:checkin_karo/domain/models/invoice.dart';
+import 'package:checkin_karo/domain/models/printer_config.dart';
+import 'package:checkin_karo/domain/models/receipt_doc.dart';
+import 'package:checkin_karo/screens/printing/thermal_receipt_pdf.dart';
 
 Uint8List _rgba(int w, int h, bool Function(int x, int y) black) {
   final out = Uint8List(w * h * 4);

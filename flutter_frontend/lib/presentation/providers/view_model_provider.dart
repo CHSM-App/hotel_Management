@@ -4,6 +4,7 @@ import '../view_models/assets_viewmodel.dart';
 import '../view_models/auth_viewmodel.dart';
 import '../view_models/booking_viewmodel.dart';
 import '../view_models/billing_viewmodel.dart';
+import '../view_models/credit_viewmodel.dart';
 import '../view_models/customers_viewmodel.dart';
 import '../view_models/enquiries_viewmodel.dart';
 import '../view_models/events_viewmodel.dart';
@@ -150,6 +151,13 @@ final staffViewModelProvider =
 final enquiriesViewModelProvider =
     StateNotifierProvider.autoDispose<EnquiriesViewModel, EnquiriesState>(
       (ref) => EnquiriesViewModel(ref.watch(enquiriesUsecaseProvider)),
+    );
+
+/// Credit accounts, their statements and payments received. autoDispose: only
+/// alive while the Credit screen (or a billing screen's account search) is open.
+final creditViewModelProvider =
+    StateNotifierProvider.autoDispose<CreditViewModel, CreditState>(
+      (ref) => CreditViewModel(ref.watch(creditUsecaseProvider)),
     );
 
 /// Customers list + profile. Behind its own section — autoDispose so a login

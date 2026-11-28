@@ -1581,6 +1581,11 @@ IF COL_LENGTH('dbo.bookings', 'late_checkout_minutes') IS NULL
 IF COL_LENGTH('dbo.invoices', 'late_checkout_charge') IS NULL
     EXEC('ALTER TABLE dbo.invoices ADD late_checkout_charge DECIMAL(10,2) NOT NULL CONSTRAINT df_invoices_late_charge DEFAULT 0');
 
+-- Free-text extra room charges the desk adds at billing (JSON [{label, amount}]).
+-- Their total is carried inside room_subtotal, taxed as part of the room supply.
+IF COL_LENGTH('dbo.invoices', 'extra_charges') IS NULL
+    EXEC('ALTER TABLE dbo.invoices ADD extra_charges NVARCHAR(MAX) NULL');
+
 -- ---------------------------------------------------------------------------
 -- Concessions and discounts
 -- ---------------------------------------------------------------------------
@@ -2397,6 +2402,20 @@ CREATE TABLE dbo.booking_room_switchable_charges (
 IF COL_LENGTH('dbo.rooms', 'dormitory_price') IS NULL
     EXEC('ALTER TABLE dbo.rooms ADD dormitory_price DECIMAL(10,2) NULL
           CONSTRAINT ck_rooms_dormitory_price CHECK (dormitory_price IS NULL OR dormitory_price > 0)');
+
+-- rate_snapshot — the room's base nightly rate when it was booked, so editing a
+-- category's base_price only reaches bookings made afterwards. Pricing reads
+-- base_price_override, then this, then the live category/dormitory price.
+-- Backfill (first run only): live rate for stays not yet closed.
+IF COL_LENGTH('dbo.booking_rooms', 'rate_snapshot') IS NULL
+BEGIN
+    EXEC('ALTER TABLE dbo.booking_rooms ADD rate_snapshot DECIMAL(10,2) NULL');
+    EXEC('UPDATE br SET br.rate_snapshot = COALESCE(r.dormitory_price, c.base_price)
+          FROM dbo.booking_rooms br
+          JOIN dbo.rooms r ON r.id = br.room_id
+          JOIN dbo.room_categories c ON c.id = r.category_id
+          WHERE br.status IN (''BOOKED'', ''CHECKED_IN'')');
+END
 
 -- Which guests this dormitory room is for. NULL on every non-dormitory
 -- room, and required in practice for a dormitory room by the application
@@ -3643,6 +3662,10 @@ CREATE TABLE dbo.bar_bills (
     CONSTRAINT uq_bar_bills_seq UNIQUE (lodge_id, bill_seq)
 );
 
+-- Free-text extras added at billing (JSON [{label, amount}]); inside subtotal, taxed as drinks.
+IF COL_LENGTH('dbo.bar_bills', 'extra_charges') IS NULL
+    EXEC('ALTER TABLE dbo.bar_bills ADD extra_charges NVARCHAR(MAX) NULL');
+
 IF OBJECT_ID('dbo.bar_bill_payments', 'U') IS NULL
 CREATE TABLE dbo.bar_bill_payments (
     id         BIGINT IDENTITY(1,1) PRIMARY KEY,
@@ -3907,4 +3930,313 @@ GO
 
 IF COL_LENGTH('dbo.invoices', 'bar_discount_amount') IS NULL
     EXEC('ALTER TABLE dbo.invoices ADD bar_discount_amount DECIMAL(10,2) NOT NULL CONSTRAINT df_invoices_bar_discount DEFAULT 0');
+GO
+
+-- Credit bills (181): any bill — room, restaurant, bar or event — can be settled fully or partly "on
+-- credit" and collected later. Credit is NOT a payment method: payment_lines / bar_bill_payments keep
+-- recording only real money, so the cash-collections reports stay correct. The unpaid part is a
+-- receivable, tracked here against a customer (name and phone).
+-- Invariant enforced by the services: money collected + credit_amount = amount owed on every bill.
+-- Remember: the same change must also land in src/config/schema.sql.
+
+IF OBJECT_ID('dbo.credit_parties', 'U') IS NULL
+CREATE TABLE dbo.credit_parties (
+    id                  BIGINT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+    lodge_id            BIGINT NOT NULL REFERENCES dbo.lodges(id),
+    name                NVARCHAR(150) NOT NULL,
+    phone               NVARCHAR(20) NOT NULL,
+    default_credit_days INT NOT NULL CONSTRAINT df_credit_parties_days DEFAULT 0,
+    notes               NVARCHAR(500) NULL,
+    customer_id         BIGINT NULL REFERENCES dbo.customers(id),
+    is_active           BIT NOT NULL CONSTRAINT df_credit_parties_active DEFAULT 1,
+    created_by          BIGINT NULL,
+    created_at          DATETIMEOFFSET NOT NULL CONSTRAINT df_credit_parties_created DEFAULT SYSDATETIMEOFFSET(),
+    updated_at          DATETIMEOFFSET NOT NULL CONSTRAINT df_credit_parties_updated DEFAULT SYSDATETIMEOFFSET()
+);
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'uq_credit_parties_phone' AND object_id = OBJECT_ID('dbo.credit_parties'))
+    EXEC('CREATE UNIQUE INDEX uq_credit_parties_phone ON dbo.credit_parties(lodge_id, phone) WHERE phone IS NOT NULL');
+GO
+
+-- One row per credit portion of a bill: exactly one of invoice_id / bar_bill_id.
+IF OBJECT_ID('dbo.credit_entries', 'U') IS NULL
+CREATE TABLE dbo.credit_entries (
+    id           BIGINT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+    lodge_id     BIGINT NOT NULL REFERENCES dbo.lodges(id),
+    party_id     BIGINT NOT NULL REFERENCES dbo.credit_parties(id),
+    source_type  NVARCHAR(10) NOT NULL CONSTRAINT ck_credit_entries_source CHECK (source_type IN ('ROOM', 'FOOD', 'EVENT', 'BAR', 'SERVICE')),
+    invoice_id   BIGINT NULL REFERENCES dbo.invoices(id),
+    bar_bill_id  BIGINT NULL REFERENCES dbo.bar_bills(id),
+    amount       DECIMAL(10,2) NOT NULL CONSTRAINT ck_credit_entries_amount CHECK (amount > 0),
+    paid_amount  DECIMAL(10,2) NOT NULL CONSTRAINT df_credit_entries_paid DEFAULT 0,
+    due_date     DATE NULL,
+    status       NVARCHAR(10) NOT NULL CONSTRAINT df_credit_entries_status DEFAULT 'OPEN'
+                 CONSTRAINT ck_credit_entries_status CHECK (status IN ('OPEN', 'PARTIAL', 'SETTLED', 'VOID')),
+    created_by   BIGINT NULL,
+    created_at   DATETIMEOFFSET NOT NULL CONSTRAINT df_credit_entries_created DEFAULT SYSDATETIMEOFFSET(),
+    CONSTRAINT ck_credit_entries_one_bill CHECK (
+        (invoice_id IS NOT NULL AND bar_bill_id IS NULL) OR (invoice_id IS NULL AND bar_bill_id IS NOT NULL)),
+    CONSTRAINT ck_credit_entries_paid CHECK (paid_amount >= 0 AND paid_amount <= amount)
+);
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'ix_credit_entries_party' AND object_id = OBJECT_ID('dbo.credit_entries'))
+    EXEC('CREATE INDEX ix_credit_entries_party ON dbo.credit_entries(lodge_id, party_id, status) INCLUDE (amount, paid_amount, due_date)');
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'uq_credit_entries_invoice' AND object_id = OBJECT_ID('dbo.credit_entries'))
+    EXEC('CREATE UNIQUE INDEX uq_credit_entries_invoice ON dbo.credit_entries(invoice_id) WHERE invoice_id IS NOT NULL AND status <> ''VOID''');
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'uq_credit_entries_bar_bill' AND object_id = OBJECT_ID('dbo.credit_entries'))
+    EXEC('CREATE UNIQUE INDEX uq_credit_entries_bar_bill ON dbo.credit_entries(bar_bill_id) WHERE bar_bill_id IS NOT NULL AND status <> ''VOID''');
+GO
+
+-- Money received later against a party's credit.
+IF OBJECT_ID('dbo.credit_receipts', 'U') IS NULL
+CREATE TABLE dbo.credit_receipts (
+    id             BIGINT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+    lodge_id       BIGINT NOT NULL REFERENCES dbo.lodges(id),
+    party_id       BIGINT NOT NULL REFERENCES dbo.credit_parties(id),
+    receipt_number NVARCHAR(30) NOT NULL,
+    amount         DECIMAL(10,2) NOT NULL CONSTRAINT ck_credit_receipts_amount CHECK (amount > 0),
+    method         NVARCHAR(20) NOT NULL CONSTRAINT ck_credit_receipts_method CHECK (method IN ('CASH', 'UPI', 'CARD', 'CHEQUE', 'BANK_TRANSFER')),
+    reference      NVARCHAR(64) NULL,
+    received_at    DATETIMEOFFSET NOT NULL CONSTRAINT df_credit_receipts_received DEFAULT SYSDATETIMEOFFSET(),
+    notes          NVARCHAR(300) NULL,
+    status         NVARCHAR(10) NOT NULL CONSTRAINT df_credit_receipts_status DEFAULT 'ACTIVE'
+                   CONSTRAINT ck_credit_receipts_status CHECK (status IN ('ACTIVE', 'VOID')),
+    void_reason    NVARCHAR(200) NULL,
+    voided_at      DATETIMEOFFSET NULL,
+    created_by     BIGINT NULL,
+    created_at     DATETIMEOFFSET NOT NULL CONSTRAINT df_credit_receipts_created DEFAULT SYSDATETIMEOFFSET()
+);
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'uq_credit_receipts_number' AND object_id = OBJECT_ID('dbo.credit_receipts'))
+    EXEC('CREATE UNIQUE INDEX uq_credit_receipts_number ON dbo.credit_receipts(lodge_id, receipt_number)');
+GO
+
+IF OBJECT_ID('dbo.credit_receipt_allocations', 'U') IS NULL
+CREATE TABLE dbo.credit_receipt_allocations (
+    id              BIGINT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+    receipt_id      BIGINT NOT NULL REFERENCES dbo.credit_receipts(id),
+    credit_entry_id BIGINT NOT NULL REFERENCES dbo.credit_entries(id),
+    amount          DECIMAL(10,2) NOT NULL CONSTRAINT ck_credit_alloc_amount CHECK (amount > 0)
+);
+GO
+
+-- What portion of each bill went on credit, and to whom.
+IF COL_LENGTH('dbo.invoices', 'credit_amount') IS NULL
+    EXEC('ALTER TABLE dbo.invoices ADD credit_amount DECIMAL(10,2) NOT NULL CONSTRAINT df_invoices_credit_amount DEFAULT 0, credit_party_id BIGINT NULL');
+GO
+IF COL_LENGTH('dbo.bar_bills', 'credit_amount') IS NULL
+    EXEC('ALTER TABLE dbo.bar_bills ADD credit_amount DECIMAL(10,2) NOT NULL CONSTRAINT df_bar_bills_credit_amount DEFAULT 0, credit_party_id BIGINT NULL');
+GO
+
+-- Credit permission: receive payments, manage parties, open the Credit page. Putting a bill on credit
+-- needs only billing.manage. Applied to the untouched built-in roles; customised roles are left alone.
+UPDATE dbo.roles
+SET permissions = REPLACE(permissions, '"billing.manage"', '"billing.manage","credit.manage"')
+WHERE lodge_id IS NULL AND role_key IN ('OWNER', 'ACCOUNTANT')
+  AND permissions LIKE '%"billing.manage"%' AND permissions NOT LIKE '%"credit.manage"%';
+GO
+
+-- Form C: the extra particulars Indian law asks for when a foreign national stays
+-- (Foreigners Act 1946 / Registration of Foreigners Rules 1992), reported to FRRO within
+-- 24h. One row per foreign guest of a stay; booking_guest_id NULL = the booking's primary
+-- guest. Also in schema.sql.
+IF OBJECT_ID('dbo.guest_foreign_details', 'U') IS NULL
+CREATE TABLE dbo.guest_foreign_details (
+    id                    BIGINT IDENTITY(1,1) PRIMARY KEY,
+    lodge_id              BIGINT NOT NULL REFERENCES dbo.lodges(id),
+    booking_id            BIGINT NOT NULL REFERENCES dbo.bookings(id),
+    booking_guest_id      BIGINT NULL REFERENCES dbo.booking_guests(id),
+    nationality           NVARCHAR(80)  NOT NULL,
+    date_of_birth         DATE          NULL,
+    gender                NVARCHAR(10)  NULL,
+    home_address          NVARCHAR(400) NULL,
+    passport_no           NVARCHAR(30)  NOT NULL,
+    passport_issue_place  NVARCHAR(80)  NULL,
+    passport_issue_date   DATE          NULL,
+    passport_expiry       DATE          NULL,
+    visa_no               NVARCHAR(30)  NULL,
+    visa_type             NVARCHAR(40)  NULL,
+    visa_issue_place      NVARCHAR(80)  NULL,
+    visa_issue_date       DATE          NULL,
+    visa_expiry           DATE          NULL,
+    arrived_from          NVARCHAR(120) NULL,
+    arrival_date_india    DATE          NULL,
+    arrival_port          NVARCHAR(80)  NULL,
+    next_destination      NVARCHAR(120) NULL,
+    purpose_of_visit      NVARCHAR(120) NULL,
+    created_at            DATETIMEOFFSET NOT NULL DEFAULT SYSDATETIMEOFFSET()
+);
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'ix_guest_foreign_booking' AND object_id = OBJECT_ID('dbo.guest_foreign_details'))
+CREATE INDEX ix_guest_foreign_booking ON dbo.guest_foreign_details(booking_id);
+GO
+
+-- Accounts ledgers (185): manual vouchers. See migrations/185_accounts_manual_vouchers.sql.
+IF OBJECT_ID('dbo.acc_voucher_counters', 'U') IS NULL
+CREATE TABLE dbo.acc_voucher_counters (
+    lodge_id     BIGINT NOT NULL REFERENCES dbo.lodges(id),
+    voucher_type NVARCHAR(10) NOT NULL,
+    next_number  INT NOT NULL CONSTRAINT df_acc_voucher_counters_next DEFAULT 1,
+    CONSTRAINT pk_acc_voucher_counters PRIMARY KEY (lodge_id, voucher_type)
+);
+GO
+
+IF OBJECT_ID('dbo.acc_manual_vouchers', 'U') IS NULL
+CREATE TABLE dbo.acc_manual_vouchers (
+    id             BIGINT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+    lodge_id       BIGINT NOT NULL REFERENCES dbo.lodges(id),
+    voucher_type   NVARCHAR(10) NOT NULL
+        CONSTRAINT ck_acc_manual_vouchers_type CHECK (voucher_type IN ('SALE', 'RECEIPT', 'PAYMENT')),
+    voucher_no     NVARCHAR(20) NOT NULL,
+    voucher_date   DATE NOT NULL,
+    -- SALE: ROOM / EVENT / RESTAURANT / BAR / OTHER. RECEIPT / PAYMENT: a short label the user picks.
+    category       NVARCHAR(40) NOT NULL,
+    party_name     NVARCHAR(150) NULL,
+    description    NVARCHAR(300) NULL,
+    amount         DECIMAL(12,2) NOT NULL CONSTRAINT ck_acc_manual_vouchers_amount CHECK (amount > 0),
+    -- GST (or other tax) inside amount, for a SALE. Informational; never feeds the GST summary report.
+    tax_amount     DECIMAL(12,2) NULL,
+    -- NULL only for a SALE left on credit (no money moved yet).
+    payment_method NVARCHAR(20) NULL
+        CONSTRAINT ck_acc_manual_vouchers_method
+        CHECK (payment_method IS NULL OR payment_method IN ('CASH', 'UPI', 'CARD', 'CHEQUE', 'BANK_TRANSFER', 'WALLET', 'OTHER')),
+    reference      NVARCHAR(80) NULL,
+    status         NVARCHAR(10) NOT NULL CONSTRAINT df_acc_manual_vouchers_status DEFAULT 'ACTIVE'
+        CONSTRAINT ck_acc_manual_vouchers_status CHECK (status IN ('ACTIVE', 'CANCELLED')),
+    cancel_reason  NVARCHAR(200) NULL,
+    cancelled_at   DATETIMEOFFSET NULL,
+    created_by     BIGINT NULL,
+    created_at     DATETIMEOFFSET NOT NULL CONSTRAINT df_acc_manual_vouchers_created DEFAULT SYSDATETIMEOFFSET(),
+    updated_at     DATETIMEOFFSET NOT NULL CONSTRAINT df_acc_manual_vouchers_updated DEFAULT SYSDATETIMEOFFSET()
+);
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'uq_acc_manual_vouchers_no' AND object_id = OBJECT_ID('dbo.acc_manual_vouchers'))
+    EXEC('CREATE UNIQUE INDEX uq_acc_manual_vouchers_no ON dbo.acc_manual_vouchers(lodge_id, voucher_no)');
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'ix_acc_manual_vouchers_date' AND object_id = OBJECT_ID('dbo.acc_manual_vouchers'))
+    EXEC('CREATE INDEX ix_acc_manual_vouchers_date ON dbo.acc_manual_vouchers(lodge_id, voucher_type, voucher_date)');
+GO
+
+-- Staff salaries (186): employees, monthly salary sheet, advances.
+--
+-- acc_employees is everyone on payroll. user_id links a person who also logs in (dbo.users); staff
+-- without a login (cooks, housekeeping) simply have it NULL.
+-- acc_salary_entries is one row per employee per month: base + bonus - deductions - advance recovered = net.
+-- acc_salary_advances is money handed over ahead of salary; recovered through a month's entry.
+--
+-- Nothing here is a second set of books. Paying a salary or giving an advance writes an ordinary
+-- expense (category "Staff Salaries") with its payment, so Expenses, Money Out and Profit & Loss
+-- count it once. expenses.salary_entry_id / salary_advance_id mark those rows (same idea as
+-- expenses.laundry_order_id, migration 135) and the unique indexes stop one salary or advance being
+-- booked twice.
+-- Remember: the same change must also land in src/config/schema.sql.
+
+IF OBJECT_ID('dbo.acc_employees', 'U') IS NULL
+CREATE TABLE dbo.acc_employees (
+    id             BIGINT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+    lodge_id       BIGINT NOT NULL REFERENCES dbo.lodges(id),
+    user_id        BIGINT NULL REFERENCES dbo.users(id),
+    name           NVARCHAR(150) NOT NULL,
+    designation    NVARCHAR(80) NULL,
+    phone          NVARCHAR(20) NULL,
+    monthly_salary DECIMAL(12,2) NOT NULL CONSTRAINT df_acc_employees_salary DEFAULT 0
+        CONSTRAINT ck_acc_employees_salary CHECK (monthly_salary >= 0),
+    joining_date   DATE NULL,
+    is_active      BIT NOT NULL CONSTRAINT df_acc_employees_active DEFAULT 1,
+    notes          NVARCHAR(300) NULL,
+    created_at     DATETIMEOFFSET NOT NULL CONSTRAINT df_acc_employees_created DEFAULT SYSDATETIMEOFFSET(),
+    updated_at     DATETIMEOFFSET NOT NULL CONSTRAINT df_acc_employees_updated DEFAULT SYSDATETIMEOFFSET()
+);
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'uq_acc_employees_user' AND object_id = OBJECT_ID('dbo.acc_employees'))
+    EXEC('CREATE UNIQUE INDEX uq_acc_employees_user ON dbo.acc_employees(lodge_id, user_id) WHERE user_id IS NOT NULL');
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'ix_acc_employees_lodge' AND object_id = OBJECT_ID('dbo.acc_employees'))
+    EXEC('CREATE INDEX ix_acc_employees_lodge ON dbo.acc_employees(lodge_id, is_active)');
+GO
+
+IF OBJECT_ID('dbo.acc_salary_entries', 'U') IS NULL
+CREATE TABLE dbo.acc_salary_entries (
+    id                BIGINT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+    lodge_id          BIGINT NOT NULL REFERENCES dbo.lodges(id),
+    employee_id       BIGINT NOT NULL REFERENCES dbo.acc_employees(id),
+    -- First day of the month this salary is for.
+    period            DATE NOT NULL,
+    base_salary       DECIMAL(12,2) NOT NULL CONSTRAINT ck_acc_salary_entries_base CHECK (base_salary >= 0),
+    bonus             DECIMAL(12,2) NOT NULL CONSTRAINT df_acc_salary_entries_bonus DEFAULT 0
+        CONSTRAINT ck_acc_salary_entries_bonus CHECK (bonus >= 0),
+    deductions        DECIMAL(12,2) NOT NULL CONSTRAINT df_acc_salary_entries_ded DEFAULT 0
+        CONSTRAINT ck_acc_salary_entries_ded CHECK (deductions >= 0),
+    advance_recovered DECIMAL(12,2) NOT NULL CONSTRAINT df_acc_salary_entries_rec DEFAULT 0
+        CONSTRAINT ck_acc_salary_entries_rec CHECK (advance_recovered >= 0),
+    net_amount        DECIMAL(12,2) NOT NULL CONSTRAINT ck_acc_salary_entries_net CHECK (net_amount >= 0),
+    notes             NVARCHAR(300) NULL,
+    created_at        DATETIMEOFFSET NOT NULL CONSTRAINT df_acc_salary_entries_created DEFAULT SYSDATETIMEOFFSET(),
+    updated_at        DATETIMEOFFSET NOT NULL CONSTRAINT df_acc_salary_entries_updated DEFAULT SYSDATETIMEOFFSET()
+);
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'uq_acc_salary_entries_period' AND object_id = OBJECT_ID('dbo.acc_salary_entries'))
+    EXEC('CREATE UNIQUE INDEX uq_acc_salary_entries_period ON dbo.acc_salary_entries(lodge_id, employee_id, period)');
+GO
+
+IF OBJECT_ID('dbo.acc_salary_advances', 'U') IS NULL
+CREATE TABLE dbo.acc_salary_advances (
+    id           BIGINT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+    lodge_id     BIGINT NOT NULL REFERENCES dbo.lodges(id),
+    employee_id  BIGINT NOT NULL REFERENCES dbo.acc_employees(id),
+    advance_date DATE NOT NULL,
+    amount       DECIMAL(12,2) NOT NULL CONSTRAINT ck_acc_salary_advances_amount CHECK (amount > 0),
+    reason       NVARCHAR(200) NULL,
+    created_by   BIGINT NULL,
+    created_at   DATETIMEOFFSET NOT NULL CONSTRAINT df_acc_salary_advances_created DEFAULT SYSDATETIMEOFFSET()
+);
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'ix_acc_salary_advances_employee' AND object_id = OBJECT_ID('dbo.acc_salary_advances'))
+    EXEC('CREATE INDEX ix_acc_salary_advances_employee ON dbo.acc_salary_advances(lodge_id, employee_id)');
+GO
+
+-- The expense a salary or an advance was booked as.
+IF COL_LENGTH('dbo.expenses', 'salary_entry_id') IS NULL
+    EXEC('ALTER TABLE dbo.expenses ADD salary_entry_id BIGINT NULL REFERENCES dbo.acc_salary_entries(id)');
+GO
+IF COL_LENGTH('dbo.expenses', 'salary_advance_id') IS NULL
+    EXEC('ALTER TABLE dbo.expenses ADD salary_advance_id BIGINT NULL REFERENCES dbo.acc_salary_advances(id)');
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'uq_expenses_salary_entry' AND object_id = OBJECT_ID('dbo.expenses'))
+    EXEC('CREATE UNIQUE INDEX uq_expenses_salary_entry ON dbo.expenses(salary_entry_id) WHERE salary_entry_id IS NOT NULL');
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'uq_expenses_salary_advance' AND object_id = OBJECT_ID('dbo.expenses'))
+    EXEC('CREATE UNIQUE INDEX uq_expenses_salary_advance ON dbo.expenses(salary_advance_id) WHERE salary_advance_id IS NOT NULL');
+GO
+
+-- account_deletion_requests: what the public /delete-account form stores.
+-- Deliberately no lodge_id/user FK — the requester is unauthenticated and the
+-- phone is only matched to an account by support when verifying. Rows are
+-- kept (not purged) as the record that the request was received and actioned.
+IF OBJECT_ID('dbo.account_deletion_requests', 'U') IS NULL
+CREATE TABLE dbo.account_deletion_requests (
+    id             BIGINT IDENTITY(1,1) PRIMARY KEY,
+    reference_code NVARCHAR(16) NOT NULL,
+    name           NVARCHAR(120) NOT NULL,
+    phone          NVARCHAR(20) NOT NULL,
+    email          NVARCHAR(200) NULL,
+    reason         NVARCHAR(1000) NULL,
+    status         NVARCHAR(12) NOT NULL CONSTRAINT df_account_deletion_status DEFAULT 'PENDING'
+                   CONSTRAINT ck_account_deletion_status CHECK (status IN ('PENDING', 'VERIFIED', 'COMPLETED', 'REJECTED')),
+    created_at     DATETIMEOFFSET NOT NULL CONSTRAINT df_account_deletion_created DEFAULT SYSDATETIMEOFFSET(),
+    handled_at     DATETIMEOFFSET NULL,
+    handled_note   NVARCHAR(500) NULL
+);
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'uq_account_deletion_ref' AND object_id = OBJECT_ID('dbo.account_deletion_requests'))
+    EXEC('CREATE UNIQUE INDEX uq_account_deletion_ref ON dbo.account_deletion_requests(reference_code)');
 GO

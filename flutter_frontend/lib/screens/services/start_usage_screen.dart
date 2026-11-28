@@ -413,14 +413,14 @@ class _Footer extends StatelessWidget {
                   child: Text(
                     breakdown == null ? 'Amount' : 'Amount · $breakdown',
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: AppTheme.muted, fontSize: 11.5, fontWeight: FontWeight.w500),
+                    style: const TextStyle(color: AppTheme.muted, fontSize: 12, fontWeight: FontWeight.w400),
                   ),
                 ),
                 Text(
                   formatPrice(amount!),
                   style: const TextStyle(
                     color: AppTheme.accent,
-                    fontWeight: FontWeight.w800,
+                    fontWeight: FontWeight.w700,
                     fontSize: 17,
                   ),
                 ),

@@ -310,7 +310,8 @@ async function priceBooking(lodgeId, rooms, discountAmount = 0) {
         r.checkInDate,
         r.checkOutDate,
         r.switchableCharges,
-        r.basePriceOverride,
+        // Frozen rate wins over the live category price (see rate_snapshot).
+        r.basePriceOverride ?? r.rateSnapshot ?? null,
         0,
         r.bedIds[0] ?? null,
         r.bedIds
@@ -407,9 +408,11 @@ async function insertBookingRoom(transaction, bookingId, room) {
     .input('nightlyBreakdown', sql.NVarChar(sql.MAX), room.checkOutDate == null ? null : JSON.stringify(room.nights))
     .query(`
       INSERT INTO dbo.booking_rooms
-        (booking_id, room_id, check_in_date, check_out_date, base_price_override, total_price, discount_amount, nightly_breakdown)
+        (booking_id, room_id, check_in_date, check_out_date, base_price_override, total_price, discount_amount, nightly_breakdown, rate_snapshot)
       OUTPUT inserted.id
-      VALUES (@bookingId, @roomId, @checkInDate, @checkOutDate, @basePriceOverride, @totalPrice, @discountAmount, @nightlyBreakdown)
+      SELECT @bookingId, @roomId, @checkInDate, @checkOutDate, @basePriceOverride, @totalPrice, @discountAmount, @nightlyBreakdown,
+             COALESCE(r.dormitory_price, c.base_price)
+      FROM dbo.rooms r JOIN dbo.room_categories c ON c.id = r.category_id WHERE r.id = @roomId
     `);
   const bookingRoomId = result.recordset[0].id;
   await writeRoomCharges(transaction, bookingRoomId, room.switchableCharges);
@@ -1537,7 +1540,8 @@ async function searchGuests(lodgeId, query) {
           -- A cancelled booking is not evidence anybody ever stayed, and its
           -- details were never checked against an ID card at a desk.
           AND status <> 'CANCELLED'
-          AND guest_name LIKE @q ESCAPE '\\'
+          -- A name, or part of a mobile number: the same suggestion list serves both boxes.
+          AND (guest_name LIKE @q ESCAPE '\\' OR guest_phone LIKE @q ESCAPE '\\')
       ),
       ranked AS (
         SELECT *,
@@ -1837,9 +1841,9 @@ async function getBooking(lodgeId, bookingId) {
     .input('bookingId', sql.BigInt, bookingId)
     .input('includeCancelled', sql.Bit, row.status === 'CANCELLED' ? 1 : 0)
     .query(`
-      SELECT br.id, br.room_id, r.room_number, r.max_occupancy, r.is_dormitory, c.name AS category_name,
+      SELECT br.id, br.booking_id, br.room_id, r.room_number, r.max_occupancy, r.is_dormitory, c.name AS category_name,
              br.check_in_date, br.check_out_date, br.status, br.actual_check_in_at, br.actual_check_out_at,
-             br.base_price_override, br.total_price, br.discount_amount, br.nightly_breakdown,
+             br.base_price_override, br.rate_snapshot, br.total_price, br.discount_amount, br.nightly_breakdown,
              br.late_checkout_charge, br.late_checkout_minutes, br.food_pin
       FROM dbo.booking_rooms br
       JOIN dbo.rooms r ON r.id = br.room_id
@@ -1847,6 +1851,18 @@ async function getBooking(lodgeId, bookingId) {
       WHERE br.booking_id = @bookingId AND (br.status <> 'CANCELLED' OR @includeCancelled = 1)
       ORDER BY br.id ASC
     `);
+  // An open stay has no stored price (nights are priced at check-out), so show
+  // what it costs so far: nights up to today, at least one — the same figure
+  // the check-out will bill. Display only, nothing is written.
+  let openPriced = false;
+  for (const br of bookingRoomsResult.recordset) {
+    if (br.check_out_date != null || br.status !== 'CHECKED_IN') continue;
+    const p = await priceOpenStay(pool, lodgeId, br);
+    br.total_price = p.totalPrice;
+    br.nightly_breakdown = p.nightlyBreakdown;
+    openPriced = true;
+  }
+  if (openPriced) Object.assign(row, bookingFiguresFromRooms(bookingRoomsResult.recordset), { check_out_date: null });
   const roomChargesResult = await pool
     .request()
     .input('bookingId', sql.BigInt, bookingId)
@@ -2646,7 +2662,11 @@ async function priceOpenStay(db, lodgeId, row, at = new Date()) {
     checkInDate,
     checkOutDate,
     pricingService.normalizeSelections(charges),
-    row.base_price_override != null ? Number(row.base_price_override) : null,
+    row.base_price_override != null
+      ? Number(row.base_price_override)
+      : row.rate_snapshot != null
+        ? Number(row.rate_snapshot)
+        : null,
     0,
     bedIds[0] ?? null,
     bedIds
@@ -2685,7 +2705,7 @@ async function getLateCheckout(lodgeId, bookingId, at = new Date(), roomId = nul
     .input('roomId', sql.BigInt, roomId)
     .query(`
       SELECT TOP 1 br.id AS booking_room_id, br.id, br.booking_id, br.room_id, r.room_number,
-             br.check_in_date, br.check_out_date, br.actual_check_in_at, br.status, br.base_price_override,
+             br.check_in_date, br.check_out_date, br.actual_check_in_at, br.status, br.base_price_override, br.rate_snapshot,
              br.total_price, br.nightly_breakdown, br.late_checkout_charge,
              l.checkin_mode, l.check_out_time, l.check_in_time, l.early_arrival_from, l.late_grace_minutes,
              l.late_half_day_percent, l.late_full_day_after_minutes, l.late_full_day_percent
@@ -2734,7 +2754,8 @@ async function getLateCheckout(lodgeId, bookingId, at = new Date(), roomId = nul
     actualCheckInAt: row.actual_check_in_at,
   });
 
-  const minutesLate = lateCheckout.overdueMinutes(deadline, at);
+  // An open stay agreed no deadline, so it can never be late.
+  const minutesLate = openStay ? 0 : lateCheckout.overdueMinutes(deadline, at);
   const lastNightRate = lastNightlyRate(row);
   const plannedNights = lateCheckout.nightsBetween(checkInDate, checkOutDate);
 
@@ -2742,7 +2763,7 @@ async function getLateCheckout(lodgeId, bookingId, at = new Date(), roomId = nul
   // boundaries the stay actually crossed, against how many it was booked for.
   // The other two modes keep their percentage bands. A CYCLE booking with no
   // arrival on record can't be counted, so it falls back to the bands too.
-  const isCycle = row.checkin_mode === 'CYCLE' && row.actual_check_in_at;
+  const isCycle = !openStay && row.checkin_mode === 'CYCLE' && row.actual_check_in_at;
   const actualNights = isCycle
     ? lateCheckout.cycleNights({
         checkOutTime: toClockTime(row.check_out_time),
@@ -2752,9 +2773,11 @@ async function getLateCheckout(lodgeId, bookingId, at = new Date(), roomId = nul
       })
     : plannedNights;
   const extraNights = Math.max(0, actualNights - plannedNights);
-  const suggestion = isCycle
-    ? lateCheckout.suggestCycleCharge(extraNights, lastNightRate)
-    : lateCheckout.suggestLateCharge(policy, minutesLate, lastNightRate);
+  const suggestion = openStay
+    ? { amount: 0, band: 'WITHIN_GRACE', percent: 0 }
+    : isCycle
+      ? lateCheckout.suggestCycleCharge(extraNights, lastNightRate)
+      : lateCheckout.suggestLateCharge(policy, minutesLate, lastNightRate);
 
   return {
     plannedNights,
@@ -3098,7 +3121,7 @@ async function updateBooking(lodgeId, bookingId, input, userId = null) {
       .input('bookingId', sql.BigInt, bookingId)
       .query(`
         SELECT br.id, br.room_id, r.room_number, br.check_in_date, br.check_out_date, br.status,
-               br.base_price_override
+               br.base_price_override, br.rate_snapshot
         FROM dbo.booking_rooms br
         JOIN dbo.rooms r ON r.id = br.room_id
         WHERE br.booking_id = @bookingId AND br.status <> 'CANCELLED'
@@ -3263,6 +3286,12 @@ async function updateBooking(lodgeId, bookingId, input, userId = null) {
           : match?.base_price_override != null
             ? Number(match.base_price_override)
             : null,
+      // Kept while the same room stays; a swapped or new room has none yet and
+      // is priced (and snapshotted) at today's rate.
+      rateSnapshot:
+        match && Number(match.room_id) === Number(roomId) && match.rate_snapshot != null
+          ? Number(match.rate_snapshot)
+          : null,
       switchableCharges:
         d.switchableCharges != null
           ? pricingService.normalizeSelections(d.switchableCharges)
@@ -3463,9 +3492,13 @@ async function updateBooking(lodgeId, bookingId, input, userId = null) {
         .input('discountAmount', sql.Decimal(10, 2), room.discountAmount)
         .input('nightlyBreakdown', sql.NVarChar(sql.MAX), room.checkOutDate == null ? null : JSON.stringify(room.nights))
         .input('shift', sql.Bit, revising ? 1 : 0)
+        .input('rateSnapshot', sql.Decimal(10, 2), room.rateSnapshot ?? null)
         .query(`
           UPDATE dbo.booking_rooms
           SET room_id = @roomId, check_in_date = @checkInDate, check_out_date = @checkOutDate,
+              rate_snapshot = COALESCE(@rateSnapshot, (
+                SELECT COALESCE(r.dormitory_price, c.base_price)
+                FROM dbo.rooms r JOIN dbo.room_categories c ON c.id = r.category_id WHERE r.id = @roomId)),
               base_price_override = @basePriceOverride, total_price = @totalPrice,
               discount_amount = @discountAmount, nightly_breakdown = @nightlyBreakdown,
               -- A re-dated checked-out stay carries its real arrival/departure along by

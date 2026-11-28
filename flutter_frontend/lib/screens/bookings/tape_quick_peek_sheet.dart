@@ -94,7 +94,7 @@ class _QuickPeekSheet extends StatelessWidget {
                     BookingActions.statusLabel(tapped.status),
                     style: TextStyle(
                       color: statusColor,
-                      fontSize: 11.5,
+                      fontSize: 12,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
@@ -115,7 +115,7 @@ class _QuickPeekSheet extends StatelessWidget {
               Text(
                 'Room ${room?.roomNumber ?? tapped.roomId}'
                 '${room?.categoryName != null ? ' · ${room!.categoryName}' : ''}',
-                style: const TextStyle(color: AppTheme.muted, fontSize: 12.5),
+                style: const TextStyle(color: AppTheme.muted, fontSize: 13),
               ),
               const SizedBox(height: 6),
               Row(
@@ -153,7 +153,7 @@ class _QuickPeekSheet extends StatelessWidget {
                   '${siblings.length} rooms on this booking — tap one to go to it',
                   style: const TextStyle(
                     color: AppTheme.muted,
-                    fontSize: 11.5,
+                    fontSize: 12,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
@@ -174,7 +174,7 @@ class _QuickPeekSheet extends StatelessWidget {
                   'Upcoming bookings for this guest',
                   style: TextStyle(
                     color: AppTheme.muted,
-                    fontSize: 11.5,
+                    fontSize: 12,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
@@ -191,7 +191,7 @@ class _QuickPeekSheet extends StatelessWidget {
                 if (upcoming.length > 4)
                   Text(
                     '+${upcoming.length - 4} more',
-                    style: const TextStyle(color: AppTheme.muted, fontSize: 11.5),
+                    style: const TextStyle(color: AppTheme.muted, fontSize: 12),
                   ),
               ],
           ],
@@ -242,7 +242,7 @@ class _RoomRow extends StatelessWidget {
                     'Room ${room?.roomNumber ?? stay.roomId}',
                     style: const TextStyle(
                       color: AppTheme.heading,
-                      fontSize: 13.5,
+                      fontSize: 14,
                       fontWeight: FontWeight.w600,
                     ),
                   ),

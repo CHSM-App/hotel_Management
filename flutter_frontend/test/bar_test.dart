@@ -1,8 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hotel_manager/domain/models/bar.dart';
-import 'package:hotel_manager/domain/models/me.dart';
-import 'package:hotel_manager/screens/bar/bar_bill_pdf.dart';
-import 'package:hotel_manager/screens/shell/feature.dart';
+import 'package:checkin_karo/domain/models/bar.dart';
+import 'package:checkin_karo/domain/models/me.dart';
+import 'package:checkin_karo/screens/bar/bar_bill_pdf.dart';
+import 'package:checkin_karo/screens/shell/feature.dart';
 
 Me _me({required List<String> perms, bool hasBar = true, bool servesFood = false}) => Me.fromJson({
   'user': {'id': '1', 'name': 'T', 'role': 'STAFF', 'permissions': perms},

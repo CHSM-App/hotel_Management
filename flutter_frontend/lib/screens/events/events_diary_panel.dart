@@ -877,7 +877,7 @@ class _EventsDiaryPanelState extends ConsumerState<EventsDiaryPanel> {
                                             '${rows.length} venue${rows.length == 1 ? '' : 's'}',
                                             style: const TextStyle(
                                               color: AppTheme.text,
-                                              fontSize: 10.5,
+                                              fontSize: 11,
                                               fontWeight: FontWeight.w600,
                                             ),
                                             maxLines: 1,
@@ -1021,7 +1021,7 @@ class _EventsDiaryPanelState extends ConsumerState<EventsDiaryPanel> {
                                               : '',
                                           style: const TextStyle(
                                             color: AppTheme.heading,
-                                            fontSize: 11.5,
+                                            fontSize: 12,
                                             fontWeight: FontWeight.w700,
                                             letterSpacing: 0.3,
                                           ),
@@ -1055,7 +1055,7 @@ class _EventsDiaryPanelState extends ConsumerState<EventsDiaryPanel> {
                                                 'Today',
                                                 style: TextStyle(
                                                   color: AppTheme.accent,
-                                                  fontSize: 10.5,
+                                                  fontSize: 11,
                                                   fontWeight: FontWeight.w700,
                                                 ),
                                               ),
@@ -1085,7 +1085,7 @@ class _EventsDiaryPanelState extends ConsumerState<EventsDiaryPanel> {
                                                 'Venue',
                                                 style: TextStyle(
                                                   color: AppTheme.muted,
-                                                  fontSize: 10.5,
+                                                  fontSize: 11,
                                                   fontWeight: FontWeight.w700,
                                                 ),
                                               ),
@@ -1128,7 +1128,7 @@ class _EventsDiaryPanelState extends ConsumerState<EventsDiaryPanel> {
                                                       rows[i].name,
                                                       style: const TextStyle(
                                                         color: AppTheme.heading,
-                                                        fontSize: 11.5,
+                                                        fontSize: 12,
                                                         fontWeight:
                                                             FontWeight.w700,
                                                         height: 1.0,
@@ -1143,7 +1143,7 @@ class _EventsDiaryPanelState extends ConsumerState<EventsDiaryPanel> {
                                                         'up to ${rows[i].capacityPax}',
                                                         style: const TextStyle(
                                                           color: AppTheme.muted,
-                                                          fontSize: 9.5,
+                                                          fontSize: 10,
                                                           height: 1.0,
                                                         ),
                                                       ),
@@ -1449,7 +1449,7 @@ class _EventsDiaryPanelState extends ConsumerState<EventsDiaryPanel> {
                           : 'Vacant',
                       style: TextStyle(
                         color: color,
-                        fontSize: 11.5,
+                        fontSize: 12,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
@@ -1479,7 +1479,7 @@ class _EventsDiaryPanelState extends ConsumerState<EventsDiaryPanel> {
                     notReady.note,
                     style: const TextStyle(
                       color: AppTheme.muted,
-                      fontSize: 12.5,
+                      fontSize: 13,
                     ),
                   ),
                 ],
@@ -1535,7 +1535,7 @@ class _EventsDiaryPanelState extends ConsumerState<EventsDiaryPanel> {
                       kEventStatusLabel[ev.status] ?? ev.status,
                       style: TextStyle(
                         color: color,
-                        fontSize: 11.5,
+                        fontSize: 12,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
@@ -1555,7 +1555,7 @@ class _EventsDiaryPanelState extends ConsumerState<EventsDiaryPanel> {
                 const SizedBox(height: 2),
                 Text(
                   '${ev.venueName}${ev.venueCapacity != null ? ' (up to ${ev.venueCapacity})' : ''}${notReady ? ' · venue not ready' : ''}',
-                  style: const TextStyle(color: AppTheme.muted, fontSize: 12.5),
+                  style: const TextStyle(color: AppTheme.muted, fontSize: 13),
                 ),
                 const SizedBox(height: 6),
                 Text(
@@ -1572,7 +1572,7 @@ class _EventsDiaryPanelState extends ConsumerState<EventsDiaryPanel> {
                     ev.organiserName,
                     style: const TextStyle(
                       color: AppTheme.muted,
-                      fontSize: 12.5,
+                      fontSize: 13,
                     ),
                   ),
                 ],
@@ -1745,7 +1745,7 @@ class _LegendChip extends StatelessWidget {
             label,
             style: TextStyle(
               color: textColor ?? color,
-              fontSize: 10.5,
+              fontSize: 11,
               fontWeight: FontWeight.w700,
             ),
           ),
@@ -1842,7 +1842,7 @@ class _DateHead extends StatelessWidget {
               style: TextStyle(
                 color: isToday ? Colors.white : AppTheme.heading,
                 fontWeight: FontWeight.w700,
-                fontSize: 10.5,
+                fontSize: 11,
               ),
             ),
           ),

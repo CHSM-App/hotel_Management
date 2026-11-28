@@ -2,18 +2,18 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hotel_manager/domain/models/food_order.dart';
-import 'package:hotel_manager/domain/models/me.dart';
-import 'package:hotel_manager/domain/models/menu.dart';
-import 'package:hotel_manager/domain/models/room.dart';
-import 'package:hotel_manager/domain/models/session.dart';
-import 'package:hotel_manager/domain/repository/auth_repo.dart';
-import 'package:hotel_manager/domain/repository/orders_repo.dart';
-import 'package:hotel_manager/domain/usecase/auth_usecase.dart';
-import 'package:hotel_manager/domain/usecase/orders_usecase.dart';
-import 'package:hotel_manager/presentation/providers/usecase_provider.dart';
-import 'package:hotel_manager/screens/shell/dashboard_shell.dart';
-import 'package:hotel_manager/screens/theme.dart';
+import 'package:checkin_karo/domain/models/food_order.dart';
+import 'package:checkin_karo/domain/models/me.dart';
+import 'package:checkin_karo/domain/models/menu.dart';
+import 'package:checkin_karo/domain/models/room.dart';
+import 'package:checkin_karo/domain/models/session.dart';
+import 'package:checkin_karo/domain/repository/auth_repo.dart';
+import 'package:checkin_karo/domain/repository/orders_repo.dart';
+import 'package:checkin_karo/domain/usecase/auth_usecase.dart';
+import 'package:checkin_karo/domain/usecase/orders_usecase.dart';
+import 'package:checkin_karo/presentation/providers/usecase_provider.dart';
+import 'package:checkin_karo/screens/shell/dashboard_shell.dart';
+import 'package:checkin_karo/screens/theme.dart';
 
 /// The kitchen could not use this app at all.
 ///

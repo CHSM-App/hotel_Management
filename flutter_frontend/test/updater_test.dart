@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hotel_manager/core/update/updater.dart';
+import 'package:checkin_karo/core/update/updater.dart';
 
 void main() {
   test('isNewer compares numerically, tolerates v/+build', () {

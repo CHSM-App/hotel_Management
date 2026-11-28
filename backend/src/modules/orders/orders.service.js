@@ -166,13 +166,13 @@ async function resolveOrderLines(pool, lodgeId, requestedItems) {
 // recipe stock all work as usual), tagged with the bar order it belongs to.
 // The bar passes its own transaction so the two orders are created atomically;
 // the caller then owns commit and rollback.
-async function createOrder(lodgeId, { source, roomId, bookingId, tableId, guestName, guestPhone, note, items, status, createdBy, barOrderId = null, customerTag = null, isParcel = false, transaction: outerTransaction = null }) {
-  if (items.length === 0) {
+async function createOrder(lodgeId, { source, roomId, bookingId, tableId, guestName, guestPhone, note, items, status, createdBy, barOrderId = null, customerTag = null, isParcel = false, drinkItems = [], transaction: outerTransaction = null }) {
+  if (items.length === 0 && drinkItems.length === 0) {
     throw new ApiError('Add at least one item to the order.', 400);
   }
 
   const pool = await getPool();
-  const lines = await resolveOrderLines(pool, lodgeId, items);
+  const lines = items.length ? await resolveOrderLines(pool, lodgeId, items) : [];
   const subtotal = round2(lines.reduce((sum, l) => sum + l.lineTotal, 0));
   const orderDate = todayIsoIST();
 
@@ -235,9 +235,26 @@ async function createOrder(lodgeId, { source, roomId, bookingId, tableId, guestN
         `);
     }
 
+    // Drinks ordered with this restaurant order ride on it: stock goes down now, the sale is
+    // billed on this order's bill and reported under Restaurant. An order of drinks alone has
+    // no dishes, so it never waits in the kitchen: it is created already handed over.
+    if (drinkItems.length) {
+      await require('../bar/bar.service').addDrinksToRestaurantOrder(
+        transaction, lodgeId, orderId,
+        { source, roomId, bookingId, tableId, guestName, guestPhone, customerTag, isParcel },
+        drinkItems, createdBy
+      );
+      if (lines.length === 0) {
+        await new sql.Request(transaction)
+          .input('orderId', sql.BigInt, orderId)
+          .input('lodgeId', sql.BigInt, lodgeId)
+          .query(`UPDATE dbo.food_orders SET status = 'DELIVERED', accepted_at = SYSDATETIMEOFFSET(), ready_at = SYSDATETIMEOFFSET(), delivered_at = SYSDATETIMEOFFSET() WHERE id = @orderId AND lodge_id = @lodgeId`);
+      }
+    }
+
     if (ownsTransaction) await transaction.commit();
 
-    return { id: orderId, orderNumber, orderDate, status, subtotal, publicToken };
+    return { id: orderId, orderNumber, orderDate, status: drinkItems.length && lines.length === 0 ? 'DELIVERED' : status, subtotal, publicToken };
   } catch (err) {
     if (ownsTransaction) await transaction.rollback();
     throw err;
@@ -346,7 +363,32 @@ function mapOrderItem(row) {
   };
 }
 
-function mapOrder(row, items) {
+// Bar drinks riding on restaurant orders, keyed by food order id (see bar.service
+// addDrinksToRestaurantOrder). Cancelled lines and cancelled bar orders are left out.
+async function loadDrinks(pool, lodgeId, orderIds) {
+  const byOrder = new Map();
+  if (!orderIds.length) return byOrder;
+  const request = pool.request().input('lodgeId', sql.BigInt, lodgeId);
+  orderIds.forEach((id, i) => request.input(`d${i}`, sql.BigInt, id));
+  const rows = (
+    await request.query(`
+      SELECT bo.restaurant_order_id AS food_order_id, bi.id, bi.item_name, bi.size_label, bi.unit_price, bi.quantity, bi.line_total, bi.delivered_at
+      FROM dbo.bar_orders bo JOIN dbo.bar_order_items bi ON bi.order_id = bo.id AND bi.is_cancelled = 0
+      WHERE bo.lodge_id = @lodgeId AND bo.status <> 'CANCELLED' AND bo.restaurant_order_id IN (${orderIds.map((_, i) => `@d${i}`).join(', ')})
+      ORDER BY bi.id`)
+  ).recordset;
+  for (const r of rows) {
+    const key = String(r.food_order_id);
+    byOrder.set(key, [...(byOrder.get(key) || []), {
+      id: r.id, name: r.item_name, size: r.size_label, unitPrice: Number(r.unit_price),
+      quantity: r.quantity, lineTotal: Number(r.line_total), deliveredAt: r.delivered_at ?? null,
+    }]);
+  }
+  return byOrder;
+}
+
+function mapOrder(row, items, drinks = []) {
+  const drinksTotal = round2(drinks.reduce((sum, d) => sum + d.lineTotal, 0));
   return {
     id: row.id,
     orderNumber: row.order_number,
@@ -361,7 +403,10 @@ function mapOrder(row, items) {
     isParcel: !!row.is_parcel,
     note: row.note,
     status: row.status,
-    subtotal: Number(row.subtotal),
+    subtotal: round2(Number(row.subtotal) + drinksTotal),
+    // Bar drinks on this order: billed on its bill, reported under Restaurant.
+    drinkItems: drinks,
+    drinksTotal,
     placedAt: row.placed_at,
     acceptedAt: row.accepted_at,
     readyAt: row.ready_at,
@@ -420,6 +465,9 @@ async function listOrders(lodgeId, { status, date, from, to, live, awaitingBill 
         ? "(o.status IN ('PENDING', 'QUEUED', 'PREPARING', 'READY') OR (o.status = 'DELIVERED' AND o.invoice_id IS NULL AND o.on_room_bill = 0 AND o.bar_order_id IS NULL))"
         : "o.status IN ('PENDING', 'QUEUED', 'PREPARING', 'READY')"
     );
+    // Billed on its own restaurant bill (e.g. issued straight from the take-order form):
+    // finished as far as the live list goes. It stays in History.
+    filters.push("NOT EXISTS (SELECT 1 FROM dbo.invoices fb WHERE fb.id = o.invoice_id AND fb.number_series = 'FOOD' AND fb.status = 'ISSUED')");
   } else {
     // A period (from..to, inclusive) or a single day; today when neither is given.
     if (from && to) {
@@ -499,7 +547,8 @@ async function listOrders(lodgeId, { status, date, from, to, live, awaitingBill 
     itemsByOrder.set(String(row.order_id), list);
   }
 
-  return ordersResult.recordset.map((row) => mapOrder(row, itemsByOrder.get(String(row.id)) || []));
+  const drinksByOrder = await loadDrinks(pool, lodgeId, orderIds);
+  return ordersResult.recordset.map((row) => mapOrder(row, itemsByOrder.get(String(row.id)) || [], drinksByOrder.get(String(row.id)) || []));
 }
 
 async function getOrder(lodgeId, orderId) {
@@ -545,7 +594,8 @@ async function getOrder(lodgeId, orderId) {
       FROM dbo.food_order_items fi WHERE fi.order_id = @orderId ORDER BY fi.id ASC
     `);
 
-  return mapOrder(row, itemsResult.recordset.map(mapOrderItem));
+  const drinks = (await loadDrinks(pool, lodgeId, [orderId])).get(String(orderId)) || [];
+  return mapOrder(row, itemsResult.recordset.map(mapOrderItem), drinks);
 }
 
 // Ticking a dish off as it comes out of the kitchen. Only once cooking has
@@ -803,7 +853,9 @@ async function listRunningTabs(lodgeId) {
       SELECT o.source, o.table_id, o.room_id,
              CASE WHEN o.source = 'ROOM' THEN o.booking_id END AS booking_id,
              MAX(t.label) AS table_label, MAX(r.room_number) AS room_number,
-             COUNT(*) AS order_count, SUM(o.subtotal) AS total,
+             COUNT(*) AS order_count,
+             SUM(o.subtotal + ISNULL((SELECT SUM(bi.line_total) FROM dbo.bar_orders bo JOIN dbo.bar_order_items bi ON bi.order_id = bo.id AND bi.is_cancelled = 0
+                                      WHERE bo.restaurant_order_id = o.id AND bo.status <> 'CANCELLED'), 0)) AS total,
              SUM(CASE WHEN o.status IN ('PENDING') THEN 1 ELSE 0 END) AS pending_count,
              SUM(CASE WHEN o.status IN ('QUEUED', 'PREPARING', 'READY') THEN 1 ELSE 0 END) AS live_count,
              MAX(o.placed_at) AS last_at
@@ -968,22 +1020,12 @@ async function updateStatus(lodgeId, orderId, nextStatus, { cancelReason, userId
     }
 
     if (nextStatus === 'READY') {
-      const settled = await new sql.Request(transaction)
-        .input('orderId', sql.BigInt, orderId)
-        .query(`
-          UPDATE dbo.food_order_items
-          SET ready_at = SYSDATETIMEOFFSET()
-          OUTPUT inserted.id
-          WHERE order_id = @orderId AND ready_at IS NULL
-        `);
+      await settleUnreadyItems(transaction, lodgeId, orderId, userId);
+    }
 
-      for (const row of settled.recordset) {
-        await inventoryService.applyOrderItemStock(transaction, lodgeId, {
-          orderId,
-          orderItemId: row.id,
-          userId,
-        });
-      }
+    // Drinks that rode on this order go back into the bar's stock with it.
+    if (nextStatus === 'CANCELLED') {
+      await require('../bar/bar.service').cancelRestaurantDrinks(transaction, lodgeId, orderId, userId);
     }
 
     // Cancelling deliberately gives nothing back. Whatever was ticked off had
@@ -998,6 +1040,96 @@ async function updateStatus(lodgeId, orderId, nextStatus, { cancelReason, userId
   }
 
   return getOrder(lodgeId, orderId);
+}
+
+// Marks every dish on [orderId] not yet ticked as ready and eats its stock.
+// Shared by "call the whole order ready" and by billing's auto-complete, so
+// the two can never disagree about when ingredients are consumed. The
+// `ready_at IS NULL` filter is what makes it idempotent: a dish already ticked
+// is skipped, so nothing is deducted twice.
+async function settleUnreadyItems(transaction, lodgeId, orderId, userId = null) {
+  const settled = await new sql.Request(transaction)
+    .input('orderId', sql.BigInt, orderId)
+    .query(`
+      UPDATE dbo.food_order_items
+      SET ready_at = SYSDATETIMEOFFSET()
+      OUTPUT inserted.id
+      WHERE order_id = @orderId AND ready_at IS NULL
+    `);
+
+  for (const row of settled.recordset) {
+    await inventoryService.applyOrderItemStock(transaction, lodgeId, {
+      orderId,
+      orderItemId: row.id,
+      userId,
+    });
+  }
+}
+
+// Can anybody at this lodge actually cook? True when an active staff member's
+// effective role (a lodge's own version of the role beats the shared built-in,
+// same as roles.service.getEffectiveRole) is active and holds orders.cook, and
+// the property still serves food. Without a cook, nobody will ever move an order
+// past "In the queue", so billing has to finish the order itself.
+async function lodgeHasCook(lodgeId, executor = null) {
+  const rolesService = require('../roles/roles.service');
+  const { permissionAvailableFor } = require('../roles/permissions');
+  const capabilities = await rolesService.getLodgeCapabilities(lodgeId);
+  if (!permissionAvailableFor('orders.cook', capabilities)) return false;
+
+  const request = executor ? new sql.Request(executor) : (await getPool()).request();
+  const result = await request.input('lodgeId', sql.BigInt, lodgeId).query(`
+    SELECT TOP 1 1 AS ok
+    FROM dbo.users u
+    CROSS APPLY (
+      SELECT TOP 1 r.permissions, r.is_active
+      FROM dbo.roles r
+      WHERE r.role_key = u.role AND (r.lodge_id = u.lodge_id OR r.lodge_id IS NULL)
+      ORDER BY CASE WHEN r.lodge_id IS NULL THEN 1 ELSE 0 END
+    ) er
+    WHERE u.lodge_id = @lodgeId AND u.is_active = 1 AND er.is_active = 1
+      AND ISJSON(er.permissions) = 1
+      AND EXISTS (SELECT 1 FROM OPENJSON(er.permissions) WHERE [value] = 'orders.cook')
+  `);
+  return result.recordset.length > 0;
+}
+
+// Called inside the billing transaction once food orders are billed or put on a
+// room bill. A lodge with a kitchen keeps its normal flow (the kitchen may
+// still be cooking a pay-first order). A lodge with none gets the order
+// finished here — dishes ready and delivered, stock consumed once, status
+// DELIVERED — so it leaves the Kitchen queue instead of sitting "In the queue"
+// for ever.
+async function completeOrdersOnBilling(transaction, lodgeId, orderIds, userId = null) {
+  if (!orderIds || orderIds.length === 0) return;
+  if (await lodgeHasCook(lodgeId, transaction)) return;
+
+  for (const orderId of orderIds) {
+    const open = await new sql.Request(transaction)
+      .input('lodgeId', sql.BigInt, lodgeId)
+      .input('orderId', sql.BigInt, orderId)
+      .query(`
+        SELECT id FROM dbo.food_orders WITH (UPDLOCK)
+        WHERE id = @orderId AND lodge_id = @lodgeId
+          AND status IN ('PENDING', 'QUEUED', 'PREPARING', 'READY')
+      `);
+    if (open.recordset.length === 0) continue;
+
+    await settleUnreadyItems(transaction, lodgeId, orderId, userId);
+    await new sql.Request(transaction)
+      .input('orderId', sql.BigInt, orderId)
+      .query('UPDATE dbo.food_order_items SET delivered_at = COALESCE(delivered_at, SYSDATETIMEOFFSET()) WHERE order_id = @orderId');
+    await new sql.Request(transaction)
+      .input('orderId', sql.BigInt, orderId)
+      .query(`
+        UPDATE dbo.food_orders
+        SET status = 'DELIVERED',
+            accepted_at = COALESCE(accepted_at, SYSDATETIMEOFFSET()),
+            ready_at = COALESCE(ready_at, SYSDATETIMEOFFSET()),
+            delivered_at = COALESCE(delivered_at, SYSDATETIMEOFFSET())
+        WHERE id = @orderId
+      `);
+  }
 }
 
 module.exports = {
@@ -1018,4 +1150,6 @@ module.exports = {
   listRunningTabs,
   markReadyToBill,
   setOrderCustomer,
+  lodgeHasCook,
+  completeOrdersOnBilling,
 };

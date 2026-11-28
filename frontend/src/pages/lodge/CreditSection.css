@@ -1,0 +1,160 @@
+.credit-section {
+  margin-top: 0.9rem;
+  padding-top: 0.75rem;
+  border-top: 1px dashed var(--border, #d9dde3);
+}
+.credit-section__toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  cursor: pointer;
+  font-size: 0.95rem;
+}
+.credit-section__toggle input {
+  width: 1.1rem;
+  height: 1.1rem;
+}
+.credit-section__body {
+  margin-top: 0.7rem;
+  display: grid;
+  gap: 0.6rem;
+}
+.credit-section__row {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+.credit-section__row label {
+  min-width: 6.5rem;
+  font-size: 0.85rem;
+  color: var(--muted, #5b6472);
+}
+.credit-section__row input {
+  width: 9rem;
+}
+.credit-section input:not([type='checkbox']) {
+  padding: 0.5rem 0.65rem;
+  border: 1px solid var(--border, #cfd5dd);
+  border-radius: 8px;
+  font: inherit;
+  background: var(--surface, #fff);
+  min-width: 0;
+}
+.credit-section__hint {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--muted, #5b6472);
+}
+.credit-section__link {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--accent, #1f6feb);
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.85rem;
+}
+.credit-section__tabs,
+.credit-section__seg {
+  display: inline-flex;
+  gap: 0.25rem;
+  padding: 0.2rem;
+  border-radius: 10px;
+  background: var(--surface-2, #eef1f5);
+  width: fit-content;
+}
+.credit-section__tabs button,
+.credit-section__seg button {
+  border: 0;
+  background: transparent;
+  padding: 0.35rem 0.8rem;
+  border-radius: 8px;
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+.credit-section__tabs .is-active,
+.credit-section__seg .is-active {
+  background: var(--surface, #fff);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+  font-weight: 600;
+}
+.credit-section__search {
+  width: 100%;
+}
+.credit-section__results {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 11rem;
+  overflow: auto;
+  border: 1px solid var(--border, #d9dde3);
+  border-radius: 8px;
+}
+.credit-section__results li + li {
+  border-top: 1px solid var(--border, #eceff3);
+}
+.credit-section__results button {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  width: 100%;
+  text-align: left;
+  padding: 0.5rem 0.7rem;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+}
+.credit-section__results button:hover {
+  background: var(--surface-2, #f3f5f8);
+}
+.credit-section__results span,
+.credit-section__chosen span {
+  font-size: 0.8rem;
+  color: var(--muted, #5b6472);
+}
+.credit-section__empty {
+  padding: 0.6rem 0.7rem;
+  font-size: 0.85rem;
+  color: var(--muted, #5b6472);
+}
+.credit-section__chosen {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.55rem 0.75rem;
+  border: 1px solid var(--border, #d9dde3);
+  border-radius: 8px;
+}
+.credit-section__chosen > div {
+  display: flex;
+  flex-direction: column;
+}
+.credit-section__form {
+  display: grid;
+  gap: 0.5rem;
+}
+.credit-section__two {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.5rem;
+}
+.credit-section__form input {
+  width: 100%;
+}
+/* An existing credit customer was found for the number typed: said plainly, with the one thing to do about it. */
+.credit-section__alert {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid #f0d28a;
+  border-radius: 10px;
+  background: #fff8e6;
+  color: #6b4e08;
+  font-size: 0.88rem;
+}

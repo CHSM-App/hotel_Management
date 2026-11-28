@@ -1,7 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hotel_manager/data/db/app_database.dart';
+import 'package:checkin_karo/data/db/app_database.dart';
 
 void main() {
   test('opens, creates both tables, and clearCache spares the outbox', () async {

@@ -1,5 +1,6 @@
 const { Router } = require('express');
 const { pinAttemptLimiter, enquirySubmitLimiter } = require('../../middleware/rateLimit');
+const { submitAccountDeletionHandler } = require('./accountDeletion');
 const { submitPublicEnquiryHandler } = require('../enquiries/enquiries.controller');
 const {
   getLodgePageHandler,
@@ -107,5 +108,9 @@ router.get('/assets/:token/bill', getAssetQrBillHandler);
 // reason those aren't — there's no secret here to brute-force.
 router.get('/feedback/:token', getFeedbackContextHandler);
 router.post('/feedback/:token', submitFeedbackHandler);
+
+// The /delete-account form. Unauthenticated by necessity (a user who lost
+// access must still be able to ask); support verifies identity before acting.
+router.post('/account-deletion', enquirySubmitLimiter, submitAccountDeletionHandler);
 
 module.exports = router;

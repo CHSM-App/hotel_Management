@@ -311,12 +311,12 @@ class _SummaryStrip extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: [
-        Text('$count asset${count == 1 ? '' : 's'}', style: const TextStyle(color: AppTheme.muted, fontSize: 12.5, fontWeight: FontWeight.w500)),
+        Text('$count asset${count == 1 ? '' : 's'}', style: const TextStyle(color: AppTheme.muted, fontSize: 13, fontWeight: FontWeight.w400)),
         if (openWorkOrders > 0) ...[
-          const Text(' · ', style: TextStyle(color: AppTheme.muted, fontSize: 12.5)),
+          const Text(' · ', style: TextStyle(color: AppTheme.muted, fontSize: 13)),
           Text(
             '$openWorkOrders open work order${openWorkOrders == 1 ? '' : 's'}',
-            style: const TextStyle(color: AppTheme.danger, fontSize: 12.5, fontWeight: FontWeight.w700),
+            style: const TextStyle(color: AppTheme.danger, fontSize: 13, fontWeight: FontWeight.w700),
           ),
         ],
       ],
@@ -469,8 +469,8 @@ class _AssetTable extends StatelessWidget {
                               textAlign: c.align,
                               style: const TextStyle(
                                 color: Colors.black,
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.w800,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
                                 letterSpacing: 0.3,
                               ),
                             ),
@@ -542,7 +542,7 @@ class _AssetTableRow extends StatelessWidget {
                             decoration: BoxDecoration(color: color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(999)),
                             child: Text(
                               kAssetStatusLabel[asset.status] ?? asset.status,
-                              style: TextStyle(color: color, fontSize: 10.5, fontWeight: FontWeight.w700),
+                              style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w700),
                             ),
                           ),
                         )
@@ -553,7 +553,7 @@ class _AssetTableRow extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             color: c.key == 'tag' ? AppTheme.muted : (c.key == 'category' ? AppTheme.accent : AppTheme.text),
-                            fontSize: 12.5,
+                            fontSize: 13,
                             fontWeight: c.key == 'name' ? FontWeight.w600 : FontWeight.w400,
                           ),
                         ),
@@ -738,7 +738,7 @@ class _AssetCard extends StatelessWidget {
                                   ),
                                   child: Text(
                                     asset.categoryName,
-                                    style: const TextStyle(color: AppTheme.sidebarBrandInk, fontSize: 10, fontWeight: FontWeight.w800),
+                                    style: const TextStyle(color: AppTheme.sidebarBrandInk, fontSize: 10, fontWeight: FontWeight.w700),
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                   ),
@@ -748,7 +748,7 @@ class _AssetCard extends StatelessWidget {
                                 const SizedBox(width: 6),
                                 Text(
                                   asset.assetTag!,
-                                  style: const TextStyle(color: AppTheme.muted, fontSize: 10.5),
+                                  style: const TextStyle(color: AppTheme.muted, fontSize: 11),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                 ),
@@ -764,7 +764,7 @@ class _AssetCard extends StatelessWidget {
                       decoration: BoxDecoration(color: _statusColor.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(999)),
                       child: Text(
                         kAssetStatusLabel[asset.status] ?? asset.status,
-                        style: TextStyle(color: _statusColor, fontSize: 10.5, fontWeight: FontWeight.w700),
+                        style: TextStyle(color: _statusColor, fontSize: 11, fontWeight: FontWeight.w700),
                       ),
                     ),
                     _AssetRowMenu(
@@ -839,7 +839,7 @@ class _Field extends StatelessWidget {
       children: [
         Text(
           label,
-          style: const TextStyle(color: AppTheme.muted, fontSize: 10.5, fontWeight: FontWeight.w600),
+          style: const TextStyle(color: AppTheme.muted, fontSize: 11, fontWeight: FontWeight.w600),
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
         ),

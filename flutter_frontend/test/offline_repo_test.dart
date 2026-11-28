@@ -4,14 +4,14 @@ import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hotel_manager/core/offline/offline_desk.dart';
-import 'package:hotel_manager/core/offline/offline_interceptor.dart';
-import 'package:hotel_manager/core/offline/offline_store.dart';
-import 'package:hotel_manager/data/api/api_service.dart';
-import 'package:hotel_manager/data/db/app_database.dart';
-import 'package:hotel_manager/data/repositories/billing_impl.dart';
-import 'package:hotel_manager/data/repositories/booking_impl.dart';
-import 'package:hotel_manager/domain/models/invoice.dart';
+import 'package:checkin_karo/core/offline/offline_desk.dart';
+import 'package:checkin_karo/core/offline/offline_interceptor.dart';
+import 'package:checkin_karo/core/offline/offline_store.dart';
+import 'package:checkin_karo/data/api/api_service.dart';
+import 'package:checkin_karo/data/db/app_database.dart';
+import 'package:checkin_karo/data/repositories/billing_impl.dart';
+import 'package:checkin_karo/data/repositories/booking_impl.dart';
+import 'package:checkin_karo/domain/models/invoice.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart' show ConflictAlgorithm;
 
 /// The same offline desk, but entered the way the app enters it: through the

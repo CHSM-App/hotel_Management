@@ -110,6 +110,11 @@ class IdProofFields extends StatelessWidget {
   final XFile? file;
   final ValueChanged<XFile?>? onFile;
 
+  /// Set when a document is already stored for this guest (picked from the
+  /// suggestions, or on the stay being edited): shows a View link instead of
+  /// asking for the photo again. A newly picked [file] still takes precedence.
+  final VoidCallback? onViewStored;
+
   /// Fields (name, mobile) that share the row with the ID trio when there is
   /// room for all of them; below that they sit on a row of their own above it.
   final List<Widget> leading;
@@ -126,6 +131,7 @@ class IdProofFields extends StatelessWidget {
     this.numberErrorText,
     this.file,
     this.onFile,
+    this.onViewStored,
   });
 
   /// One label style for all three columns, so their boxes start on one line
@@ -267,6 +273,27 @@ class IdProofFields extends StatelessWidget {
               PhotoThumb(
                 imageProvider: FileImage(File(file!.path)),
                 onRemove: () => onFile!(null),
+              )
+            else if (onViewStored != null)
+              Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: AppTheme.s8,
+                children: [
+                  const Icon(Icons.check_circle_rounded, size: 18, color: AppTheme.accent),
+                  const Text('On file'),
+                  TextButton.icon(
+                    onPressed: onViewStored,
+                    icon: const Icon(Icons.visibility_outlined, size: 18),
+                    label: const Text('View'),
+                  ),
+                  TextButton(
+                    onPressed: () async {
+                      final picked = await pickIdProofPhoto(context);
+                      if (picked != null) onFile!(picked);
+                    },
+                    child: const Text('Replace'),
+                  ),
+                ],
               )
             else if (wide)
               // A button the height of the fields beside it, not a 72px tile.

@@ -1,7 +1,11 @@
 import 'dart:async';
+import 'dart:ffi' hide Size;
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:ffi/ffi.dart';
+import 'package:win32/win32.dart';
+import 'package:flutter/services.dart' show MethodChannel, PlatformException;
 import 'package:print_bluetooth_thermal/print_bluetooth_thermal.dart';
 import 'package:universal_ble/universal_ble.dart';
 
@@ -15,6 +19,58 @@ bool get tcpSupported => true;
 /// settings; Windows talks BLE (Bluetooth Low Energy) and finds the printer by
 /// scanning, as the printer must be switched on and advertising.
 bool get bluetoothSupported => Platform.isAndroid || Platform.isWindows;
+
+/// USB: Android talks to a printer plugged in over OTG (id "vendor:product");
+/// Windows hands ESC/POS bytes to the spooler as a RAW job (id = printer name).
+bool get usbSupported => Platform.isAndroid || Platform.isWindows;
+
+const _usb = MethodChannel('checkin_karo/usb_printer');
+
+/// Android only; the Windows list comes from the installed printers.
+Future<List<BtDevice>> usbPrinters() async {
+  final list = await _usb.invokeListMethod<Map>('list') ?? const [];
+  return [for (final d in list) BtDevice('${d['name']}', '${d['id']}')];
+}
+
+/// RAW job: the driver's default datatype may be TEXT, which re-renders the
+/// bytes and ruins raster receipts, so the datatype is forced to RAW.
+void _writeRawWin32(String printerName, Uint8List bytes) {
+  using((arena) {
+    final handle = arena<HANDLE>();
+    if (OpenPrinter(printerName.toNativeUtf16(allocator: arena), handle, nullptr) == 0) {
+      throw ThermalPrintException('Windows printer "$printerName" not found. Check it is listed in Settings > Printers & scanners.');
+    }
+    try {
+      final doc = arena<DOC_INFO_1>();
+      doc.ref
+        ..pDocName = 'Receipt'.toNativeUtf16(allocator: arena)
+        ..pOutputFile = nullptr
+        ..pDatatype = 'RAW'.toNativeUtf16(allocator: arena);
+      if (StartDocPrinter(handle.value, 1, doc) == 0) {
+        throw const ThermalPrintException('Windows refused the print job.');
+      }
+      final buf = arena<Uint8>(bytes.length);
+      buf.asTypedList(bytes.length).setAll(0, bytes);
+      final written = arena<Uint32>();
+      final ok = WritePrinter(handle.value, buf, bytes.length, written) != 0;
+      EndDocPrinter(handle.value);
+      if (!ok || written.value != bytes.length) {
+        throw ThermalPrintException('The printer took ${written.value} of ${bytes.length} bytes.');
+      }
+    } finally {
+      ClosePrinter(handle.value);
+    }
+  });
+}
+
+Future<void> sendUsb(String id, Uint8List bytes) async {
+  if (Platform.isWindows) return _writeRawWin32(id, bytes);
+  try {
+    await _usb.invokeMethod('write', {'id': id, 'bytes': bytes});
+  } on PlatformException catch (e) {
+    throw ThermalPrintException(e.message ?? 'USB print failed.');
+  }
+}
 
 /// Send [bytes] to a network printer (ESC/POS over a raw TCP socket).
 Future<void> sendTcp(String host, int port, Uint8List bytes) async {

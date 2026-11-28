@@ -281,7 +281,7 @@ async function getCollectionsInPeriod(pool, lodgeId, fromDate, toDate) {
   // own total — a ROOM_FOOD stay pays one combined balance, and this report
   // is the room register, not the restaurant's.
   const balances = await period(pool.request()).query(`
-    SELECT i.id, i.balance_collected, i.balance_payment_method, ${stayPeriodCase},
+    SELECT i.id, i.balance_collected, i.credit_amount, i.balance_payment_method, ${stayPeriodCase},
            i.room_subtotal, i.food_subtotal, i.service_subtotal,
            i.bar_subtotal, i.bar_food_subtotal, i.bar_tax_amount, i.bar_food_tax_amount,
            i.cgst_amount, i.sgst_amount, i.food_cgst_amount, i.food_sgst_amount,
@@ -292,7 +292,7 @@ async function getCollectionsInPeriod(pool, lodgeId, fromDate, toDate) {
     WHERE i.lodge_id = @lodgeId
       AND i.status = 'ISSUED'
       AND b.status <> 'CANCELLED'
-      AND i.balance_collected > 0
+      AND (i.balance_collected > 0 OR i.credit_amount > 0)
       AND CAST(i.created_at AS DATE) BETWEEN @fromDate AND @toDate
   `);
 
@@ -366,6 +366,11 @@ async function getCollectionsInPeriod(pool, lodgeId, fromDate, toDate) {
   }
 
   let balanceCollected = 0;
+  let balanceCount = 0;
+  // Credit given on stay bills, split room/food/bar so the room register only carries its own share.
+  let roomCreditGiven = 0;
+  let foodCreditGiven = 0;
+  let barCreditGiven = 0;
   // The food share of balance_collected on a ROOM_FOOD invoice — reported
   // separately (see getBookingsReport's foodBalanceCollected) rather than
   // folded into this register, which is room-only throughout.
@@ -386,13 +391,29 @@ async function getCollectionsInPeriod(pool, lodgeId, fromDate, toDate) {
     // Bar orders on the stay bill come next; they are reported under Bar, not as room money.
     const barPart = round2(Math.min(amount - foodPart, figures.barBilled));
     const roomPart = round2(amount - foodPart - barPart);
-    balanceCollected = round2(balanceCollected + roomPart);
-    foodBalanceCollected = round2(foodBalanceCollected + foodPart);
-    for (const part of splitAcross(roomPart, balanceLines.get(String(row.id)), row.balance_payment_method)) {
-      add(part.method, 'balance', part.amount);
+    // Credit is the part of the balance nobody paid yet. It settles whatever cash left open, in the same
+    // order cash does — food, then bar, then room — so room cash + room credit lands on the room's share.
+    const credit = round2(Number(row.credit_amount ?? 0));
+    const foodCredit = round2(Math.min(credit, Math.max(0, foodBilled - foodPart)));
+    const barCredit = round2(Math.min(credit - foodCredit, Math.max(0, figures.barBilled - barPart)));
+    const roomCredit = round2(credit - foodCredit - barCredit);
+    roomCreditGiven = round2(roomCreditGiven + roomCredit);
+    foodCreditGiven = round2(foodCreditGiven + foodCredit);
+    barCreditGiven = round2(barCreditGiven + barCredit);
+    if (amount > 0) {
+      balanceCount += 1;
+      balanceCollected = round2(balanceCollected + roomPart);
+      foodBalanceCollected = round2(foodBalanceCollected + foodPart);
+      for (const part of splitAcross(roomPart, balanceLines.get(String(row.id)), row.balance_payment_method)) {
+        add(part.method, 'balance', part.amount);
+      }
+      file(row, 'balance', roomPart);
     }
-    file(row, 'balance', roomPart);
   }
+
+  // Money received later against bills put on credit: cash of THIS period, whenever the bill was written.
+  // Kept out of byPaymentMode / byStayPeriod — it is not for this period's stays — and reported by method.
+  const creditRecovered = await getCreditRecoveredInPeriod(pool, lodgeId, fromDate, toDate);
 
   // Summed on its own rather than through add()/file(): the charge was
   // tendered when the advance was, possibly split across methods, so filing
@@ -407,7 +428,7 @@ async function getCollectionsInPeriod(pool, lodgeId, fromDate, toDate) {
     advanceCollected,
     advanceCount,
     balanceCollected,
-    balanceCount: balances.recordset.length,
+    balanceCount,
     // The food share this register leaves out of balanceCollected/
     // totalCollected above — surfaced so the bookings summary can point to
     // it (and the Restaurant report can show it) rather than it just vanishing.
@@ -418,9 +439,51 @@ async function getCollectionsInPeriod(pool, lodgeId, fromDate, toDate) {
     cancellationChargesKept,
     cancellationChargeCount: cancellationCharges.recordset.length,
     totalCollected: round2(advanceCollected + balanceCollected + cancellationChargesKept),
+    // Billed but not paid yet: the room register's own share, and what is still owed overall.
+    creditGiven: roomCreditGiven,
+    foodCreditGiven,
+    barCreditGiven,
+    creditRecovered,
+    // Cash actually received in the period for rooms: collected at billing + earlier credit paid now.
+    totalCashReceived: round2(advanceCollected + balanceCollected + cancellationChargesKept + creditRecovered.rooms.total),
     byPaymentMode,
     byStayPeriod,
   };
+}
+
+const CREDIT_RECEIPT_METHODS = ['CASH', 'UPI', 'CARD', 'CHEQUE', 'BANK_TRANSFER'];
+
+// Payments received in the period against credit, by method and by what the bill was for. `rooms`
+// is the stay/room slice the bookings register reports; `all` is the whole property.
+async function getCreditRecoveredInPeriod(pool, lodgeId, fromDate, toDate) {
+  const result = await pool
+    .request()
+    .input('lodgeId', sql.BigInt, lodgeId)
+    .input('fromDate', sql.Date, fromDate)
+    .input('toDate', sql.Date, toDate)
+    .query(`
+      SELECT r.method, e.source_type, SUM(a.amount) AS amount
+      FROM dbo.credit_receipt_allocations a
+      JOIN dbo.credit_receipts r ON r.id = a.receipt_id
+      JOIN dbo.credit_entries e ON e.id = a.credit_entry_id
+      WHERE r.lodge_id = @lodgeId AND e.lodge_id = @lodgeId AND r.status = 'ACTIVE'
+        AND CAST(r.received_at AS DATE) BETWEEN @fromDate AND @toDate
+      GROUP BY r.method, e.source_type
+    `);
+  const blank = () => ({ total: 0, byMethod: Object.fromEntries(CREDIT_RECEIPT_METHODS.map((m) => [m, 0])) });
+  const rooms = blank();
+  const all = { ...blank(), bySource: {} };
+  for (const row of result.recordset) {
+    const amount = round2(Number(row.amount));
+    const put = (bucket) => {
+      bucket.total = round2(bucket.total + amount);
+      bucket.byMethod[row.method] = round2((bucket.byMethod[row.method] ?? 0) + amount);
+    };
+    put(all);
+    all.bySource[row.source_type] = round2((all.bySource[row.source_type] ?? 0) + amount);
+    if (row.source_type === 'ROOM') put(rooms);
+  }
+  return { rooms, all };
 }
 
 // How each stay in the register was paid — every tender behind its advance and
@@ -783,12 +846,17 @@ async function getBookingsReport(lodgeId, fromDate, toDate, billingSide = 'ALL')
              i.cgst_amount, i.sgst_amount, i.food_cgst_amount, i.food_sgst_amount,
              i.late_checkout_charge, i.discount_amount, i.food_discount_amount, i.bar_discount_amount,
              i.round_off, i.total_amount,
-             i.advance_paid, i.balance_collected, i.balance_payment_method
+             i.advance_paid, i.balance_collected, i.balance_payment_method,
+             i.credit_amount, i.credit_party_id,
+             (SELECT cp.name FROM dbo.credit_parties cp WHERE cp.id = i.credit_party_id AND cp.lodge_id = @lodgeId) AS credit_party_name,
+             (SELECT SUM(ce.amount - ce.paid_amount) FROM dbo.credit_entries ce
+              WHERE ce.invoice_id = i.invoice_id AND ce.lodge_id = @lodgeId AND ce.status <> 'VOID') AS credit_open
       FROM dbo.bookings b
       JOIN dbo.rooms r ON r.id = b.room_id
       JOIN dbo.room_categories c ON c.id = r.category_id
       OUTER APPLY (
-        SELECT TOP 1 invoice_number, document_type, billing_side, created_at,
+        SELECT TOP 1 id AS invoice_id, invoice_number, document_type, billing_side, created_at,
+               credit_amount, credit_party_id,
                room_subtotal, food_subtotal,
                service_subtotal, service_cgst_amount, service_sgst_amount,
                bar_subtotal, bar_food_subtotal, bar_tax_amount, bar_food_tax_amount,
@@ -839,6 +907,15 @@ async function getBookingsReport(lodgeId, fromDate, toDate, billingSide = 'ALL')
     const balanceCollectedRaw = billed ? Number(row.balance_collected ?? 0) : null;
     const foodBalanceCollected = billed ? round2(Math.min(balanceCollectedRaw, roomSide.foodBilled)) : null;
     const balanceCollected = billed ? round2(balanceCollectedRaw - foodBalanceCollected) : null;
+    // What was left on credit settles whatever cash left open, food first, then bar, then room, so the
+    // room side's own credit is what remains. A bill with no credit gives 0 and nothing below changes.
+    const creditTotal = billed ? round2(Number(row.credit_amount ?? 0)) : 0;
+    const barCash = billed ? round2(Math.min(Math.max(balanceCollectedRaw - foodBalanceCollected, 0), figures.barBilled)) : 0;
+    const foodCredit = billed ? round2(Math.min(creditTotal, Math.max(0, roomSide.foodBilled - foodBalanceCollected))) : 0;
+    const barCredit = billed ? round2(Math.min(creditTotal - foodCredit, Math.max(0, figures.barBilled - barCash))) : 0;
+    const roomCredit = billed ? round2(creditTotal - foodCredit - barCredit) : 0;
+    const creditOpenTotal = billed && row.credit_open != null ? Number(row.credit_open) : 0;
+    const roomCreditOutstanding = creditTotal > 0 ? round2((creditOpenTotal * roomCredit) / creditTotal) : 0;
     return {
       id: row.id,
       guestName: row.guest_name,
@@ -929,9 +1006,15 @@ async function getBookingsReport(lodgeId, fromDate, toDate, billingSide = 'ALL')
       // Left unpaid on the room side — 0 on a stay whose bill is settled.
       // Against roomSide.billed/balanceCollected rather than the bill's full
       // figures, so it reads consistently with everything else in this row.
+      // Credit given is not unpaid-and-forgotten: it is reported on its own below, so this stays 0 on a
+      // settled bill whether the guest paid in cash or the room's share went on credit.
       balanceDue: billed
-        ? round2(roomSide.billed - Number(row.advance_paid ?? 0) - balanceCollected)
+        ? round2(roomSide.billed - Number(row.advance_paid ?? 0) - balanceCollected - roomCredit)
         : null,
+      // Put on credit (this stay's room share), to whom, and how much of it is still unpaid today.
+      creditAmount: billed ? roomCredit : null,
+      creditParty: billed && creditTotal > 0 ? row.credit_party_name || null : null,
+      creditOutstanding: billed ? roomCreditOutstanding : null,
       createdAt: row.created_at,
     };
   });
@@ -963,6 +1046,9 @@ async function getBookingsReport(lodgeId, fromDate, toDate, billingSide = 'ALL')
     stayAdvance: 0,
     stayBalance: 0,
     stayBalanceDue: 0,
+    // Room-side credit on these stays' bills, and what of it is still unpaid.
+    stayCreditGiven: 0,
+    stayCreditOutstanding: 0,
   };
   const bills = emptyBillTotals();
   const byDocumentType = Object.fromEntries(DOCUMENT_TYPES.map((t) => [t, emptyBillTotals()]));
@@ -999,6 +1085,8 @@ async function getBookingsReport(lodgeId, fromDate, toDate, billingSide = 'ALL')
     summary.foodBilledAmount = round2(summary.foodBilledAmount + (booking.foodBilledAmount || 0));
     summary.stayBalance = round2(summary.stayBalance + booking.balanceCollected);
     summary.stayBalanceDue = round2(summary.stayBalanceDue + booking.balanceDue);
+    summary.stayCreditGiven = round2(summary.stayCreditGiven + (booking.creditAmount || 0));
+    summary.stayCreditOutstanding = round2(summary.stayCreditOutstanding + (booking.creditOutstanding || 0));
     addBill(bills, booking);
     if (!byDocumentType[booking.documentType]) byDocumentType[booking.documentType] = emptyBillTotals();
     addBill(byDocumentType[booking.documentType], booking);
@@ -1016,6 +1104,10 @@ async function getBookingsReport(lodgeId, fromDate, toDate, billingSide = 'ALL')
   summary.balanceCollected = collections.balanceCollected;
   summary.cancellationChargesKept = collections.cancellationChargesKept;
   summary.totalCollected = collections.totalCollected;
+  // Cash basis, rooms only: credit given in the period is not cash; credit recovered is cash.
+  summary.creditGiven = collections.creditGiven;
+  summary.creditRecovered = collections.creditRecovered.rooms.total;
+  summary.totalCashReceived = collections.totalCashReceived;
   // The food share of balanceCollected, left out of the room-only figures
   // above — shown as an aside here, same as foodBilledAmount, and it's what
   // the Restaurant report's room-service card reads.
@@ -1057,7 +1149,7 @@ async function getBookingsReport(lodgeId, fromDate, toDate, billingSide = 'ALL')
 const EVENT_STATUSES = ['DRAFT', 'CONFIRMED', 'SETTLED', 'CANCELLED'];
 
 function emptyEventTotals() {
-  return { count: 0, venueCharge: 0, cateringAmount: 0, addonsTotal: 0, discountAmount: 0, totalAmount: 0, advanceAmount: 0, balanceDue: 0 };
+  return { count: 0, venueCharge: 0, cateringAmount: 0, addonsTotal: 0, discountAmount: 0, totalAmount: 0, advanceAmount: 0, balanceDue: 0, creditAmount: 0, creditOutstanding: 0 };
 }
 
 function addEventTotals(totals, ev) {
@@ -1069,6 +1161,8 @@ function addEventTotals(totals, ev) {
   totals.totalAmount = round2(totals.totalAmount + ev.totalAmount);
   totals.advanceAmount = round2(totals.advanceAmount + ev.advanceAmount);
   totals.balanceDue = round2(totals.balanceDue + ev.balanceDue);
+  totals.creditAmount = round2(totals.creditAmount + (ev.creditAmount || 0));
+  totals.creditOutstanding = round2(totals.creditOutstanding + (ev.creditOutstanding || 0));
 }
 
 // A function belongs to the period it *starts* in, the same reading the
@@ -1098,11 +1192,15 @@ async function getEventsReport(lodgeId, fromDate, toDate) {
              e.total_amount, e.advance_amount, e.advance_payment_method,
              e.status, e.cancel_reason, e.refund_amount, e.cancellation_charge,
              v.name AS venue_name,
-             i.invoice_number, i.document_type, i.created_at AS invoice_created_at
+             i.invoice_number, i.document_type, i.created_at AS invoice_created_at,
+             i.credit_amount, i.balance_collected,
+             (SELECT cp.name FROM dbo.credit_parties cp WHERE cp.id = i.credit_party_id AND cp.lodge_id = @lodgeId) AS credit_party_name,
+             (SELECT SUM(ce.amount - ce.paid_amount) FROM dbo.credit_entries ce
+              WHERE ce.invoice_id = i.invoice_id AND ce.lodge_id = @lodgeId AND ce.status <> 'VOID') AS credit_open
       FROM dbo.event_bookings e
       JOIN dbo.event_venues v ON v.id = e.venue_id
       OUTER APPLY (
-        SELECT TOP 1 invoice_number, document_type, created_at
+        SELECT TOP 1 id AS invoice_id, invoice_number, document_type, created_at, credit_amount, credit_party_id, balance_collected
         FROM dbo.invoices
         WHERE event_booking_id = e.id AND status = 'ISSUED'
         ORDER BY created_at DESC
@@ -1114,6 +1212,9 @@ async function getEventsReport(lodgeId, fromDate, toDate) {
   const events = result.recordset.map((row) => {
     const advanceAmount = row.advance_amount != null ? Number(row.advance_amount) : 0;
     const totalAmount = Number(row.total_amount);
+    const invoiced = row.invoice_number != null;
+    const creditAmount = invoiced ? round2(Number(row.credit_amount ?? 0)) : 0;
+    const creditOutstanding = invoiced && row.credit_open != null ? round2(Number(row.credit_open)) : 0;
     return {
       id: row.id,
       eventType: row.event_type,
@@ -1133,7 +1234,14 @@ async function getEventsReport(lodgeId, fromDate, toDate) {
       totalAmount,
       advanceAmount,
       advancePaymentMethod: row.advance_payment_method || null,
-      balanceDue: round2(totalAmount - advanceAmount),
+      // Still to be paid: before billing, what the function will cost beyond the advance; once billed,
+      // only what was left on credit and not yet received (a settled bill is 0).
+      balanceDue: invoiced ? creditOutstanding : round2(totalAmount - advanceAmount),
+      // How a billed function was settled: cash at billing, credit, and who owes the credit.
+      collectedAtBilling: invoiced ? round2(Number(row.balance_collected ?? 0)) : null,
+      creditAmount: invoiced ? creditAmount : null,
+      creditParty: invoiced && creditAmount > 0 ? row.credit_party_name || null : null,
+      creditOutstanding: invoiced ? creditOutstanding : null,
       status: row.status,
       cancelReason: row.cancel_reason || null,
       refundAmount: row.refund_amount != null ? Number(row.refund_amount) : null,
@@ -1466,6 +1574,25 @@ async function getFoodOrdersReport(lodgeId, fromDate, toDate) {
     for (const row of itemsResult.recordset) itemCounts.set(String(row.order_id), Number(row.qty));
   }
 
+  // Bar drinks ordered on these restaurant orders are restaurant sales: counted with the order
+  // they were ordered on (cancelled drinks and cancelled bar orders are left out).
+  const drinksByOrder = new Map();
+  if (orderIds.length > 0) {
+    const drinksRequest = pool.request().input('lodgeId', sql.BigInt, lodgeId);
+    orderIds.forEach((id, i) => drinksRequest.input(`d${i}`, sql.BigInt, id));
+    const drinksResult = await drinksRequest.query(`
+      SELECT bo.restaurant_order_id AS food_order_id, SUM(bi.quantity) AS qty, SUM(bi.line_total) AS amount
+      FROM dbo.bar_orders bo
+      JOIN dbo.bar_order_items bi ON bi.order_id = bo.id AND bi.is_cancelled = 0
+      WHERE bo.lodge_id = @lodgeId AND bo.status <> 'CANCELLED'
+        AND bo.restaurant_order_id IN (${orderIds.map((_, i) => `@d${i}`).join(', ')})
+      GROUP BY bo.restaurant_order_id
+    `);
+    for (const row of drinksResult.recordset) {
+      drinksByOrder.set(String(row.food_order_id), { qty: Number(row.qty), amount: round2(Number(row.amount)) });
+    }
+  }
+
   // Items sold: the same orders as the register above (restaurant only, no bar-linked
   // food), less cancelled orders and voided bills - what was actually sold.
   const itemsSold = await pool
@@ -1485,6 +1612,25 @@ async function getFoodOrdersReport(lodgeId, fromDate, toDate) {
       ORDER BY SUM(it.line_total) DESC, it.item_name
     `);
 
+  const drinksSold = await pool
+    .request()
+    .input('lodgeId', sql.BigInt, lodgeId)
+    .input('fromDate', sql.Date, fromDate)
+    .input('toDate', sql.Date, toDate)
+    .query(`
+      SELECT bi.item_name, bi.size_label, SUM(bi.quantity) AS qty, SUM(bi.line_total) AS amount
+      FROM dbo.bar_order_items bi
+      JOIN dbo.bar_orders bo ON bo.id = bi.order_id
+      JOIN dbo.food_orders o ON o.id = bo.restaurant_order_id
+      LEFT JOIN dbo.invoices i ON i.id = o.invoice_id
+      WHERE o.lodge_id = @lodgeId AND o.order_date BETWEEN @fromDate AND @toDate
+        AND o.bar_order_id IS NULL AND o.status <> 'CANCELLED'
+        AND bo.status <> 'CANCELLED' AND bi.is_cancelled = 0
+        AND (i.id IS NULL OR i.status <> 'VOID')
+      GROUP BY bi.item_name, bi.size_label
+      ORDER BY SUM(bi.line_total) DESC, bi.item_name
+    `);
+
   const allOrders = result.recordset.map((row) => ({
     id: row.id,
     orderNumber: row.order_number,
@@ -1495,8 +1641,10 @@ async function getFoodOrdersReport(lodgeId, fromDate, toDate) {
     guestName: row.guest_name || null,
     guestPhone: row.guest_phone || null,
     status: row.status,
-    itemCount: itemCounts.get(String(row.id)) || 0,
-    subtotal: Number(row.subtotal),
+    itemCount: (itemCounts.get(String(row.id)) || 0) + (drinksByOrder.get(String(row.id))?.qty || 0),
+    // Dishes plus any bar drinks ordered on this order.
+    drinksTotal: drinksByOrder.get(String(row.id))?.amount || 0,
+    subtotal: round2(Number(row.subtotal) + (drinksByOrder.get(String(row.id))?.amount || 0)),
     placedAt: row.placed_at,
     deliveredAt: row.delivered_at || null,
     cancelledAt: row.cancelled_at || null,
@@ -1577,12 +1725,23 @@ async function getFoodOrdersReport(lodgeId, fromDate, toDate) {
       onStayBillValue,
     },
     orders,
-    byItem: itemsSold.recordset.map((r) => ({
-      name: r.item_name,
-      portion: r.portion_label || '',
-      quantity: Number(r.qty),
-      amount: round2(Number(r.amount)),
-    })),
+    byItem: [
+      ...itemsSold.recordset.map((r) => ({
+        name: r.item_name,
+        portion: r.portion_label || '',
+        quantity: Number(r.qty),
+        amount: round2(Number(r.amount)),
+        kind: 'FOOD',
+      })),
+      // Bar drinks ordered on restaurant orders.
+      ...drinksSold.recordset.map((r) => ({
+        name: r.item_name,
+        portion: r.size_label || '',
+        quantity: Number(r.qty),
+        amount: round2(Number(r.amount)),
+        kind: 'DRINK',
+      })),
+    ].sort((a, b) => b.amount - a.amount),
   };
 }
 
@@ -1838,6 +1997,22 @@ async function getAnalyticsOverview(lodgeId, fromDate, toDate, compareMode = 'pr
   const paymentMix = [...PAYMENT_METHODS, 'UNRECORDED']
     .filter((m) => paymentMixByMethod.has(m))
     .map((method) => ({ method, amount: paymentMixByMethod.get(method) }));
+
+  // What was billed but left on credit in the same period, so the mix still adds up to the bills written:
+  // cash + UPI + card + credit. Shown as its own slice; it is not money received.
+  const creditMixResult = await pool
+    .request()
+    .input('lodgeId', sql.BigInt, lodgeId)
+    .input('fromDate', sql.Date, fromDate)
+    .input('toDate', sql.Date, toDate)
+    .query(`
+      SELECT COALESCE(SUM(credit_amount), 0) AS amount
+      FROM dbo.invoices
+      WHERE lodge_id = @lodgeId AND status = 'ISSUED' AND credit_amount > 0
+        AND CAST(created_at AS DATE) BETWEEN @fromDate AND @toDate
+    `);
+  const creditMix = round2(Number(creditMixResult.recordset[0]?.amount ?? 0));
+  if (creditMix > 0) paymentMix.push({ method: 'CREDIT', amount: creditMix });
 
   const topGuestsResult = await pool
     .request()

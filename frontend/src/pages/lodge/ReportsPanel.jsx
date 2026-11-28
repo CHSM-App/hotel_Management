@@ -833,6 +833,7 @@ export default function ReportsPanel({ lodge, permissions = [], only = null }) {
       advanceAmount: (ev) => ev.advanceAmount,
       totalAmount: (ev) => ev.totalAmount,
       balanceDue: (ev) => ev.balanceDue,
+      creditAmount: (ev) => ev.creditAmount || 0,
     }),
     []
   );
@@ -1229,12 +1230,30 @@ export default function ReportsPanel({ lodge, permissions = [], only = null }) {
                     </span>
                   </div>
                 )}
+                {/* Money that came in this period for bills written earlier on credit. It is cash of
+                    this period, so it is part of Total received; credit given is not. */}
+                {Number(bookings.summary.creditRecovered) > 0 && (
+                  <div className="reports-panel__stat reports-panel__stat--positive">
+                    <span className="reports-panel__stat-label">Credit recovered</span>
+                    <span className="reports-panel__stat-value">
+                      {formatPrice(bookings.summary.creditRecovered)}
+                    </span>
+                  </div>
+                )}
                 <div className="reports-panel__stat reports-panel__stat--accent">
                   <span className="reports-panel__stat-label">Total received</span>
                   <span className="reports-panel__stat-value">
-                    {formatPrice(bookings.summary.collections.totalCollected)}
+                    {formatPrice(bookings.summary.totalCashReceived ?? bookings.summary.collections.totalCollected)}
                   </span>
                 </div>
+                {Number(bookings.summary.creditGiven) > 0 && (
+                  <div className="reports-panel__stat reports-panel__stat--warning">
+                    <span className="reports-panel__stat-label">Billed on credit (not received)</span>
+                    <span className="reports-panel__stat-value">
+                      {formatPrice(bookings.summary.creditGiven)}
+                    </span>
+                  </div>
+                )}
               </div>
 
               {downloadError && <p className="reports-panel__hint reports-panel__hint--error">{downloadError}</p>}
@@ -1868,6 +1887,7 @@ export default function ReportsPanel({ lodge, permissions = [], only = null }) {
                           <SortTh label="Status" sortKey="status" sort={eventSort} onSort={toggleEventSort} />
                           <SortTh label="Advance" sortKey="advanceAmount" sort={eventSort} onSort={toggleEventSort} />
                           <SortTh label="Total" sortKey="totalAmount" sort={eventSort} onSort={toggleEventSort} />
+                          <SortTh label="On credit" sortKey="creditAmount" sort={eventSort} onSort={toggleEventSort} />
                           <SortTh label="Balance due" sortKey="balanceDue" sort={eventSort} onSort={toggleEventSort} />
                         </tr>
                       </thead>
@@ -1899,6 +1919,15 @@ export default function ReportsPanel({ lodge, permissions = [], only = null }) {
                             </td>
                             <td>{ev.advanceAmount ? formatPrice(ev.advanceAmount) : '—'}</td>
                             <td>{formatPrice(ev.totalAmount)}</td>
+                            <td>
+                              {ev.creditAmount ? formatPrice(ev.creditAmount) : '—'}
+                              {ev.creditParty && (
+                                <>
+                                  <br />
+                                  <span className="reports-panel__muted">{ev.creditParty}</span>
+                                </>
+                              )}
+                            </td>
                             <td>{ev.balanceDue ? formatPrice(ev.balanceDue) : '—'}</td>
                           </tr>
                         ))}
@@ -2420,9 +2449,9 @@ export default function ReportsPanel({ lodge, permissions = [], only = null }) {
                       </thead>
                       <tbody>
                         {foodOrders.byItem.map((i, n) => (
-                          <tr key={`${i.name}|${i.portion}`}>
+                          <tr key={`${i.kind}|${i.name}|${i.portion}`}>
                             <td>{n + 1}</td>
-                            <td>{i.name}</td>
+                            <td>{i.name}{i.kind === 'DRINK' && <small> (drink)</small>}</td>
                             <td>{i.portion || '—'}</td>
                             <td className="dash-table__num">{i.quantity}</td>
                             <td className="dash-table__num">{formatPrice(i.amount)}</td>

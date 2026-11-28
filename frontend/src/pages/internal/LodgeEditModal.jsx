@@ -20,7 +20,7 @@ const ADDONS = [
   // Rooms or event venues: either gives these two something to look after.
   { key: 'hasHousekeeping', feature: FEATURES.find((f) => f.key === 'housekeeping'), needsRooms: true, orEvents: true },
   { key: 'hasLaundry', feature: FEATURES.find((f) => f.key === 'laundry'), needsRooms: true, orEvents: true },
-  { key: 'hasBar', feature: FEATURES.find((f) => f.key === 'bar') },
+  { key: 'hasBar', feature: FEATURES.find((f) => f.key === 'barMenu') },
 ];
 
 const GSTIN_PATTERN = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/;

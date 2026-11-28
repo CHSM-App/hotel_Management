@@ -160,7 +160,7 @@ export default function LodgeRegistration() {
     { key: 'otherServices', formKey: 'hasOtherServices', feature: FEATURES.find((f) => f.key === 'otherServices'), needsRooms: true },
     { key: 'housekeeping', formKey: 'hasHousekeeping', feature: FEATURES.find((f) => f.key === 'housekeeping'), needsRooms: true, orEvents: true },
     { key: 'laundry', formKey: 'hasLaundry', feature: FEATURES.find((f) => f.key === 'laundry'), needsRooms: true, orEvents: true },
-    { key: 'bar', formKey: 'hasBar', feature: FEATURES.find((f) => f.key === 'bar') },
+    { key: 'barMenu', formKey: 'hasBar', feature: FEATURES.find((f) => f.key === 'barMenu') },
   ];
   const baseFeatures = FEATURES.filter((f) => !ADDONS.some((a) => a.key === f.key));
 
@@ -264,7 +264,7 @@ export default function LodgeRegistration() {
     <div className="reg-shell">
       <header className="reg-topbar">
         <div>
-          <div className="reg-topbar__mark">Lodge Management System</div>
+          <div className="reg-topbar__mark">Checkin Karo</div>
           <div className="reg-topbar__eyebrow">
             Vengurla Tech admin{session?.name ? ` · ${session.name}` : ''}
           </div>

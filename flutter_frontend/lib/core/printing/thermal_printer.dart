@@ -30,8 +30,14 @@ class ThermalPrinterService {
   static List<PrinterTransport> get available => [
     if (windowsSupported) PrinterTransport.windows,
     if (networkSupported) PrinterTransport.network,
+    if (usbSupported) PrinterTransport.usb,
     if (bluetoothSupported) PrinterTransport.bluetooth,
   ];
+
+  static bool get usbSupported => raw.usbSupported;
+  static Future<List<BtDevice>> usbDevices() async => windowsSupported
+      ? [for (final p in await windowsPrinters()) BtDevice(p.name, p.name)]
+      : raw.usbPrinters();
 
   static Future<List<Printer>> windowsPrinters() async {
     final list = await Printing.listPrinters();
@@ -71,6 +77,8 @@ class ThermalPrinterService {
           await raw.sendTcp(hp.host, hp.port, await escposBytes(c, doc));
         case PrinterTransport.bluetooth:
           await raw.sendBluetooth(c.address, await escposBytes(c, doc));
+        case PrinterTransport.usb:
+          await raw.sendUsb(c.address, await escposBytes(c, doc));
         case PrinterTransport.none:
           throw const ThermalPrintException('No printer is set up yet.');
       }

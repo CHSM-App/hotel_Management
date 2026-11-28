@@ -114,6 +114,27 @@ const ACTION_LABEL = {
   CANCELLED: 'Cancel',
 };
 
+// Material glyphs, same vocabulary as the Flutter app's action buttons.
+const ICON_PATH = {
+  bill: 'M19.5 3.5 18 2l-1.5 1.5L15 2l-1.5 1.5L12 2l-1.5 1.5L9 2 7.5 3.5 6 2v14H3v3c0 1.66 1.34 3 3 3h12c1.66 0 3-1.34 3-3V2l-1.5 1.5zM19 19c0 .55-.45 1-1 1s-1-.45-1-1v-3H8V5h11v14zM9 7h6v2H9zm7 0h2v2h-2zm-7 3h6v2H9zm7 0h2v2h-2z',
+  room: 'M7 13c1.66 0 3-1.34 3-3S8.66 7 7 7s-3 1.34-3 3 1.34 3 3 3zm12-6h-8v7H3V5H1v15h2v-3h18v3h2v-9c0-2.21-1.79-4-4-4z',
+  edit: 'M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a.996.996 0 0 0 0-1.41l-2.34-2.34a.996.996 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z',
+  cancel: 'M12 2C6.47 2 2 6.47 2 12s4.47 10 10 10 10-4.47 10-10S17.53 2 12 2zm5 13.59L15.59 17 12 13.41 8.41 17 7 15.59 10.59 12 7 8.41 8.59 7 12 10.59 15.41 7 17 8.41 13.41 12 17 15.59z',
+  done: 'M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z',
+  accept: 'M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z',
+  cook: 'M13.5.67s.74 2.65.74 4.8c0 2.06-1.35 3.73-3.41 3.73-2.07 0-3.63-1.67-3.63-3.73l.03-.36C5.21 7.51 4 10.62 4 14c0 4.42 3.58 8 8 8s8-3.58 8-8C20 8.61 17.41 3.8 13.5.67zM11.71 19c-1.78 0-3.22-1.4-3.22-3.14 0-1.62 1.05-2.76 2.81-3.12 1.77-.36 3.6-1.21 4.62-2.58.39 1.29.59 2.65.59 4.04 0 2.65-2.15 4.8-4.8 4.8z',
+};
+const STATUS_ICON = { QUEUED: 'accept', PREPARING: 'cook', READY: 'done', DELIVERED: 'done', CANCELLED: 'cancel' };
+// Icon-only: the label lives in the tooltip / screen-reader name.
+export function BtnIcon({ name, label }) {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" role="img" aria-label={label} style={{ flex: 'none' }}>
+      <title>{label}</title>
+      <path d={ICON_PATH[name]} />
+    </svg>
+  );
+}
+
 function elapsedLabel(placedAt, now) {
   const minutes = Math.max(0, Math.floor((now - new Date(placedAt).getTime()) / 60000));
   if (minutes < 60) return `${minutes} min`;
@@ -122,6 +143,20 @@ function elapsedLabel(placedAt, now) {
 }
 
 // Where the order went, in the words the staff use for it.
+// Bar drinks ordered on a restaurant order: read-only lines (the bar serves them, the kitchen
+// never sees them), billed on this order's bill.
+function drinkLis(order, showPrices) {
+  return (order.drinkItems || []).map((d) => (
+    <li key={`drink-${d.id}`}>
+      <div className="order-card__item">
+        <span className="order-card__qty">{d.quantity}×</span>
+        <span className="order-card__item-name">{d.name} {d.size} <small>(drink)</small></span>
+        {showPrices && <span className="order-card__item-price">{formatPrice(d.lineTotal)}</span>}
+      </div>
+    </li>
+  ));
+}
+
 // A ticket read by course: dishes grouped under their menu section (Starters,
 // Main Course…), each section a collapsible dropdown. An order from one
 // section only is shown as a plain list. `renderLi` returns one <li>.
@@ -278,7 +313,7 @@ function playChime(audioContext) {
 }
 
 // Spreadsheet (a dense record) or cards — one at a time.
-function ViewToggle({ view, onChange }) {
+export function ViewToggle({ view, onChange }) {
   return (
     <div className="order-history__filters" role="group" aria-label="View">
       {[
@@ -312,7 +347,7 @@ const printOrderKot = (lodge, o, title = 'KOT') =>
     note: o.note, time: o.placedAt, items: (o.items || []).map((i) => ({ name: i.name, qty: i.quantity })),
   }) || window.alert('Allow pop-ups to print the KOT.');
 
-export default function OrdersPanel({ lodge, permissions = [], view: viewProp = null, onViewChange = null, hideTabs = false, onPendingChange = null, toolsHost = null }) {
+export default function OrdersPanel({ lodge, permissions = [], view: viewProp = null, onViewChange = null, hideTabs = false, onPendingChange = null, toolsHost = null, hideTake = false, listView: listViewProp = null }) {
   const session = getSession();
   // Which half of this screen a role actually gets: orders.manage is view,
   // accept and cancel; orders.cook is the kitchen's own job of actually
@@ -392,7 +427,9 @@ export default function OrdersPanel({ lodge, permissions = [], view: viewProp = 
   };
   const [editing, setEditing] = useState(null);
   // Spreadsheet or cards; shared so the captain's queue can keep the toggle in the toolbar.
-  const [listView, setListView] = useState('sheet');
+  const [ownListView, setListView] = useState('sheet');
+  // A parent that shows both sides owns one toggle for them (listViewProp); on its own the panel has its own.
+  const listView = listViewProp ?? ownListView;
 
   const load = useCallback(async () => {
     try {
@@ -599,6 +636,7 @@ export default function OrdersPanel({ lodge, permissions = [], view: viewProp = 
               </li>
             );
           })}
+        {drinkLis(order, showPrices)}
         </ul>
 
         {order.note && <div className="order-card__note">“{order.note}”</div>}
@@ -623,6 +661,11 @@ export default function OrdersPanel({ lodge, permissions = [], view: viewProp = 
           {canRoom(order) && (
             <button type="button" className="order-btn order-btn--cancel" disabled={busyId === order.id} onClick={() => setRoomOrder(order)}>
               Add to room bill
+            </button>
+          )}
+          {canTakeOrders && !order.billed && order.status !== 'CANCELLED' && (
+            <button type="button" className="order-btn" disabled={busyId === order.id} onClick={() => setEditing(order)}>
+              Edit order
             </button>
           )}
           {visibleStatuses.map((status) => (
@@ -788,12 +831,17 @@ export default function OrdersPanel({ lodge, permissions = [], view: viewProp = 
                   <div className="history-table__actions-inner">
                     {canIssue(order) && (
                       <button type="button" className="history-table__btn history-table__btn--primary" disabled={busyId === order.id} onClick={() => issueBill(order)}>
-                        Issue bill
+                        <BtnIcon name="bill" label="Issue bill" />
                       </button>
                     )}
                     {canRoom(order) && (
                       <button type="button" className="history-table__btn" disabled={busyId === order.id} onClick={() => setRoomOrder(order)}>
-                        Add to room bill
+                        <BtnIcon name="room" label="Add to room bill" />
+                      </button>
+                    )}
+                    {canTakeOrders && !order.billed && order.status !== 'CANCELLED' && (
+                      <button type="button" className="history-table__btn" disabled={busyId === order.id} onClick={() => setEditing(order)}>
+                        <BtnIcon name="edit" label="Edit order" />
                       </button>
                     )}
                     {visibleStatuses.map((status) => (
@@ -805,7 +853,7 @@ export default function OrdersPanel({ lodge, permissions = [], view: viewProp = 
                         title={status === 'READY' && !allReady ? 'Tick every dish first' : undefined}
                         onClick={() => move(order, status)}
                       >
-                        {ACTION_LABEL[status]}
+                        <BtnIcon name={STATUS_ICON[status]} label={ACTION_LABEL[status]} />
                       </button>
                     ))}
                   </div>
@@ -842,6 +890,24 @@ export default function OrdersPanel({ lodge, permissions = [], view: viewProp = 
                       </td>
                     </tr>
                   ))
+                : []),
+              ...(isOpen && (order.drinkItems || []).length > 0
+                ? [
+                    <tr key={`${order.id}-drinks`} className="queue-sub">
+                      <td />
+                      <td colSpan={8}>
+                        <div className="queue-sub__row">
+                          <span className="queue-sub__tag">Drinks (bar)</span>
+                          {order.drinkItems.map((d) => (
+                            <span key={d.id} className="history-table__item">
+                              {d.quantity}× {d.name} {d.size}
+                              {showPrices && <span className="queue-sub__price">{formatPrice(d.lineTotal)}</span>}
+                            </span>
+                          ))}
+                        </div>
+                      </td>
+                    </tr>,
+                  ]
                 : []),
             ];
           })}
@@ -917,7 +983,7 @@ export default function OrdersPanel({ lodge, permissions = [], view: viewProp = 
 
         {(toolsHost ? (node) => createPortal(node, toolsHost) : (node) => node)(
         <div className="orders-panel__tools">
-          {(view === 'ACTIVE' || view === 'QUEUE' || view === 'HISTORY') && (
+          {listViewProp == null && (view === 'ACTIVE' || view === 'QUEUE' || view === 'HISTORY') && (
             <ViewToggle view={listView} onChange={setListView} />
           )}
           {(canWorkQueue || canTakeOrders) && (!soundOn ? (
@@ -938,7 +1004,7 @@ export default function OrdersPanel({ lodge, permissions = [], view: viewProp = 
               🔔 Sound on
             </button>
           ))}
-          {canTakeOrders && (
+          {canTakeOrders && !hideTake && (
             <button
               type="button"
               className="btn-accent"
@@ -2034,7 +2100,8 @@ function renderCaptainCard(order, { canDeliver, showPrices, onEdit, deliver, del
             </li>
           );
         })}
-      </ul>
+      {drinkLis(order, showPrices)}
+        </ul>
 
       {order.note && <div className="order-card__note">“{order.note}”</div>}
 

@@ -165,8 +165,8 @@ class _GuestLaundryTabState extends ConsumerState<GuestLaundryTab> {
                     onDeliver: () => _confirmDeliver(o),
                     onCancel: () => _confirmCancel(o),
                   ),
-                if (_filter == 'WASH') const Padding(padding: EdgeInsets.only(top: 4), child: Text('Tap Receive when the clothes come back from the wash.', style: TextStyle(color: AppTheme.muted, fontSize: 11.5))),
-                if (_filter == 'BACK') const Padding(padding: EdgeInsets.only(top: 4), child: Text('Hand over when the guest collects. It adds the charge to Room billing → Services to bill.', style: TextStyle(color: AppTheme.muted, fontSize: 11.5))),
+                if (_filter == 'WASH') const Padding(padding: EdgeInsets.only(top: 4), child: Text('Tap Receive when the clothes come back from the wash.', style: TextStyle(color: AppTheme.muted, fontSize: 12))),
+                if (_filter == 'BACK') const Padding(padding: EdgeInsets.only(top: 4), child: Text('Hand over when the guest collects. It adds the charge to Room billing → Services to bill.', style: TextStyle(color: AppTheme.muted, fontSize: 12))),
               ],
             ],
           ),
@@ -217,7 +217,7 @@ class _OrderCard extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
                 decoration: BoxDecoration(color: AppTheme.accent.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(999)),
-                child: Text('#${order.tagNumber}', style: const TextStyle(color: AppTheme.accent, fontWeight: FontWeight.w800, fontSize: 10.5)),
+                child: Text('#${order.tagNumber}', style: const TextStyle(color: AppTheme.accent, fontWeight: FontWeight.w700, fontSize: 11)),
               ),
               const SizedBox(width: AppTheme.s8 - 2),
               Expanded(
@@ -248,7 +248,7 @@ class _OrderCard extends StatelessWidget {
             children: [
               Text('${order.pieces} ${order.pieces == 1 ? 'piece' : 'pieces'} · ${formatPrice(order.total)}', style: const TextStyle(color: AppTheme.muted, fontSize: 11)),
               const Spacer(),
-              Text(formatDateTime(order.receivedAt), style: const TextStyle(color: AppTheme.muted, fontSize: 10.5)),
+              Text(formatDateTime(order.receivedAt), style: const TextStyle(color: AppTheme.muted, fontSize: 11)),
             ],
           ),
           if (order.isOpen) ...[
@@ -427,7 +427,7 @@ class _OrderHeaderCell extends StatelessWidget {
           textAlign: alignStart ? TextAlign.left : TextAlign.center,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: const TextStyle(color: Colors.black, fontSize: 10, fontWeight: FontWeight.w800, letterSpacing: 0.3),
+          style: const TextStyle(color: Colors.black, fontSize: 10, fontWeight: FontWeight.w700, letterSpacing: 0.3),
         ),
       ),
     );
@@ -466,7 +466,7 @@ class _SortableOrderHeaderCell extends StatelessWidget {
                   style: TextStyle(
                     color: sortDir != null ? AppTheme.accent : Colors.black,
                     fontSize: 10,
-                    fontWeight: FontWeight.w800,
+                    fontWeight: FontWeight.w700,
                     letterSpacing: 0.3,
                   ),
                 ),
@@ -518,7 +518,7 @@ class _OrderTableRow extends StatelessWidget {
       s,
       maxLines: alignStart ? 2 : 1,
       overflow: TextOverflow.ellipsis,
-      style: style ?? const TextStyle(color: AppTheme.text, fontSize: 12.5),
+      style: style ?? const TextStyle(color: AppTheme.text, fontSize: 13),
     );
 
     return Container(
@@ -529,20 +529,20 @@ class _OrderTableRow extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          cell(_OrderTable._tagW, text('#${order.tagNumber}', style: const TextStyle(color: AppTheme.accent, fontWeight: FontWeight.w800, fontSize: 12.5))),
+          cell(_OrderTable._tagW, text('#${order.tagNumber}', style: const TextStyle(color: AppTheme.accent, fontWeight: FontWeight.w700, fontSize: 13))),
           cell(
             _OrderTable._guestW,
             alignStart: true,
             text(
               '${order.guestName.isEmpty ? 'Walk-in' : order.guestName}${order.roomNumber != null ? ' · Room ${order.roomNumber}' : ''}',
               alignStart: true,
-              style: const TextStyle(color: AppTheme.heading, fontWeight: FontWeight.w700, fontSize: 12.5),
+              style: const TextStyle(color: AppTheme.heading, fontWeight: FontWeight.w700, fontSize: 13),
             ),
           ),
           cell(_OrderTable._itemsW, alignStart: true, text(order.items.map((i) => '${i.name} ×${i.quantity}').join(', '), alignStart: true)),
           cell(_OrderTable._piecesW, text('${order.pieces}')),
-          cell(_OrderTable._totalW, text(formatPrice(order.total), style: const TextStyle(color: AppTheme.heading, fontWeight: FontWeight.w700, fontSize: 12.5))),
-          cell(_OrderTable._whenW, text(formatDateTime(order.receivedAt), style: const TextStyle(color: AppTheme.muted, fontSize: 11.5))),
+          cell(_OrderTable._totalW, text(formatPrice(order.total), style: const TextStyle(color: AppTheme.heading, fontWeight: FontWeight.w700, fontSize: 13))),
+          cell(_OrderTable._whenW, text(formatDateTime(order.receivedAt), style: const TextStyle(color: AppTheme.muted, fontSize: 12))),
           cell(_OrderTable._statusW, StatusPill(label: statusLabel, color: statusColor)),
           cell(
             _OrderTable._actionsW,

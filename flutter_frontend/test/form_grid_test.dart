@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hotel_manager/widgets/form_grid.dart';
+import 'package:checkin_karo/widgets/form_grid.dart';
 
 Future<void> _pump(WidgetTester t, double width) async {
   t.view.physicalSize = Size(width, 900);

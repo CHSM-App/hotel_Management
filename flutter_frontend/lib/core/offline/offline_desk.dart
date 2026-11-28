@@ -522,11 +522,12 @@ class OfflineDesk {
     required num discountAmount,
     String? discountReason,
     required BillSettle? settle,
+    List<Map<String, dynamic>> extraCharges = const [],
     Map<String, dynamic>? cachedRaw,
   }) async {
     final ref = await _need();
     final stay = await _stayRaw(id, cachedRaw);
-    final json = _previewJson(ref, stay, includeLateCheckout, discountAmount, settle);
+    final json = _previewJson(ref, stay, includeLateCheckout, discountAmount, settle, extraCharges);
     return BillPreview.fromJson(json);
   }
 
@@ -536,6 +537,7 @@ class OfflineDesk {
     bool includeLate,
     num discount,
     BillSettle? settle,
+    List<Map<String, dynamic>> extraCharges,
   ) {
     if (settle == null) {
       throw OfflineUnavailable.because('Re-issuing a bill needs a connection.');
@@ -577,6 +579,7 @@ class OfflineDesk {
     final bill = priceStayBill(
       grossNights: grossNights,
       lateCheckoutCharge: lateTotal,
+      extraChargesTotal: extraCharges.fold<num>(0, (s, c) => s + ((c['amount'] as num?) ?? 0)),
       includeLateCheckout: includeLate,
       discountAmount: discount,
       slabs: ref.slabs,
@@ -607,6 +610,7 @@ class OfflineDesk {
       'nightsSubtotal': bill.nightsSubtotal,
       'roomCharges': room['roomCharges'] ?? const [],
       'lateCheckoutCharge': bill.grossLate,
+      'extraCharges': extraCharges,
       'discountBase': bill.grossSubtotal,
       'discountAmount': bill.discount,
       'lateCheckoutAgreed': lateTotal,
@@ -652,6 +656,9 @@ class OfflineDesk {
       body['includeLateCheckout'] != false,
       (body['discountAmount'] as num?) ?? 0,
       settle,
+      [
+        for (final c in (body['extraCharges'] as List? ?? const [])) (c as Map).cast<String, dynamic>(),
+      ],
     );
     final side = (ref.isGstRegistered ? preview['gst'] : preview['nonGst']) as Map<String, dynamic>;
 
@@ -698,6 +705,7 @@ class OfflineDesk {
       'nightsSubtotal': preview['nightsSubtotal'],
       'roomCharges': preview['roomCharges'],
       'lateCheckoutCharge': preview['lateCheckoutCharge'],
+      'extraCharges': preview['extraCharges'],
       'roomSubtotal': side['subtotal'],
       'cgstAmount': side['cgstAmount'],
       'sgstAmount': side['sgstAmount'],

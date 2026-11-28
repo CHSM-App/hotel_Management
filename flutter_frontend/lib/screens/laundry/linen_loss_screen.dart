@@ -117,7 +117,7 @@ class _LinenLossScreenState extends ConsumerState<LinenLossScreen> {
                         const SizedBox(height: AppTheme.s8),
                         Text(
                           '${selected.clean} clean and in the store — a loss can only be taken from these.',
-                          style: const TextStyle(color: AppTheme.muted, fontSize: 11.5),
+                          style: const TextStyle(color: AppTheme.muted, fontSize: 12),
                         ),
                       ],
                       const SectionDivider(),
@@ -131,7 +131,7 @@ class _LinenLossScreenState extends ConsumerState<LinenLossScreen> {
                       const SizedBox(height: AppTheme.s16),
                       Row(
                         children: [
-                          const Text('How many', style: TextStyle(color: AppTheme.text, fontSize: 13.5)),
+                          const Text('How many', style: TextStyle(color: AppTheme.text, fontSize: 14)),
                           const Spacer(),
                           CountStepper(
                             value: _quantity,

@@ -9,8 +9,9 @@ import '../../widgets/format.dart';
 import '../../widgets/neu.dart';
 import '../theme.dart';
 import 'bill_receipt_screen.dart';
+import 'bill_credit_section.dart';
 import 'bill_ui.dart';
-import 'issue_bill_screen.dart' show DiscountSection;
+import 'issue_bill_screen.dart' show DiscountSection, ExtraChargesCard;
 
 /// The food side of billing: a table, a room, or a takeaway with delivered
 /// food nobody has paid for. Same shape as [IssueBillScreen] — what it says,
@@ -113,6 +114,8 @@ class _Body extends ConsumerWidget {
                           '${item.quantity} × ${formatPrice(item.unitPrice)}',
                       value: item.lineTotal,
                     ),
+                  for (final c in preview.extraCharges)
+                    BillItemRow(name: c.label, detail: 'Extra charge', value: c.amount),
                   if (preview.orderNumbers.isNotEmpty)
                     Padding(
                       padding: const EdgeInsets.only(bottom: 4),
@@ -121,7 +124,7 @@ class _Body extends ConsumerWidget {
                         '${preview.orderNumbers.map((n) => '#$n').join(', ')}',
                         style: const TextStyle(
                           color: AppTheme.muted,
-                          fontSize: 11.5,
+                          fontSize: 12,
                         ),
                       ),
                     ),
@@ -172,7 +175,7 @@ class _Body extends ConsumerWidget {
                               'cash receipt.',
                     style: const TextStyle(
                       color: AppTheme.muted,
-                      fontSize: 11.5,
+                      fontSize: 12,
                     ),
                   ),
                 ],
@@ -181,9 +184,19 @@ class _Body extends ConsumerWidget {
           ],
         ),
 
+        // ── Free-text extras, taxed with the food ───────────────────────────
+        const SizedBox(height: AppTheme.s12),
+        ExtraChargesCard(
+          state: state,
+          vm: ref.read(billingViewModelProvider.notifier),
+        ),
+
         // ── The discount ────────────────────────────────────────────────────
         const SizedBox(height: AppTheme.s12),
         DiscountSection(state: state),
+
+        // Pay later is decided before the payment rows: what goes on credit sets what is left to collect.
+        BillCreditSection(state: state),
 
         // ── How it was paid ─────────────────────────────────────────────────
         const SizedBox(height: AppTheme.s16),
@@ -191,7 +204,7 @@ class _Body extends ConsumerWidget {
           nothingDue: state.nothingDue,
           balanceDue: state.balanceDue,
         ),
-        if (!state.nothingDue) ...[
+        if (!state.nothingToPay) ...[
           const SizedBox(height: AppTheme.s8),
           BillPanel(child: _PaymentRows(state: state)),
         ],
@@ -324,7 +337,7 @@ class _Body extends ConsumerWidget {
                     color: Colors.white,
                   ),
                 )
-              : const Text('Issue bill'),
+              : Text(state.actionLabel()),
         ),
       ],
     );
@@ -379,7 +392,7 @@ class _PaymentRows extends ConsumerWidget {
                 style: TextStyle(
                   color: state.settles ? AppTheme.vacant : AppTheme.danger,
                   fontSize: 15,
-                  fontWeight: FontWeight.w500,
+                  fontWeight: FontWeight.w400,
                 ),
               ),
             ],
@@ -510,7 +523,7 @@ class _PaymentRowState extends State<_PaymentRow> {
             label: 'Transaction number',
             hint: widget.line.method == 'UPI'
                 ? 'UPI reference / UTR'
-                : 'Approval code',
+                : 'Transaction number',
             maxLength: 64,
             onChanged: (v) {
               widget.line.reference = v;

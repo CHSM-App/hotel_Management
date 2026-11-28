@@ -3,6 +3,7 @@ import { apiGet, apiGetBlob, ApiError } from '../../lib/api';
 import { getSession } from '../../lib/auth';
 import PageLoader from '../../components/PageLoader';
 import StaySummary from './StaySummary';
+import FormC from './FormC';
 import { BedIcon } from '../../components/StaySummaryIcons';
 import './forms.css';
 import './chartSections.css';
@@ -27,6 +28,16 @@ export default function StayViewModal({ bookingId, onClose, onAction }) {
   const [error, setError] = useState('');
   const [idProofUrl, setIdProofUrl] = useState('');
   const [idProofError, setIdProofError] = useState('');
+  const [formC, setFormC] = useState(false);
+  // Form C rows on file, so a passport guest with none can be flagged. null until known.
+  const [formCCount, setFormCCount] = useState(null);
+  useEffect(() => {
+    if (formC) return;
+    apiGet(`/formc/bookings/${bookingId}`, { token })
+      .then((d) => setFormCCount(d.guests.length))
+      .catch(() => setFormCCount(null));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bookingId, formC]);
 
   useEffect(() => {
     let cancelled = false;
@@ -84,6 +95,17 @@ export default function StayViewModal({ bookingId, onClose, onAction }) {
         </div>
         {error && <div className="form-banner form-banner--error">{error}</div>}
         {!error && !booking && <PageLoader inline label="Loading" />}
+        {booking && formCCount != null && booking.status !== 'CANCELLED' && (() => {
+          const passports = [booking, ...(booking.guests ?? [])].filter((g) => g.idProofType === 'PASSPORT').length;
+          return passports > formCCount ? (
+            <div className="formc-warning">
+              <span>
+                {passports - formCCount} guest{passports - formCCount > 1 ? 's' : ''} with a passport ID {passports - formCCount > 1 ? 'have' : 'has'} no Form C yet. Foreign guests must be reported to FRRO within 24 hours of check-in.
+              </span>
+              <button type="button" className="btn-accent" onClick={() => setFormC(true)}>Fill Form C</button>
+            </div>
+          ) : null;
+        })()}
         {!error && booking && (
           <StaySummary
             booking={booking}
@@ -99,7 +121,7 @@ export default function StayViewModal({ bookingId, onClose, onAction }) {
                 <div className="modal-form__head">
                   <div className="modal-form__head-row">
                     <h3>ID proof</h3>
-                    <button type="button" className="btn-secondary btn-close-red" onClick={closeIdProof}>
+                    <button type="button" className="btn-secondary btn-close-red id-proof-preview__btn" onClick={closeIdProof}>
                       Close
                     </button>
                   </div>
@@ -110,8 +132,9 @@ export default function StayViewModal({ bookingId, onClose, onAction }) {
           </div>
         )}
         {!error && booking && (
-          <StayActions booking={booking} onAction={(a) => { closeIdProof(); onAction?.(a); }} onClose={close} />
+          <StayActions booking={booking} onAction={(a) => { closeIdProof(); onAction?.(a); }} onClose={close} onFormC={() => setFormC(true)} />
         )}
+        {formC && booking && <FormC booking={booking} onClose={() => setFormC(false)} />}
       </div>
     </div>
   );
@@ -119,7 +142,7 @@ export default function StayViewModal({ bookingId, onClose, onAction }) {
 
 // The same footer buttons, with the same conditions, as the booking detail
 // modal this replaces.
-function StayActions({ booking, onAction, onClose }) {
+function StayActions({ booking, onAction, onClose, onFormC }) {
   const roomsAwaiting = (booking.rooms ?? []).filter((r) => r.status === 'BOOKED');
   const hasRoomAwaiting = roomsAwaiting.length > 0 || booking.status === 'BOOKED';
   const canEdit = booking.status !== 'CANCELLED' && !booking.hasIssuedInvoice;
@@ -147,6 +170,11 @@ function StayActions({ booking, onAction, onClose }) {
       <button type="button" className="btn-secondary btn-close-red" onClick={onClose}>
         Close
       </button>
+      {booking.status !== 'CANCELLED' && (
+        <button type="button" className="btn-secondary" onClick={onFormC}>
+          Form C
+        </button>
+      )}
       {booking.status !== 'CANCELLED' && booking.status !== 'CHECKED_OUT' && (
         <button type="button" className="btn-secondary" onClick={() => onAction('advance')}>
           Advance receipt

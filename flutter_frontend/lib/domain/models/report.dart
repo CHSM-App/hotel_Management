@@ -396,6 +396,14 @@ class BookingsReportSummary {
   final num advanceCollected;
   final num balanceCollected;
   final num totalCollected;
+
+  /// Cash received for rooms in the period: collected at billing plus earlier credit paid now.
+  final num totalCashReceived;
+
+  /// Billed on credit (not cash) and credit paid back in the period, room side.
+  final num creditGiven;
+  final num creditRecovered;
+  final num stayCreditOutstanding;
   final Map<String, int> byStatus;
   final Map<String, ReportMoneySplit> byPaymentMode;
   final Map<String, ReportBillTotals> byDocumentType;
@@ -420,6 +428,10 @@ class BookingsReportSummary {
     this.advanceCollected = 0,
     this.balanceCollected = 0,
     this.totalCollected = 0,
+    this.totalCashReceived = 0,
+    this.creditGiven = 0,
+    this.creditRecovered = 0,
+    this.stayCreditOutstanding = 0,
     this.byStatus = const {},
     this.byPaymentMode = const {},
     this.byDocumentType = const {},
@@ -449,6 +461,10 @@ class BookingsReportSummary {
       advanceCollected: asNum(json['advanceCollected']),
       balanceCollected: asNum(json['balanceCollected']),
       totalCollected: asNum(json['totalCollected']),
+      totalCashReceived: json['totalCashReceived'] == null ? asNum(json['totalCollected']) : asNum(json['totalCashReceived']),
+      creditGiven: asNum(json['creditGiven']),
+      creditRecovered: asNum(json['creditRecovered']),
+      stayCreditOutstanding: asNum(json['stayCreditOutstanding']),
       byStatus: byStatusJson.map((k, v) => MapEntry(k, asInt(v))),
       byPaymentMode: byModeJson.map(
         (k, v) => MapEntry(k, ReportMoneySplit.fromJson(v as Map<String, dynamic>)),
@@ -1029,6 +1045,10 @@ class ReportEventRow {
   final num advanceAmount;
   final String? advancePaymentMethod;
   final num balanceDue;
+
+  /// Left on credit when the function was billed, and who owes it. Null until billed.
+  final num creditAmount;
+  final String? creditParty;
   final String status;
   final String? cancelReason;
   final num? refundAmount;
@@ -1057,6 +1077,8 @@ class ReportEventRow {
     this.advanceAmount = 0,
     this.advancePaymentMethod,
     this.balanceDue = 0,
+    this.creditAmount = 0,
+    this.creditParty,
     this.status = 'DRAFT',
     this.cancelReason,
     this.refundAmount,
@@ -1090,6 +1112,8 @@ class ReportEventRow {
     advanceAmount: asNum(json['advanceAmount']),
     advancePaymentMethod: asStringOrNull(json['advancePaymentMethod']),
     balanceDue: asNum(json['balanceDue']),
+    creditAmount: asNum(json['creditAmount']),
+    creditParty: asStringOrNull(json['creditParty']),
     status: json['status']?.toString() ?? 'DRAFT',
     cancelReason: asStringOrNull(json['cancelReason']),
     refundAmount: asNumOrNull(json['refundAmount']),
@@ -1109,6 +1133,7 @@ class EventsReportTotals {
   final num totalAmount;
   final num advanceAmount;
   final num balanceDue;
+  final num creditAmount;
 
   const EventsReportTotals({
     this.count = 0,
@@ -1119,6 +1144,7 @@ class EventsReportTotals {
     this.totalAmount = 0,
     this.advanceAmount = 0,
     this.balanceDue = 0,
+    this.creditAmount = 0,
   });
 
   factory EventsReportTotals.fromJson(Map<String, dynamic> json) => EventsReportTotals(
@@ -1130,6 +1156,7 @@ class EventsReportTotals {
     totalAmount: asNum(json['totalAmount']),
     advanceAmount: asNum(json['advanceAmount']),
     balanceDue: asNum(json['balanceDue']),
+    creditAmount: asNum(json['creditAmount']),
   );
 }
 

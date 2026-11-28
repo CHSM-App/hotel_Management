@@ -62,17 +62,11 @@ export default function LoginSplash({ lodge, onDone }) {
                 onError={() => setLogoState('failed')}
               />
             ) : lodge ? (
-              <svg viewBox="0 0 48 48" width="44" height="44" fill="currentColor" stroke="none" aria-hidden="true">
-                <rect x="4" y="13" width="5" height="19" rx="2" />
-                <rect x="10.5" y="16" width="10" height="8" rx="3" />
-                <rect x="10.5" y="24" width="33.5" height="6" rx="2.5" />
-                <rect x="11" y="30" width="3" height="6" rx="1" />
-                <rect x="41" y="30" width="3" height="6" rx="1" />
-              </svg>
+              <img src="/logo.png" alt="" width="44" height="44" />
             ) : null}
           </div>
         </div>
-        <h1 className="login-splash__name">{lodge?.name || 'Hotel Management'}</h1>
+        <h1 className="login-splash__name">{lodge?.name || 'Checkin Karo'}</h1>
         <p className="login-splash__tag">Setting the table…</p>
         <div className="login-splash__bar" aria-hidden="true">
           <span />

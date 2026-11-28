@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hotel_manager/screens/splash_screen.dart';
+import 'package:checkin_karo/screens/splash_screen.dart';
 
 void main() {
   // No overflow on a phone, a narrow window and a wide desktop, and the splash

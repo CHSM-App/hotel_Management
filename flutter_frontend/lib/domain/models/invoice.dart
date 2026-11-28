@@ -280,6 +280,10 @@ class BillPreview {
   final int nights;
   final List<BillLine> roomCharges;
   final num lateCheckoutCharge;
+
+  /// Free-text extras the desk added at billing ("Extra 1 hour"); part of the
+  /// room supply, so already inside the room subtotal and taxed with it.
+  final List<BillLine> extraCharges;
   final int lateCheckoutMinutes;
 
   /// What reception agreed at checkout, in rupees — zero when nothing was
@@ -335,6 +339,7 @@ class BillPreview {
     this.nights = 0,
     this.roomCharges = const [],
     this.lateCheckoutCharge = 0,
+    this.extraCharges = const [],
     this.lateCheckoutMinutes = 0,
     this.lateCheckoutAgreed = 0,
     this.advancePaid = 0,
@@ -366,6 +371,10 @@ class BillPreview {
             .toList() ??
         const [],
     lateCheckoutCharge: asNum(json['lateCheckoutCharge']),
+    extraCharges: (json['extraCharges'] as List?)
+            ?.map((e) => BillLine.fromJson(e as Map<String, dynamic>))
+            .toList() ??
+        const [],
     lateCheckoutMinutes: asInt(json['lateCheckoutMinutes']),
     lateCheckoutAgreed: asNum(json['lateCheckoutAgreed']),
     advancePaid: asNum(json['advancePaid']),
@@ -576,6 +585,9 @@ class FoodBillPreview {
   /// The order numbers being swept onto this bill, so staff can trace a
   /// query back to a specific ticket — "From order #12, #13".
   final List<int> orderNumbers;
+
+  /// Free-text extras added at billing; inside the food total.
+  final List<BillLine> extraCharges;
   final bool isGstRegistered;
   final String? gstin;
   final BillSide? gst;
@@ -588,6 +600,7 @@ class FoodBillPreview {
     this.customerPhone,
     this.foodItems = const [],
     this.orderNumbers = const [],
+    this.extraCharges = const [],
     this.isGstRegistered = false,
     this.gstin,
     this.gst,
@@ -603,6 +616,10 @@ class FoodBillPreview {
         foodItems:
             (json['foodItems'] as List?)
                 ?.map((e) => FoodItemLine.fromJson(e as Map<String, dynamic>))
+                .toList() ??
+            const [],
+        extraCharges: (json['extraCharges'] as List?)
+                ?.map((e) => BillLine.fromJson(e as Map<String, dynamic>))
                 .toList() ??
             const [],
         orderNumbers:
@@ -760,6 +777,9 @@ class EventBillPreview {
 
   /// What was asked for on the day, named apart from the quoted add-ons.
   final List<EventExtraLine> extrasOnDay;
+
+  /// Free-text extras added at billing; inside the venue charges.
+  final List<BillLine> extraCharges;
   final num advancePaid;
   final String? advanceReceiptNumbers;
   final bool isGstRegistered;
@@ -779,6 +799,7 @@ class EventBillPreview {
     this.roomCharges = const [],
     this.foodItems = const [],
     this.extrasOnDay = const [],
+    this.extraCharges = const [],
     this.advancePaid = 0,
     this.advanceReceiptNumbers,
     this.isGstRegistered = false,
@@ -803,6 +824,10 @@ class EventBillPreview {
         foodItems:
             (json['foodItems'] as List?)
                 ?.map((e) => FoodItemLine.fromJson(e as Map<String, dynamic>))
+                .toList() ??
+            const [],
+        extraCharges: (json['extraCharges'] as List?)
+                ?.map((e) => BillLine.fromJson(e as Map<String, dynamic>))
                 .toList() ??
             const [],
         extrasOnDay:
@@ -880,6 +905,10 @@ class Invoice {
   final num totalAmount;
   final num advancePaid;
   final num balanceCollected;
+
+  /// The part of the balance left to be paid later, and by whom. Zero on an ordinary bill.
+  final num creditAmount;
+  final String? creditPartyName;
   final String? balancePaymentMethod;
   final String? balanceReference;
   final List<PaymentLine> paymentLines;
@@ -917,6 +946,9 @@ class Invoice {
   final num nightsSubtotal;
   final num roomSubtotal;
   final num lateCheckoutCharge;
+
+  /// Free-text extras added at billing; inside [roomSubtotal], named on the bill.
+  final List<BillLine> extraCharges;
 
   /// The taxable values — the amount with the tax taken out of it. TOTAL
   /// AMOUNT on the memo is this, not the gross.
@@ -987,6 +1019,8 @@ class Invoice {
     this.totalAmount = 0,
     this.advancePaid = 0,
     this.balanceCollected = 0,
+    this.creditAmount = 0,
+    this.creditPartyName,
     this.balancePaymentMethod,
     this.balanceReference,
     this.paymentLines = const [],
@@ -1008,6 +1042,7 @@ class Invoice {
     this.nightsSubtotal = 0,
     this.roomSubtotal = 0,
     this.lateCheckoutCharge = 0,
+    this.extraCharges = const [],
     this.roomTaxable = 0,
     this.foodTaxable = 0,
     this.serviceTaxable = 0,
@@ -1066,6 +1101,8 @@ class Invoice {
     totalAmount: asNum(json['totalAmount']),
     advancePaid: asNum(json['advancePaid']),
     balanceCollected: asNum(json['balanceCollected']),
+    creditAmount: asNum(json['creditAmount']),
+    creditPartyName: asStringOrNull(json['creditPartyName']),
     balancePaymentMethod: asStringOrNull(json['balancePaymentMethod']),
     balanceReference: asStringOrNull(json['balanceReference']),
     paymentLines:
@@ -1103,6 +1140,10 @@ class Invoice {
     nightsSubtotal: asNum(json['nightsSubtotal']),
     roomSubtotal: asNum(json['roomSubtotal']),
     lateCheckoutCharge: asNum(json['lateCheckoutCharge']),
+    extraCharges: (json['extraCharges'] as List?)
+            ?.map((e) => BillLine.fromJson(e as Map<String, dynamic>))
+            .toList() ??
+        const [],
     roomTaxable: asNum(json['roomTaxable']),
     foodTaxable: asNum(json['foodTaxable']),
     serviceTaxable: asNum(json['serviceTaxable']),
@@ -1160,6 +1201,7 @@ class Invoice {
     ...roomCharges.skip(1),
     if (lateCheckoutCharge > 0)
       BillLine(label: 'Late checkout', amount: lateCheckoutCharge),
+    ...extraCharges,
   ];
 
   /// A bill written on a device with no network. It carries a number of the

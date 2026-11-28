@@ -83,7 +83,7 @@ class _LaundryScreenState extends ConsumerState<LaundryScreen> {
       children: [
         if (guestLaundry)
           Padding(
-            padding: const EdgeInsets.fromLTRB(AppTheme.s16, AppTheme.s8, AppTheme.s16, AppTheme.s8),
+            padding: PillTabs.stripPadding(context, top: AppTheme.s8, bottom: AppTheme.s8),
             child: _SubTabs(selected: _tab, onSelect: (t) => setState(() => _tab = t)),
           ),
         Expanded(
@@ -135,6 +135,7 @@ class _SubTabs extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return PillTabs(
+      inset: AppTheme.gutter(context),
       selected: selected,
       onSelect: onSelect,
       tabs: const [

@@ -200,31 +200,31 @@ class _MenuQuotePanelState extends ConsumerState<MenuQuotePanel> {
                   if (_discountAmount > 0) ...[
                     Row(
                       children: [
-                        const Expanded(child: Text('Subtotal', style: TextStyle(fontSize: 13.5, color: AppTheme.text))),
-                        Text(formatPrice(_subtotal), style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
+                        const Expanded(child: Text('Subtotal', style: TextStyle(fontSize: 14, color: AppTheme.text))),
+                        Text(formatPrice(_subtotal), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
                       ],
                     ),
                     const SizedBox(height: 4),
                     Row(
                       children: [
-                        const Expanded(child: Text('Discount', style: TextStyle(fontSize: 13.5, color: AppTheme.text))),
-                        Text('− ${formatPrice(_discountAmount)}', style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
+                        const Expanded(child: Text('Discount', style: TextStyle(fontSize: 14, color: AppTheme.text))),
+                        Text('− ${formatPrice(_discountAmount)}', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
                       ],
                     ),
                     const SizedBox(height: AppTheme.s8),
                   ],
                   Row(
                     children: [
-                      const Expanded(child: Text('Total', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: AppTheme.heading))),
-                      Text(formatPrice(total), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 20, color: AppTheme.sidebarBrand)),
+                      const Expanded(child: Text('Total', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15, color: AppTheme.heading))),
+                      Text(formatPrice(total), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 20, color: AppTheme.sidebarBrand)),
                     ],
                   ),
-                  if (_isBar) const Text('Prices include tax.', style: TextStyle(color: AppTheme.muted, fontSize: 11.5)),
+                  if (_isBar) const Text('Prices include tax.', style: TextStyle(color: AppTheme.muted, fontSize: 12)),
                 ],
               ),
               if (_error != null) ...[
                 const SizedBox(height: AppTheme.s8),
-                Text(_error!, style: const TextStyle(color: AppTheme.danger, fontSize: 12.5)),
+                Text(_error!, style: const TextStyle(color: AppTheme.danger, fontSize: 13)),
               ],
               const SizedBox(height: AppTheme.s16),
               QuoteSaveButton(saving: _saving, onPressed: _qty.isEmpty ? null : _save),
@@ -244,14 +244,14 @@ class _MenuQuotePanelState extends ConsumerState<MenuQuotePanel> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(e.name, style: TextStyle(fontWeight: n > 0 ? FontWeight.w800 : FontWeight.w600, fontSize: 14, color: AppTheme.heading)),
+                Text(e.name, style: TextStyle(fontWeight: n > 0 ? FontWeight.w700 : FontWeight.w600, fontSize: 14, color: AppTheme.heading)),
                 Text('${e.group} · ${formatPrice(e.price)}', style: const TextStyle(color: AppTheme.muted, fontSize: 12)),
               ],
             ),
           ),
           if (n > 0) ...[
             IconButton(visualDensity: VisualDensity.compact, onPressed: () => _bump(e.key, -1), icon: const Icon(Icons.remove_circle_outline_rounded)),
-            SizedBox(width: 28, child: Text('$n', textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15))),
+            SizedBox(width: 28, child: Text('$n', textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15))),
           ],
           IconButton(visualDensity: VisualDensity.compact, onPressed: () => _bump(e.key, 1), icon: const Icon(Icons.add_circle_rounded, color: AppTheme.sidebarBrand)),
         ],

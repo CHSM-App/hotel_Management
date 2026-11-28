@@ -202,6 +202,7 @@ class StayBill {
 StayBill priceStayBill({
   required List<num> grossNights,
   required num lateCheckoutCharge,
+  num extraChargesTotal = 0,
   required bool includeLateCheckout,
   required num discountAmount,
   required List<BillSlab> slabs,
@@ -211,12 +212,14 @@ StayBill priceStayBill({
 }) {
   final nightsSubtotal = round2(grossNights.fold<num>(0, (s, n) => s + n));
   final grossLate = includeLateCheckout ? round2(lateCheckoutCharge) : 0.0;
+  // Free-text extras ride in the overstay slot: same SAC, taxed at the last night's rate.
+  final grossOverstay = round2(grossLate + round2(extraChargesTotal));
   final grossFood = round2(foodSubtotals.fold<num>(0, (s, n) => s + n));
   const grossService = 0.0;
-  final grossSubtotal = round2(nightsSubtotal + grossLate + grossFood + grossService);
+  final grossSubtotal = round2(nightsSubtotal + grossOverstay + grossFood + grossService);
 
   final discount = _cappedDiscount(discountAmount, grossSubtotal);
-  final net = netOfDiscount([...grossNights, grossLate, grossFood, grossService], discount, grossSubtotal);
+  final net = netOfDiscount([...grossNights, grossOverstay, grossFood, grossService], discount, grossSubtotal);
   final netNights = net.sublist(0, grossNights.length);
   final netLate = net[grossNights.length];
   final netFood = net[grossNights.length + 1];
@@ -233,7 +236,7 @@ StayBill priceStayBill({
     food = _Side(grossFood, cgst, sgst, rate.ratePercent > 0 && taxedOn > 0, rate.sacCode);
   }
 
-  final roomSubtotal = round2(nightsSubtotal + grossLate);
+  final roomSubtotal = round2(nightsSubtotal + grossOverstay);
 
   Map<String, dynamic>? gst;
   if (gstRegistered) {

@@ -91,7 +91,7 @@ class _NumberingScreenState extends ConsumerState<NumberingScreen> {
                       'changed — this only sets where the next one continues from.',
                       style: TextStyle(
                         color: AppTheme.muted,
-                        fontSize: 11.5,
+                        fontSize: 12,
                         height: 1.35,
                       ),
                     ),
@@ -276,7 +276,7 @@ class _SeriesCardState extends State<_SeriesCard> {
             widget.note,
             style: const TextStyle(
               color: AppTheme.muted,
-              fontSize: 11.5,
+              fontSize: 12,
               height: 1.4,
             ),
           ),
@@ -306,7 +306,7 @@ class _SeriesCardState extends State<_SeriesCard> {
                   style: const TextStyle(
                     color: AppTheme.heading,
                     fontWeight: FontWeight.w700,
-                    fontSize: 15.5,
+                    fontSize: 16,
                   ),
                 ),
               ],
@@ -328,7 +328,7 @@ class _SeriesCardState extends State<_SeriesCard> {
             _hint,
             style: const TextStyle(
               color: AppTheme.muted,
-              fontSize: 10.5,
+              fontSize: 11,
               height: 1.3,
             ),
           ),
@@ -363,7 +363,7 @@ class _SeriesCardState extends State<_SeriesCard> {
                   style: TextStyle(
                     color: AppTheme.vacant,
                     fontWeight: FontWeight.w600,
-                    fontSize: 12.5,
+                    fontSize: 13,
                   ),
                 ),
                 const Spacer(),

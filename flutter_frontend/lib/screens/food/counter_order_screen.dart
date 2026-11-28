@@ -540,7 +540,7 @@ class _CounterOrderScreenState extends ConsumerState<CounterOrderScreen> {
               style: const TextStyle(
                 color: AppTheme.heading,
                 fontSize: 16,
-                fontWeight: FontWeight.w800,
+                fontWeight: FontWeight.w700,
                 letterSpacing: -0.2,
               ),
             ),
@@ -970,7 +970,7 @@ class _CounterOrderScreenState extends ConsumerState<CounterOrderScreen> {
                   section.name,
                   style: const TextStyle(
                     color: AppTheme.heading,
-                    fontWeight: FontWeight.w800,
+                    fontWeight: FontWeight.w700,
                     fontSize: 15,
                   ),
                   overflow: TextOverflow.ellipsis,
@@ -1211,7 +1211,7 @@ class _CounterOrderScreenState extends ConsumerState<CounterOrderScreen> {
           style: const TextStyle(
             color: AppTheme.muted,
             fontSize: 11,
-            fontWeight: FontWeight.w800,
+            fontWeight: FontWeight.w700,
             letterSpacing: 0.7,
           ),
         ),
@@ -1243,7 +1243,7 @@ class _CounterOrderScreenState extends ConsumerState<CounterOrderScreen> {
                     'Issue bill now',
                     style: TextStyle(
                       color: AppTheme.accent,
-                      fontWeight: FontWeight.w800,
+                      fontWeight: FontWeight.w700,
                       fontSize: 14,
                     ),
                   ),
@@ -1301,7 +1301,7 @@ class _CounterOrderScreenState extends ConsumerState<CounterOrderScreen> {
                   NeuField(
                     controller: _payRef,
                     label: 'Transaction number (optional)',
-                    hint: _payMethod == 'UPI' ? 'UPI reference / UTR' : 'Approval code',
+                    hint: _payMethod == 'UPI' ? 'UPI reference / UTR' : 'Transaction number',
                     maxLength: 64,
                     dense: true,
                   ),
@@ -1332,7 +1332,7 @@ class _CounterOrderScreenState extends ConsumerState<CounterOrderScreen> {
                         formatPrice(payable),
                         style: const TextStyle(
                           color: AppTheme.accent,
-                          fontWeight: FontWeight.w900,
+                          fontWeight: FontWeight.w700,
                           fontSize: 18,
                         ),
                       ),
@@ -1374,7 +1374,7 @@ class _CounterOrderScreenState extends ConsumerState<CounterOrderScreen> {
                         : const Icon(Icons.check_circle_rounded, size: 18),
                     label: Text(
                       'Issue bill · ${formatPrice(payable)}',
-                      style: const TextStyle(fontWeight: FontWeight.w800),
+                      style: const TextStyle(fontWeight: FontWeight.w700),
                     ),
                   ),
                 ),
@@ -1532,8 +1532,8 @@ class _TargetField extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   color: selected ? AppTheme.accent : AppTheme.heading,
-                  fontSize: 14.5,
-                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  fontSize: 15,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w400,
                 ),
               ),
             ),
@@ -1883,7 +1883,7 @@ class _MenuSearchBarState extends State<_MenuSearchBar> {
               style: const TextStyle(
                 color: AppTheme.heading,
                 fontSize: 15,
-                fontWeight: FontWeight.w500,
+                fontWeight: FontWeight.w400,
               ),
               decoration: const InputDecoration(
                 hintText: 'Search dishes across every section…',
@@ -2490,7 +2490,7 @@ class _StepperState extends State<_Stepper> {
             'ADD',
             style: TextStyle(
               color: enabled ? AppTheme.accent : AppTheme.muted,
-              fontWeight: FontWeight.w800,
+              fontWeight: FontWeight.w700,
               fontSize: 12,
               letterSpacing: 0.5,
             ),
@@ -2715,7 +2715,7 @@ class _OrderBar extends StatelessWidget {
                     formatPrice(total),
                     style: const TextStyle(
                       color: AppTheme.accent,
-                      fontWeight: FontWeight.w800,
+                      fontWeight: FontWeight.w700,
                       fontSize: 16,
                       height: 1.1,
                     ),
@@ -2855,7 +2855,7 @@ class _OrderPanel extends StatelessWidget {
                     'Current order',
                     style: TextStyle(
                       color: AppTheme.heading,
-                      fontWeight: FontWeight.w800,
+                      fontWeight: FontWeight.w700,
                       fontSize: 16,
                     ),
                   ),
@@ -2871,7 +2871,7 @@ class _OrderPanel extends StatelessWidget {
                     style: TextStyle(
                       color: count > 0 ? Colors.white : AppTheme.muted,
                       fontSize: 12,
-                      fontWeight: FontWeight.w800,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
                 ),
@@ -2893,7 +2893,7 @@ class _OrderPanel extends StatelessWidget {
                     style: TextStyle(
                       color: AppTheme.muted,
                       fontSize: 11,
-                      fontWeight: FontWeight.w800,
+                      fontWeight: FontWeight.w700,
                       letterSpacing: 0.8,
                     ),
                   ),
@@ -2993,7 +2993,7 @@ class _OrderPanel extends StatelessWidget {
                         formatPrice(payable),
                         style: const TextStyle(
                           color: AppTheme.accent,
-                          fontWeight: FontWeight.w900,
+                          fontWeight: FontWeight.w700,
                           fontSize: 26,
                           height: 1.1,
                         ),
@@ -3092,7 +3092,7 @@ class _CartTile extends StatelessWidget {
               textAlign: TextAlign.right,
               style: const TextStyle(
                 color: AppTheme.heading,
-                fontWeight: FontWeight.w800,
+                fontWeight: FontWeight.w700,
                 fontSize: 14,
               ),
             ),

@@ -2,11 +2,41 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:printing/printing.dart';
 
+import '../../presentation/providers/usecase_provider.dart';
 import '../theme.dart';
 import '../../widgets/neu.dart';
+
+/// Opens the stored ID proof of a stay (or of one of its co-guests).
+void openBookingIdProof(
+  BuildContext context,
+  WidgetRef ref,
+  int bookingId, {
+  int? guestId,
+  String title = 'ID proof',
+}) {
+  final usecase = ref.read(bookingUsecaseProvider);
+  Navigator.of(context).push(
+    MaterialPageRoute(
+      builder: (_) => IdProofViewerScreen(
+        title: title,
+        load: () async {
+          final res = guestId == null
+              ? await usecase.idProof(bookingId)
+              : await usecase.guestIdProof(bookingId, guestId);
+          return (
+            Uint8List.fromList(res.data ?? const []),
+            res.headers.value(Headers.contentTypeHeader),
+          );
+        },
+      ),
+    ),
+  );
+}
 
 /// The guest's uploaded ID proof — a photo or a scanned PDF, whichever they
 /// handed over. Fetched on open rather than passed in: the document sits

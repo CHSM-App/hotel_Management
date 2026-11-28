@@ -182,7 +182,7 @@ class _IssueCard extends StatelessWidget {
               // report below, mirroring the web's hk-card__room--venue.
               child: issue.isVenue
                   ? Icon(Icons.celebration_rounded, color: tone, size: 16)
-                  : Text(issue.roomNumber, style: TextStyle(color: tone, fontWeight: FontWeight.w800, fontSize: 12.5)),
+                  : Text(issue.roomNumber, style: TextStyle(color: tone, fontWeight: FontWeight.w700, fontSize: 13)),
             ),
             const SizedBox(width: AppTheme.s8),
             Expanded(
@@ -200,12 +200,12 @@ class _IssueCard extends StatelessWidget {
                     children: [
                       StatusPill(label: kIssueKindLabel[issue.kind] ?? issue.kind, color: tone),
                       const SizedBox(width: 6),
-                      Expanded(child: Text(when, style: const TextStyle(color: AppTheme.muted, fontSize: 11.5), maxLines: 1, overflow: TextOverflow.ellipsis)),
+                      Expanded(child: Text(when, style: const TextStyle(color: AppTheme.muted, fontSize: 12), maxLines: 1, overflow: TextOverflow.ellipsis)),
                     ],
                   ),
                   if (issue.resolution != null && issue.resolution!.isNotEmpty) ...[
                     const SizedBox(height: 4),
-                    Text(issue.resolution!, style: const TextStyle(color: AppTheme.text, fontSize: 11.5)),
+                    Text(issue.resolution!, style: const TextStyle(color: AppTheme.text, fontSize: 12)),
                   ],
                   if (issue.roomBlocked) ...[
                     const SizedBox(height: 4),
@@ -301,7 +301,7 @@ class _IssueTableRow extends StatelessWidget {
     final when = issue.closedAt != null ? dayLabel(issue.closedAt!) : '${ago(issue.reportedAt, DateTime.now())} ago';
 
     Widget cell(double width, Widget child) => TableCol(width: width, child: Padding(padding: const EdgeInsets.symmetric(horizontal: AppTheme.s8, vertical: 10), child: child));
-    Widget text(String? s) => Text(s == null || s.isEmpty ? '—' : s, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: s == null || s.isEmpty ? AppTheme.muted : AppTheme.text, fontSize: 12.5));
+    Widget text(String? s) => Text(s == null || s.isEmpty ? '—' : s, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: s == null || s.isEmpty ? AppTheme.muted : AppTheme.text, fontSize: 13));
 
     return Container(
       decoration: BoxDecoration(
@@ -311,8 +311,8 @@ class _IssueTableRow extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          cell(240, Text(issue.text, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppTheme.heading, fontSize: 12.5, fontWeight: FontWeight.w600))),
-          cell(90, Text(issue.roomNumber, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppTheme.heading, fontSize: 12.5, fontWeight: FontWeight.w700))),
+          cell(240, Text(issue.text, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppTheme.heading, fontSize: 13, fontWeight: FontWeight.w600))),
+          cell(90, Text(issue.roomNumber, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppTheme.heading, fontSize: 13, fontWeight: FontWeight.w700))),
           cell(110, Align(alignment: Alignment.centerLeft, child: StatusPill(label: kIssueKindLabel[issue.kind] ?? issue.kind, color: tone))),
           if (AppTheme.showLowPriorityColumns(context)) cell(120, text(issue.reportedBy)),
           cell(130, text(when)),
@@ -395,7 +395,7 @@ class _CloseIssueDialogState extends State<_CloseIssueDialog> {
           Expanded(
             child: Text(
               '${issue.spaceLabel} · ${closeLabel.toLowerCase()}?',
-              style: const TextStyle(color: AppTheme.heading, fontSize: 18, fontWeight: FontWeight.w800, letterSpacing: -0.2),
+              style: const TextStyle(color: AppTheme.heading, fontSize: 18, fontWeight: FontWeight.w700, letterSpacing: -0.2),
             ),
           ),
         ],

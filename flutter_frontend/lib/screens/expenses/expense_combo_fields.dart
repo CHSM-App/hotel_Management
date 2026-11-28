@@ -238,7 +238,7 @@ class _OptionsCard<T extends Object> extends StatelessWidget {
                       Expanded(
                         child: Text(
                           labelOf(v),
-                          style: const TextStyle(color: AppTheme.heading, fontSize: 13.5),
+                          style: const TextStyle(color: AppTheme.heading, fontSize: 14),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           softWrap: false,
@@ -249,7 +249,7 @@ class _OptionsCard<T extends Object> extends StatelessWidget {
                         Flexible(
                           child: Text(
                             meta,
-                            style: const TextStyle(color: AppTheme.muted, fontSize: 11.5),
+                            style: const TextStyle(color: AppTheme.muted, fontSize: 12),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             softWrap: false,

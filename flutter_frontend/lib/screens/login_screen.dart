@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../presentation/providers/view_model_provider.dart';
 import '../presentation/view_models/auth_viewmodel.dart';
 import '../widgets/neu.dart';
+import 'profile/privacy_policy_screen.dart';
 import 'theme.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
@@ -167,6 +168,19 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                           ),
                         ),
                       ),
+                      Center(
+                        child: TextButton(
+                          onPressed: () => openPrivacyPolicy(context),
+                          style: TextButton.styleFrom(
+                            minimumSize: const Size(48, 48),
+                            foregroundColor: phone ? AppTheme.accent : Colors.white,
+                          ),
+                          child: const Text(
+                            'Privacy Policy',
+                            style: TextStyle(decoration: TextDecoration.underline),
+                          ),
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -217,7 +231,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
             ),
             child: const Text(
               'Forgot password?',
-              style: TextStyle(color: AppTheme.accent, fontSize: 12.5),
+              style: TextStyle(color: AppTheme.accent, fontSize: 13),
             ),
           ),
         ),
@@ -361,19 +375,10 @@ class _Mark extends StatelessWidget {
   Widget build(BuildContext context) {
     return Column(
       children: [
-        Container(
+        SizedBox(
           width: 84,
           height: 84,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            gradient: const LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [Colors.white, Color(0xFFF4F3FF)],
-            ),
-            boxShadow: AppTheme.elevated,
-          ),
-          child: const Icon(Icons.hotel_rounded, size: 40, color: AppTheme.accent),
+          child: Image.asset('assets/images/logo.png'),
         ),
         const SizedBox(height: AppTheme.s16),
         Text(
@@ -382,7 +387,7 @@ class _Mark extends StatelessWidget {
         ),
         const SizedBox(height: AppTheme.s4),
         const Text(
-          'Hotel Management',
+          'Checkin Karo',
           style: TextStyle(color: Colors.white70, fontSize: 13, letterSpacing: 0.4),
         ),
       ],

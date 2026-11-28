@@ -7,6 +7,8 @@ const lateCheckout = require('../bookings/lateCheckout');
 // The one normaliser turning 'however this request expressed its payment' into
 // the list of lines to store. Lives with the other payment rules in bookings.
 const { paymentLinesOf } = require('../bookings/bookings.schema');
+const creditService = require('../credit/credit.service');
+const { checkCreditSplit } = require('../credit/credit.logic');
 
 function round2(n) {
   return Math.round(n * 100) / 100;
@@ -600,15 +602,29 @@ async function listBillableBookings(lodgeId) {
 // loaded orders, the GST slabs and the food rate — which is what lets
 // solveDiscountForTarget call it twenty-odd times without touching the
 // database. buildStayBill is the wrapper that fetches those two lookups.
-function priceStayBill(booking, foodOrders, { includeLateCheckout, discountAmount, slabs, foodRate, services = [], bars = [] }) {
+// Free-text extras the desk adds at billing ("Extra 1 hour" ₹500). Untrusted
+// input: keeps only named, positive amounts, at most 20.
+function cleanExtraCharges(raw) {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .map((c) => ({ label: String(c?.label ?? '').trim().slice(0, 100), amount: round2(Number(c?.amount)) }))
+    .filter((c) => c.label && Number.isFinite(c.amount) && c.amount > 0)
+    .slice(0, 20);
+}
+
+function priceStayBill(booking, foodOrders, { includeLateCheckout, discountAmount, slabs, foodRate, services = [], bars = [], extraCharges = [] }) {
   // What was sold, before anything comes off it.
   const grossNights = nightlyAmounts(booking);
   const nightsSubtotal = round2(grossNights.reduce((sum, n) => sum + n, 0));
   const grossLate = includeLateCheckout ? round2(Number(booking.late_checkout_charge) || 0) : 0;
+  // Extra hours/beds are more of the accommodation supply, so they ride in the
+  // late-charge slot: same SAC, taxed at the final night's rate.
+  const grossExtra = round2(extraCharges.reduce((sum, c) => sum + c.amount, 0));
+  const grossOverstay = round2(grossLate + grossExtra);
   const grossFood = foodSubtotalOf(foodOrders);
   const grossService = serviceSubtotalOf(services);
   const grossBar = barSubtotalOf(bars);
-  const grossSubtotal = round2(nightsSubtotal + grossLate + grossFood + grossService + grossBar);
+  const grossSubtotal = round2(nightsSubtotal + grossOverstay + grossFood + grossService + grossBar);
 
   // What it is actually being charged at, which is what GST is due on. The
   // nights, the overstay, the food and the services each give up their share of
@@ -620,7 +636,7 @@ function priceStayBill(booking, foodOrders, { includeLateCheckout, discountAmoun
   const baseGross = round2(grossSubtotal - foodDiscount - barDiscount);
   const discount = cappedDiscount(discountAmount, baseGross);
   const net = netOfDiscount(
-    [...grossNights, grossLate, round2(grossFood - foodDiscount), grossService, round2(grossBar - barDiscount)],
+    [...grossNights, grossOverstay, round2(grossFood - foodDiscount), grossService, round2(grossBar - barDiscount)],
     discount,
     baseGross
   );
@@ -639,7 +655,7 @@ function priceStayBill(booking, foodOrders, { includeLateCheckout, discountAmoun
   // The room block on the document: the nights plus the overstay, gross. The
   // overstay is carried inside the accommodation subtotal so its SAC and its
   // tax stay correct, and shown as its own line so a guest can see it named.
-  const roomSubtotal = round2(nightsSubtotal + grossLate);
+  const roomSubtotal = round2(nightsSubtotal + grossOverstay);
 
   const gst = booking.is_gst_registered
     ? {
@@ -678,7 +694,7 @@ function priceStayBill(booking, foodOrders, { includeLateCheckout, discountAmoun
     }),
   };
 
-  return { gst, nonGst, grossNights, nightsSubtotal, grossLate, grossSubtotal, discount, baseGross };
+  return { gst, nonGst, grossNights, nightsSubtotal, grossLate, grossExtra, extraCharges, grossSubtotal, discount, baseGross };
 }
 
 // The two lookups the pricing needs, then the pricing. Callers that price the
@@ -793,7 +809,7 @@ async function scopeBooking(db, lodgeId, booking, scope = null) {
       .input('bookingId', sql.BigInt, booking.id)
       .query(`
         SELECT br.id, br.booking_id, br.room_id, r.room_number, br.status, br.check_in_date, br.check_out_date,
-               br.actual_check_in_at, br.nightly_breakdown, br.total_price, br.base_price_override
+               br.actual_check_in_at, br.nightly_breakdown, br.total_price, br.base_price_override, br.rate_snapshot
         FROM dbo.booking_rooms br JOIN dbo.rooms r ON r.id = br.room_id
         WHERE br.booking_id = @bookingId AND br.status <> 'CANCELLED'
         ORDER BY br.id
@@ -884,8 +900,9 @@ function lazyBookings() {
 async function previewBill(
   lodgeId,
   bookingId,
-  { includeLateCheckout = true, discountAmount = 0, targetTotal = 0, discountReason = null, settle = null } = {}
+  { includeLateCheckout = true, discountAmount = 0, targetTotal = 0, discountReason = null, settle = null, extraCharges: rawExtras = [] } = {}
 ) {
+  const extraCharges = cleanExtraCharges(rawExtras);
   const pool = await getPool();
   const scoped = await scopeBooking(pool, lodgeId, await loadBookingForBilling(lodgeId, bookingId), settle);
   const booking = scoped.view;
@@ -921,7 +938,7 @@ async function previewBill(
   if (targetTotal > 0) {
     context = await loadPricingContext(pool, booking, foodOrders);
     const priced = (d) =>
-      priceStayBill(booking, foodOrders, { includeLateCheckout, discountAmount: d, services, bars, ...context });
+      priceStayBill(booking, foodOrders, { includeLateCheckout, discountAmount: d, services, bars, extraCharges, ...context });
     const sideOf = (b) => b.gst ?? b.nonGst;
     // What the guest hands over, not the bill's own total — the advance is
     // already in the property's hands.
@@ -936,6 +953,7 @@ async function previewBill(
     discountAmount: applied,
     services,
     bars,
+    extraCharges,
     ...(context ?? {}),
   });
   const { gst, nonGst, grossNights, nightsSubtotal } = bill;
@@ -943,6 +961,7 @@ async function previewBill(
   return {
     bookingId: booking.id,
     guestName: booking.guest_name,
+    guestPhone: booking.guest_phone ?? null,
     roomNumber: booking.room_number,
     categoryName: booking.category_name,
     checkInDate: isoDate(booking.check_in_date),
@@ -955,6 +974,7 @@ async function previewBill(
     // accommodation subtotal — the late charge is its own line beside it.
     roomCharges: roomChargeLines(booking),
     lateCheckoutCharge: bill.grossLate,
+    extraCharges,
     // Everything on this bill before tax and before anything comes off it —
     // the figure a percentage discount is a percentage *of*, so the screen can
     // convert between "10%" and "₹520" without guessing at the base.
@@ -998,6 +1018,7 @@ async function previewBill(
       serviceItems: services,
       barItems: barLinesOf(bars),
       lateCheckoutCharge: bill.grossLate,
+      extraCharges,
       kind: 'STAY',
       discountReason: bill.discount > 0 ? discountReason : null,
     }),
@@ -1115,9 +1136,10 @@ function foodSubtotalOf(orders) {
 // the itemised lines above it on the document add up to; the discount is shown
 // once, on its own line, for the bill as a whole.
 // Pure once the rate is in hand — see priceStayBill for why that matters.
-function foodSideOf(orders, taxableSubtotal, rate) {
+function foodSideOf(orders, taxableSubtotal, rate, extraTotal = 0) {
   if (orders.length === 0) return null;
-  const subtotal = foodSubtotalOf(orders);
+  // Free-text extras on a restaurant bill are part of the food supply.
+  const subtotal = round2(foodSubtotalOf(orders) + extraTotal);
   const taxedOn = taxableSubtotal == null ? subtotal : round2(taxableSubtotal);
   const tax = computeFoodTax(taxedOn, rate.ratePercent);
   return {
@@ -1455,6 +1477,7 @@ async function issueInvoice(lodgeId, userId, bookingId, input, { settle = null }
       bars,
       includeLateCheckout,
       discountAmount: input.discountAmount ?? 0,
+      extraCharges: cleanExtraCharges(input.extraCharges),
     });
     const side = billingSide === 'GST' ? bill.gst : bill.nonGst;
     const { documentType, ...breakdown } = side;
@@ -1473,15 +1496,20 @@ async function issueInvoice(lodgeId, userId, bookingId, input, { settle = null }
         409
       );
     }
-    if (collected !== due && input.offlineReplay) {
+    // Whatever the guest isn't paying now goes on credit; collected + credit must make up the balance.
+    const creditAmount = input.credit
+      ? checkCreditSplit({ owed: due, collected, creditAmount: input.credit.amount, offlineReplay: Boolean(input.offlineReplay) })
+      : 0;
+    const settledNow = round2(collected + creditAmount);
+    if (settledNow !== due && input.offlineReplay) {
       // Offline-first: the desk already took this money; record it and flag the
       // difference (food/charges added elsewhere) instead of refusing the bill.
       input.warnings?.push(`Bill differs from what was collected offline: due ₹${due}, collected ₹${collected}.`);
-    } else if (collected !== due) {
+    } else if (settledNow !== due) {
       throw new ApiError(
-        collected < due
+        settledNow < due
           ? `The full balance of ₹${due} must be collected — ₹${round2(due - collected)} is still unpaid.`
-          : `The balance due is ₹${due}; ₹${round2(collected - due)} more than that was entered.`,
+          : `The balance due is ₹${due}; ₹${round2(settledNow - due)} more than that was entered.`,
         409
       );
     }
@@ -1558,6 +1586,7 @@ async function issueInvoice(lodgeId, userId, bookingId, input, { settle = null }
       .input('barTaxAmount', sql.Decimal(10, 2), breakdown.barTaxAmount)
       .input('barFoodTaxAmount', sql.Decimal(10, 2), breakdown.barFoodTaxAmount)
       .input('lateCheckoutCharge', sql.Decimal(10, 2), bill.grossLate)
+      .input('extraCharges', sql.NVarChar(sql.MAX), bill.extraCharges.length ? JSON.stringify(bill.extraCharges) : null)
       .input('discountAmount', sql.Decimal(10, 2), breakdown.discountAmount)
       .input('discountPercent', sql.Decimal(5, 2), breakdown.discountPercent)
       .input('foodDiscountAmount', sql.Decimal(10, 2), breakdown.foodDiscountAmount)
@@ -1574,7 +1603,7 @@ async function issueInvoice(lodgeId, userId, bookingId, input, { settle = null }
            cgst_amount, sgst_amount, food_subtotal, food_cgst_amount, food_sgst_amount,
            service_subtotal, service_cgst_amount, service_sgst_amount,
            bar_subtotal, bar_food_subtotal, bar_tax_amount, bar_food_tax_amount,
-           late_checkout_charge, discount_amount, discount_percent, discount_reason, food_discount_amount, bar_discount_amount, round_off, total_amount,
+           late_checkout_charge, extra_charges, discount_amount, discount_percent, discount_reason, food_discount_amount, bar_discount_amount, round_off, total_amount,
            advance_paid, balance_collected, balance_payment_method, balance_reference, created_by, created_at)
         OUTPUT inserted.id
         VALUES
@@ -1582,7 +1611,7 @@ async function issueInvoice(lodgeId, userId, bookingId, input, { settle = null }
            @cgstAmount, @sgstAmount, @foodSubtotal, @foodCgstAmount, @foodSgstAmount,
            @serviceSubtotal, @serviceCgstAmount, @serviceSgstAmount,
            @barSubtotal, @barFoodSubtotal, @barTaxAmount, @barFoodTaxAmount,
-           @lateCheckoutCharge, @discountAmount, @discountPercent, @discountReason, @foodDiscountAmount, @barDiscountAmount, @roundOff, @totalAmount,
+           @lateCheckoutCharge, @extraCharges, @discountAmount, @discountPercent, @discountReason, @foodDiscountAmount, @barDiscountAmount, @roundOff, @totalAmount,
            @advancePaid, @balanceCollected, @balancePaymentMethod, @balanceReference, @createdBy,
            COALESCE(SWITCHOFFSET(@createdAt, '+05:30'), SYSDATETIMEOFFSET()))
       `);
@@ -1592,6 +1621,11 @@ async function issueInvoice(lodgeId, userId, bookingId, input, { settle = null }
     await stampBarOrders(transaction, lodgeId, invoiceId, bars);
 
     await insertPaymentLines(transaction, lodgeId, { invoiceId }, paymentLines);
+    if (creditAmount > 0) {
+      await creditService.applyCreditTx(transaction, {
+        lodgeId, userId, credit: { ...input.credit, amount: creditAmount }, sourceType: 'ROOM', invoiceId,
+      });
+    }
 
     if (roomPaid > 0) {
       // The room payments are now part of this document, tender by tender.
@@ -1616,6 +1650,12 @@ async function issueInvoice(lodgeId, userId, bookingId, input, { settle = null }
         UPDATE dbo.food_orders SET invoice_id = @invoiceId
         WHERE id IN (${foodOrders.map((_, i) => `@fo${i}`).join(', ')})
       `);
+    }
+
+    if (foodOrders.length > 0) {
+      await require('../orders/orders.service').completeOrdersOnBilling(
+        transaction, lodgeId, foodOrders.map((o) => o.id), userId ?? null
+      );
     }
 
     await transaction.commit();
@@ -1643,6 +1683,11 @@ async function settleRoomCheckout(lodgeId, userId, bookingId, roomId, input) {
       settle: { roomId, lateCharge, checkedOutAt: input.checkedOutAt ?? null, invoiceAt: input.invoiceAt ?? null },
     });
     return { mode: 'FINAL', invoice };
+  }
+  // A single room leaving early is paid on the spot and writes no invoice, so there is no bill yet to
+  // hang a receivable on. Credit is taken when the booking's final bill is written.
+  if (input.credit) {
+    throw new ApiError('Credit can be used when the last room is billed. Collect this room’s payment now.', 409, 'credit');
   }
 
   const prepared = await lazyBookings().prepareCheckOut(lodgeId, bookingId, roomId, input.checkedOutAt ?? null);
@@ -1763,6 +1808,12 @@ function isoDate(value) {
 
 function mapInvoice(row) {
   const roomSubtotal = Number(row.room_subtotal);
+  let extraCharges = [];
+  try {
+    extraCharges = row.extra_charges ? cleanExtraCharges(JSON.parse(row.extra_charges)) : [];
+  } catch {
+    extraCharges = [];
+  }
   const foodSubtotal = Number(row.food_subtotal ?? 0);
   const foodCgst = Number(row.food_cgst_amount ?? 0);
   const foodSgst = Number(row.food_sgst_amount ?? 0);
@@ -1867,7 +1918,8 @@ function mapInvoice(row) {
     // Carried inside roomSubtotal for tax purposes, but reported separately so
     // the printed bill can show the nights and the overstay as two lines.
     lateCheckoutCharge: Number(row.late_checkout_charge ?? 0),
-    nightsSubtotal: round2(roomSubtotal - Number(row.late_checkout_charge ?? 0)),
+    extraCharges,
+    nightsSubtotal: round2(roomSubtotal - Number(row.late_checkout_charge ?? 0) - (row.booking_id != null ? extraCharges.reduce((n, c) => n + c.amount, 0) : 0)),
     // Aggregated here rather than shipping the raw per-night snapshot: the list
     // renders the printed document straight from this payload, and three
     // label/amount pairs per bill cost far less than every night's JSON.
@@ -1916,6 +1968,10 @@ function mapInvoice(row) {
     // so the deduction is traceable to paper the guest already holds.
     advanceReceiptNumbers: row.advance_receipt_numbers || null,
     balanceCollected: Number(row.balance_collected),
+    // The part of the balance left to collect later, and from whom. Zero on an ordinary bill.
+    creditAmount: Number(row.credit_amount ?? 0),
+    creditPartyId: row.credit_party_id ? Number(row.credit_party_id) : null,
+    creditPartyName: row.credit_party_name ?? null,
     balancePaymentMethod: row.balance_payment_method,
     // The UPI/card transaction number for what was collected. NULL on cash and
     // on every bill issued before this was recorded.
@@ -1973,6 +2029,7 @@ function buildPreviewDocument({
   serviceItems = [],
   barItems = [],
   lateCheckoutCharge,
+  extraCharges = [],
   kind,
   tableLabel,
   discountReason = null,
@@ -2033,7 +2090,8 @@ function buildPreviewDocument({
 
     roomSubtotal,
     lateCheckoutCharge,
-    nightsSubtotal: round2(roomSubtotal - lateCheckoutCharge),
+    extraCharges,
+    nightsSubtotal: round2(roomSubtotal - lateCheckoutCharge - (kind === 'STAY' ? extraCharges.reduce((n, c) => n + c.amount, 0) : 0)),
     roomCharges: roomChargeLines(row),
     cgstAmount: side.cgstAmount,
     sgstAmount: side.sgstAmount,
@@ -2094,7 +2152,7 @@ async function getInvoice(lodgeId, invoiceId) {
     .input('lodgeId', sql.BigInt, lodgeId)
     .input('invoiceId', sql.BigInt, invoiceId)
     .query(`
-      SELECT i.*, dt.label AS table_label, fr.room_number AS tab_room_number, tko.order_number AS takeaway_order_number, tko.is_parcel AS takeaway_is_parcel,
+      SELECT i.*, (SELECT cp.name FROM dbo.credit_parties cp WHERE cp.id = i.credit_party_id) AS credit_party_name, dt.label AS table_label, fr.room_number AS tab_room_number, tko.order_number AS takeaway_order_number, tko.is_parcel AS takeaway_is_parcel,
              COALESCE(b.guest_name, eb.organiser_name, rb.guest_name, fo.guest_name) AS guest_name,
              COALESCE(b.guest_phone, eb.organiser_phone, rb.guest_phone, fo.guest_phone) AS guest_phone,
              COALESCE(b.num_guests, CASE WHEN eb.id IS NULL THEN NULL
@@ -2212,7 +2270,7 @@ async function listInvoices(lodgeId, { stream = null } = {}) {
     .request()
     .input('lodgeId', sql.BigInt, lodgeId)
     .query(`
-      SELECT TOP 200 i.*, dt.label AS table_label, fr.room_number AS tab_room_number, tko.order_number AS takeaway_order_number, tko.is_parcel AS takeaway_is_parcel,
+      SELECT TOP 200 i.*, (SELECT cp.name FROM dbo.credit_parties cp WHERE cp.id = i.credit_party_id) AS credit_party_name, dt.label AS table_label, fr.room_number AS tab_room_number, tko.order_number AS takeaway_order_number, tko.is_parcel AS takeaway_is_parcel,
              COALESCE(b.guest_name, eb.organiser_name, rb.guest_name, fo.guest_name) AS guest_name,
              COALESCE(b.guest_phone, eb.organiser_phone, rb.guest_phone, fo.guest_phone) AS guest_phone,
              COALESCE(b.num_guests, CASE WHEN eb.id IS NULL THEN NULL
@@ -2335,6 +2393,8 @@ async function voidInvoice(lodgeId, invoiceId, reason) {
     // this is a dedicated food/table/counter bill rather than room service
     // riding on a stay or function invoice.
     const { booking_id: bookingId, event_booking_id: eventBookingId } = result.recordset[0];
+    // Cancels the receivable too — refused if money was already received against it.
+    await creditService.voidEntryForBillTx(transaction, lodgeId, { invoiceId });
     const isFoodBill = bookingId == null && eventBookingId == null;
 
     if (isFoodBill) {
@@ -2345,6 +2405,7 @@ async function voidInvoice(lodgeId, invoiceId, reason) {
       await new sql.Request(transaction)
         .input('invoiceId', sql.BigInt, invoiceId)
         .query(`UPDATE dbo.food_orders SET voided_invoice_id = @invoiceId WHERE invoice_id = @invoiceId;
+                UPDATE dbo.bar_orders SET voided_invoice_id = @invoiceId WHERE invoice_id = @invoiceId;
                 UPDATE dbo.service_usages SET voided_invoice_id = @invoiceId WHERE invoice_id = @invoiceId`);
     } else {
       // Room service riding on a stay or function bill: release it back to
@@ -2390,6 +2451,12 @@ async function voidInvoice(lodgeId, invoiceId, reason) {
 const NOT_ON_STAY_BILL = `((o.on_room_bill = 0 OR EXISTS (
   SELECT 1 FROM dbo.invoices bi WHERE bi.booking_id = o.booking_id AND bi.status = 'ISSUED')) AND o.bar_order_id IS NULL)`;
 
+// Bar drinks ordered on a restaurant order (a bar order whose restaurant_order_id is that order)
+// that have not been billed yet; they are billed on the restaurant bill.
+const COMPANION_DRINKS_SQL = `ISNULL((SELECT SUM(bi.line_total) FROM dbo.bar_orders bo
+  JOIN dbo.bar_order_items bi ON bi.order_id = bo.id AND bi.is_cancelled = 0
+  WHERE bo.restaurant_order_id = o.id AND bo.status = 'OPEN' AND bo.invoice_id IS NULL), 0)`;
+
 // The grouping column for a table's customers; other sources have no customers.
 const CUSTOMER_KEY = customerKeySql('o.customer_tag');
 
@@ -2407,7 +2474,9 @@ async function listOpenFoodTabs(lodgeId) {
              CASE WHEN o.source = 'TABLE' THEN ${CUSTOMER_KEY} END AS customer_key,
              MAX(CASE WHEN o.source = 'TABLE' THEN o.customer_tag END) AS customer_label,
              MAX(o.order_number) AS order_number,
-             COUNT(*) AS order_count, SUM(o.subtotal) AS subtotal,
+             COUNT(*) AS order_count,
+             -- plus the bar drinks ordered on these restaurant orders (billed on this bill)
+             SUM(o.subtotal + ${COMPANION_DRINKS_SQL}) AS subtotal,
              CASE WHEN o.source = 'COUNTER' THEN o.is_parcel END AS is_parcel,
              MIN(o.placed_at) AS opened_at, MAX(o.delivered_at) AS last_delivered_at,
              -- Who a room tab is actually running for — the same guest the bill
@@ -2617,13 +2686,56 @@ async function loadUnbilledTabOrders(request, lodgeId, tab) {
   }));
 }
 
+// The drinks ridden on these restaurant orders, shaped like the bar orders a stay bill carries
+// (see barSideOf): drinks only, at the lodge's bar tax %. Empty when there are none.
+async function loadCompanionDrinks(newRequest, lodgeId, foodOrderIds) {
+  if (foodOrderIds.length === 0) return [];
+  const request = newRequest().input('lodgeId', sql.BigInt, lodgeId);
+  foodOrderIds.forEach((id, i) => request.input(`co${i}`, sql.BigInt, id));
+  const rows = (
+    await request.query(`
+      SELECT bo.id, bo.order_number, l.bar_tax_percent,
+             (SELECT ISNULL(SUM(i.line_total), 0) FROM dbo.bar_order_items i WHERE i.order_id = bo.id AND i.is_cancelled = 0) AS drinks
+      FROM dbo.bar_orders bo JOIN dbo.lodges l ON l.id = bo.lodge_id
+      WHERE bo.lodge_id = @lodgeId AND bo.status = 'OPEN' AND bo.invoice_id IS NULL
+        AND bo.restaurant_order_id IN (${foodOrderIds.map((_, i) => `@co${i}`).join(', ')})
+      ORDER BY bo.id`)
+  ).recordset.filter((r) => Number(r.drinks) > 0);
+  if (rows.length === 0) return [];
+  const items = await loadBarItems(newRequest, lodgeId, rows.map((r) => r.id));
+  return rows.map((r) => ({
+    id: r.id,
+    orderNumber: r.order_number,
+    drinks: Number(r.drinks),
+    food: 0,
+    discount: 0,
+    taxPercent: Number(r.bar_tax_percent),
+    foodRatePercent: 0,
+    items: items.get(String(r.id)) || [],
+  }));
+}
+
 // A table bill is the food side on its own — no room, no overstay — so the
 // discount has nothing to share itself between and simply comes off the food.
 // Pure, for the same reason priceStayBill is.
-function priceFoodBill(lodge, orders, discountAmount, foodRate) {
-  const grossSubtotal = foodSubtotalOf(orders);
+function priceFoodBill(lodge, orders, discountAmount, foodRate, extraCharges = [], bars = []) {
+  const extraTotal = round2(extraCharges.reduce((sum, c) => sum + c.amount, 0));
+  const foodGross = round2(foodSubtotalOf(orders) + extraTotal);
+  // Bar drinks ordered on these orders ride on the bill as the bar line: the bar's own tax %,
+  // reported under the restaurant. Nothing here changes when there are none.
+  const drinksGross = barSubtotalOf(bars);
+  const grossSubtotal = round2(foodGross + drinksGross);
   const discount = cappedDiscount(discountAmount, grossSubtotal);
-  const food = foodSideOf(orders, round2(grossSubtotal - discount), foodRate);
+  let food;
+  let bar = null;
+  if (bars.length > 0) {
+    // The discount is shared between dishes and drinks in proportion, like a stay bill's.
+    const net = applyDiscounts([0, foodGross, 0, drinksGross], { general: discount }).net;
+    food = foodSideOf(orders, net[1], foodRate, extraTotal);
+    bar = barSideOf(bars, net[3]);
+  } else {
+    food = foodSideOf(orders, round2(grossSubtotal - discount), foodRate, extraTotal);
+  }
 
   const gst = lodge.is_gst_registered
     ? {
@@ -2631,7 +2743,7 @@ function priceFoodBill(lodge, orders, discountAmount, foodRate) {
         // a tax invoice — there's no nil band to fall through to a bill of
         // supply the way a cheap room night does.
         documentType: 'TAX_INVOICE',
-        ...buildBreakdown({ roomSubtotal: 0, cgstAmount: 0, sgstAmount: 0, food, discountAmount: discount }),
+        ...buildBreakdown({ roomSubtotal: 0, cgstAmount: 0, sgstAmount: 0, food, bar, discountAmount: discount }),
       }
     : null;
   const nonGst = {
@@ -2641,6 +2753,8 @@ function priceFoodBill(lodge, orders, discountAmount, foodRate) {
       cgstAmount: 0,
       sgstAmount: 0,
       food: { ...food, cgstAmount: 0, sgstAmount: 0 },
+      // Drinks tax is the bar's own and stays on a cash receipt.
+      bar: bar ? { ...bar, foodTaxAmount: 0, foodRatePercent: 0 } : null,
       discountAmount: discount,
     }),
   };
@@ -2648,11 +2762,12 @@ function priceFoodBill(lodge, orders, discountAmount, foodRate) {
   return { gst, nonGst, grossSubtotal, discount };
 }
 
-async function buildFoodBill(pool, lodge, orders, discountAmount, foodRate = null) {
-  return priceFoodBill(lodge, orders, discountAmount, foodRate ?? (await getFoodRate(pool, lodge.is_specified_premises)));
+async function buildFoodBill(pool, lodge, orders, discountAmount, foodRate = null, extraCharges = [], bars = []) {
+  return priceFoodBill(lodge, orders, discountAmount, foodRate ?? (await getFoodRate(pool, lodge.is_specified_premises)), extraCharges, bars);
 }
 
-async function previewFoodBill(lodgeId, tab, { discountAmount = 0, targetTotal = 0 } = {}) {
+async function previewFoodBill(lodgeId, tab, { discountAmount = 0, targetTotal = 0, extraCharges: rawExtras = [] } = {}) {
+  const extraCharges = cleanExtraCharges(rawExtras);
   const pool = await getPool();
   const lodge = await loadLodgeForBilling(pool, lodgeId);
   const orders = await loadUnbilledTabOrders(pool.request(), lodgeId, tab);
@@ -2702,13 +2817,14 @@ async function previewFoodBill(lodgeId, tab, { discountAmount = 0, targetTotal =
   }
 
   const foodItems = await loadFoodItemsForOrders(pool.request(), orders.map((o) => o.id));
+  const bars = await loadCompanionDrinks(() => pool.request(), lodgeId, orders.map((o) => o.id));
 
   // No advance on a table tab, so what the customer hands over is the total.
   const foodRate = await getFoodRate(pool, lodge.is_specified_premises);
   let applied = discountAmount;
   let targetAchieved = null;
   if (targetTotal > 0) {
-    const priced = (d) => priceFoodBill(lodge, orders, d, foodRate);
+    const priced = (d) => priceFoodBill(lodge, orders, d, foodRate, extraCharges, bars);
     const sideOf = (b) => b.gst ?? b.nonGst;
     const solved = solveDiscountForTarget(
       targetTotal,
@@ -2719,10 +2835,11 @@ async function previewFoodBill(lodgeId, tab, { discountAmount = 0, targetTotal =
     targetAchieved = solved.achieved;
   }
 
-  const bill = await buildFoodBill(pool, lodge, orders, applied, foodRate);
+  const bill = await buildFoodBill(pool, lodge, orders, applied, foodRate, extraCharges, bars);
 
   return {
     tab,
+    extraCharges,
     tableLabel: orders[0].tableLabel,
     // Every order on a tab carries the same customer fields (see
     // loadUnbilledTabOrders — null for a table or room tab, the counter
@@ -2744,7 +2861,9 @@ async function previewFoodBill(lodgeId, tab, { discountAmount = 0, targetTotal =
       side: bill.gst ?? bill.nonGst,
       billingSide: lodge.is_gst_registered ? 'GST' : 'NON_GST',
       foodItems,
+      barItems: barLinesOf(bars),
       lateCheckoutCharge: 0,
+      extraCharges,
       kind: 'FOOD',
       tableLabel: orders[0].tableLabel,
       // A counter takeaway's own guest — null on a table or room tab (see
@@ -2787,12 +2906,21 @@ async function issueFoodInvoice(lodgeId, userId, tab, input) {
     const tabTableId = orders[0].tableId;
     const tabRoomId = orders[0].roomId;
 
-    const bill = await buildFoodBill(pool, lodge, orders, input.discountAmount ?? 0);
+    const extraCharges = cleanExtraCharges(input.extraCharges);
+    const bars = await loadCompanionDrinks(() => new sql.Request(transaction), lodgeId, orders.map((o) => o.id));
+    const bill = await buildFoodBill(pool, lodge, orders, input.discountAmount ?? 0, null, extraCharges, bars);
     // Preview clamps while typing; the final bill must not silently do so.
     if (round2(input.discountAmount ?? 0) > bill.grossSubtotal) {
       throw new ApiError(`Discount can’t exceed the bill amount (₹${bill.grossSubtotal}).`, 400, 'discountAmount');
     }
     const { documentType, ...breakdown } = billingSide === 'GST' ? bill.gst : bill.nonGst;
+
+    // Whatever isn't collected at the table is put on credit; the two must make up the bill.
+    const creditAmount = checkCreditSplit({
+      owed: breakdown.totalAmount,
+      collected: input.collectedAmount ?? 0,
+      creditAmount: input.credit?.amount,
+    });
 
     // Restaurant bills run their own series, plain 1, 2, 3, apart from the room/stay run
     // (number_series 'FOOD' keeps the two runs' numbers from clashing). Rows are per lodge.
@@ -2830,6 +2958,8 @@ async function issueFoodInvoice(lodgeId, userId, tab, input) {
       .input('foodSubtotal', sql.Decimal(10, 2), breakdown.foodSubtotal)
       .input('foodCgstAmount', sql.Decimal(10, 2), breakdown.foodCgstAmount)
       .input('foodSgstAmount', sql.Decimal(10, 2), breakdown.foodSgstAmount)
+      .input('barSubtotal', sql.Decimal(10, 2), breakdown.barSubtotal)
+      .input('barTaxAmount', sql.Decimal(10, 2), breakdown.barTaxAmount)
       .input('roundOff', sql.Decimal(10, 2), breakdown.roundOff)
       .input('totalAmount', sql.Decimal(10, 2), breakdown.totalAmount)
       .input('balanceCollected', sql.Decimal(10, 2), input.collectedAmount ?? 0)
@@ -2840,6 +2970,7 @@ async function issueFoodInvoice(lodgeId, userId, tab, input) {
       .input('balanceReference', sql.NVarChar, paymentLines[0]?.reference ?? null)
       .input('discountAmount', sql.Decimal(10, 2), breakdown.discountAmount)
       .input('discountPercent', sql.Decimal(5, 2), breakdown.discountPercent)
+      .input('extraCharges', sql.NVarChar(sql.MAX), extraCharges.length ? JSON.stringify(extraCharges) : null)
       .input('createdBy', sql.BigInt, userId ?? null)
       // Every order on this tab agrees (see loadUnbilledTabOrders), so the
       // first one's is the tab's — null unless this is a counter takeaway,
@@ -2851,7 +2982,8 @@ async function issueFoodInvoice(lodgeId, userId, tab, input) {
           (lodge_id, booking_id, table_id, room_id, document_type, billing_side, invoice_number, number_series,
            room_subtotal, cgst_amount, sgst_amount,
            food_subtotal, food_cgst_amount, food_sgst_amount,
-           discount_amount, discount_percent,
+           bar_subtotal, bar_tax_amount,
+           discount_amount, discount_percent, extra_charges,
            round_off, total_amount, advance_paid, balance_collected,
            balance_payment_method, balance_reference, created_by,
            customer_name, customer_phone)
@@ -2860,7 +2992,8 @@ async function issueFoodInvoice(lodgeId, userId, tab, input) {
           (@lodgeId, NULL, @tableId, @roomId, @documentType, @billingSide, @invoiceNumber, 'FOOD',
            0, 0, 0,
            @foodSubtotal, @foodCgstAmount, @foodSgstAmount,
-           @discountAmount, @discountPercent,
+           @barSubtotal, @barTaxAmount,
+           @discountAmount, @discountPercent, @extraCharges,
            @roundOff, @totalAmount, 0, @balanceCollected,
            @balancePaymentMethod, @balanceReference, @createdBy,
            @customerName, @customerPhone)
@@ -2869,6 +3002,11 @@ async function issueFoodInvoice(lodgeId, userId, tab, input) {
     const invoiceId = inserted.recordset[0].id;
 
     await insertPaymentLines(transaction, lodgeId, { invoiceId }, paymentLines);
+    if (creditAmount > 0) {
+      await creditService.applyCreditTx(transaction, {
+        lodgeId, userId, credit: { ...input.credit, amount: creditAmount }, sourceType: 'FOOD', invoiceId,
+      });
+    }
 
     const stampRequest = new sql.Request(transaction).input('invoiceId', sql.BigInt, invoiceId);
     orders.forEach((o, i) => stampRequest.input(`fo${i}`, sql.BigInt, o.id));
@@ -2876,6 +3014,11 @@ async function issueFoodInvoice(lodgeId, userId, tab, input) {
       UPDATE dbo.food_orders SET invoice_id = @invoiceId
       WHERE id IN (${orders.map((_, i) => `@fo${i}`).join(', ')}) AND invoice_id IS NULL
     `);
+    await require('../orders/orders.service').completeOrdersOnBilling(
+      transaction, lodgeId, orders.map((o) => o.id), userId ?? null
+    );
+    // The drinks on these orders are carried by this bill now.
+    await stampBarOrders(transaction, lodgeId, invoiceId, bars);
 
     await transaction.commit();
     return getInvoice(lodgeId, invoiceId);
@@ -2883,6 +3026,33 @@ async function issueFoodInvoice(lodgeId, userId, tab, input) {
     await transaction.rollback();
     throw err;
   }
+}
+
+// The free-text extras this property has billed before (room, restaurant, event and
+// bar), most-used first, each with the price it was last billed at — offered as
+// one-tap suggestions so the desk doesn't retype 'Extra 1 hour' every time.
+async function listExtraChargeSuggestions(lodgeId) {
+  const pool = await getPool();
+  const result = await pool.request().input('lodgeId', sql.BigInt, lodgeId).query(`
+    WITH x AS (
+      SELECT j.label, j.amount, i.created_at
+      FROM dbo.invoices i CROSS APPLY OPENJSON(i.extra_charges)
+        WITH (label NVARCHAR(100) '$.label', amount DECIMAL(10,2) '$.amount') j
+      WHERE i.lodge_id = @lodgeId AND i.extra_charges IS NOT NULL AND ISJSON(i.extra_charges) = 1
+      UNION ALL
+      SELECT j.label, j.amount, b.created_at
+      FROM dbo.bar_bills b CROSS APPLY OPENJSON(b.extra_charges)
+        WITH (label NVARCHAR(100) '$.label', amount DECIMAL(10,2) '$.amount') j
+      WHERE b.lodge_id = @lodgeId AND b.extra_charges IS NOT NULL AND ISJSON(b.extra_charges) = 1
+    ), r AS (
+      SELECT label, amount, created_at,
+             ROW_NUMBER() OVER (PARTITION BY LOWER(label) ORDER BY created_at DESC) AS rn,
+             COUNT(*) OVER (PARTITION BY LOWER(label)) AS uses
+      FROM x
+    )
+    SELECT TOP 12 label, amount, uses FROM r WHERE rn = 1 ORDER BY uses DESC, created_at DESC
+  `);
+  return result.recordset.map((r) => ({ label: r.label, amount: Number(r.amount), uses: r.uses }));
 }
 
 // Guests staying right now, for "add to room bill" on a table tab.
@@ -2941,6 +3111,27 @@ async function addTabToRoomBill(lodgeId, tab, bookingId, discountAmount = 0) {
   `);
   if (result.recordset.length === 0) {
     throw new ApiError('Nothing to add — no orders are waiting on this tab.', 409);
+  }
+  // Drinks ordered on these restaurant orders go on the stay with them (the stay bill carries
+  // them as its bar line, so they are reported under Bar from there).
+  {
+    const carry = pool.request().input('lodgeId', sql.BigInt, lodgeId).input('stayId', sql.BigInt, bookingId);
+    result.recordset.forEach((r, i) => carry.input(`mv${i}`, sql.BigInt, r.id));
+    await carry.query(`UPDATE dbo.bar_orders SET booking_id = @stayId, on_room_bill = 1
+      WHERE lodge_id = @lodgeId AND status = 'OPEN' AND invoice_id IS NULL
+        AND restaurant_order_id IN (${result.recordset.map((_, i) => `@mv${i}`).join(', ')})`);
+  }
+  // With no kitchen to finish them, an order handed to the room bill is done.
+  const settleTx = new sql.Transaction(pool);
+  await settleTx.begin();
+  try {
+    await require('../orders/orders.service').completeOrdersOnBilling(
+      settleTx, lodgeId, result.recordset.map((r) => r.id), null
+    );
+    await settleTx.commit();
+  } catch (err) {
+    await settleTx.rollback();
+    throw err;
   }
   // The discount given on this tab rides on its first order, capped at what the
   // tab came to; the room bill shows it under Restaurant.
@@ -3048,6 +3239,11 @@ async function issueServiceInvoice(lodgeId, userId, usageIds, input) {
 
     const bill = priceServiceBill(lodge, usages, input.discountAmount ?? 0);
     const { documentType, ...breakdown } = billingSide === 'GST' ? bill.gst : bill.nonGst;
+    const creditAmount = checkCreditSplit({
+      owed: breakdown.totalAmount,
+      collected: input.collectedAmount ?? 0,
+      creditAmount: input.credit?.amount,
+    });
 
     const seriesRow = await new sql.Request(transaction)
       .input('lodgeId', sql.BigInt, lodgeId)
@@ -3111,6 +3307,11 @@ async function issueServiceInvoice(lodgeId, userId, usageIds, input) {
     const invoiceId = inserted.recordset[0].id;
 
     await insertPaymentLines(transaction, lodgeId, { invoiceId }, paymentLines);
+    if (creditAmount > 0) {
+      await creditService.applyCreditTx(transaction, {
+        lodgeId, userId, credit: { ...input.credit, amount: creditAmount }, sourceType: 'SERVICE', invoiceId,
+      });
+    }
     await stampServiceUsages(transaction, invoiceId, usages);
 
     await transaction.commit();
@@ -3273,6 +3474,9 @@ async function reviseInvoice(
       .query("SELECT * FROM dbo.invoices WITH (UPDLOCK, HOLDLOCK) WHERE booking_id = @bookingId AND status = 'ISSUED'")
   ).recordset[0];
   if (!old) throw new ApiError('This booking has no issued invoice to update.', 409);
+  if (Number(old.credit_amount) > 0) {
+    throw new ApiError('This bill was put on credit, so it can’t be edited. Void it and issue a new one.', 409);
+  }
 
   const booking = await loadBookingForBilling(lodgeId, bookingId, db);
   const foodOrders = (
@@ -3291,6 +3495,13 @@ async function reviseInvoice(
     services,
     bars,
     includeLateCheckout: Number(old.late_checkout_charge) > 0,
+    extraCharges: (() => {
+      try {
+        return cleanExtraCharges(JSON.parse(old.extra_charges || '[]'));
+      } catch {
+        return [];
+      }
+    })(),
     // The general part only: the restaurant and bar parts come back off their orders.
     discountAmount: round2((Number(old.discount_amount) || 0) - (Number(old.food_discount_amount) || 0) - (Number(old.bar_discount_amount) || 0)),
   });
@@ -3388,6 +3599,8 @@ async function reviseInvoice(
 }
 
 module.exports = {
+  cleanExtraCharges,
+  listExtraChargeSuggestions,
   priceStayBill,
   getInvoiceEditWindow,
   getPastBookingWindow,

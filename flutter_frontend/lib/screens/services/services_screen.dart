@@ -102,12 +102,11 @@ class _ServicesScreenState extends ConsumerState<ServicesScreen> {
     return Column(
       children: [
         Padding(
-          padding: EdgeInsets.fromLTRB(AppTheme.gutter(context), AppTheme.s8, AppTheme.gutter(context), AppTheme.s8),
-          // Desktop: a compact tab strip at the left, not stretched across the window.
+          padding: PillTabs.stripPadding(context, top: AppTheme.s8, bottom: AppTheme.s8),
           child: Align(
             alignment: Alignment.centerLeft,
             child: ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: AppTheme.isDesktop(context) ? 440 : double.infinity),
+              constraints: BoxConstraints(maxWidth: double.infinity),
               child: _SubTabs(selected: _view, onSelect: (v) => setState(() => _view = v)),
             ),
           ),
@@ -156,6 +155,7 @@ class _SubTabs extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return PillTabs(
+      inset: AppTheme.gutter(context),
       selected: selected,
       onSelect: onSelect,
       tabs: const [

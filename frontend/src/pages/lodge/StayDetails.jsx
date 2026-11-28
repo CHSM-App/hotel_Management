@@ -13,6 +13,7 @@ import {
   formatLateBy,
   idProofLabel,
   outstandingBeforeTax,
+  formatCheckOutLong,
 } from './stayFormat';
 
 const ROOM_STATUS_LABEL = {
@@ -97,7 +98,7 @@ export default function StayDetails({
                   <strong>Room {room.roomNumber}</strong> · {room.categoryName}
                   {room.bedLabels?.length > 0 && ` · ${room.bedLabels.join(', ')}`}
                   <div className="booking-detail__room-meta">
-                    {formatDateLong(room.checkInDate)} – {formatDateLong(room.checkOutDate)}
+                    {formatDateLong(room.checkInDate)} – {formatCheckOutLong(room.checkOutDate)}
                     {' · '}
                     {formatPrice(room.totalPrice)}
                     {' · '}
@@ -130,7 +131,7 @@ export default function StayDetails({
             <span className="detail-fact__label">Dates</span>
             <span className="detail-fact__value">
               {formatDateLong(booking.checkInDate)} –{' '}
-              {formatDateLong(booking.checkOutDate)}
+              {formatCheckOutLong(booking.checkOutDate)}
               {booking.nights?.length > 0 && (
                 <span className="bookings-panel__muted">
                   {' · '}

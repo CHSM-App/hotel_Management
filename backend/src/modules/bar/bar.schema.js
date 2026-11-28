@@ -1,4 +1,5 @@
 const { z } = require('zod');
+const { creditInputSchema } = require('../credit/credit.schema');
 
 const id = z.coerce.number().int().positive();
 const ml = z.coerce.number().int().min(0).max(10_000_000);
@@ -87,6 +88,17 @@ const billSchema = z.object({
   customerName: text(100).optional().nullable(),
   customerPhone: text(20).optional().nullable(),
   discountAmount,
+  // Free-text extras ('Ice', 250): billed with the drinks, at the bar's tax rate.
+  extraCharges: z
+    .array(
+      z.object({
+        label: text(100).min(1, 'Name each extra charge.'),
+        amount: z.coerce.number().positive('An extra charge must be above zero.').max(1000000),
+      })
+    )
+    .max(20)
+    .optional()
+    .default([]),
   payments: z
     .array(
       z.object({
@@ -95,8 +107,10 @@ const billSchema = z.object({
         reference: text(100).optional().nullable(),
       })
     )
-    .min(1, 'Add a payment.'),
-});
+    .default([]),
+  // Part or all of the bill left to be collected later from a person or company.
+  credit: creditInputSchema.optional(),
+}).refine((d) => d.payments.length > 0 || d.credit, { message: 'Add a payment.', path: ['payments'] });
 
 const settingsSchema = z.object({
   taxPercent: z.coerce.number().min(0).max(100).optional(),

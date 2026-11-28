@@ -185,7 +185,7 @@ class _EventDetailScreenState extends ConsumerState<EventDetailScreen> {
                             builder: (_) => AlertDialog(
                               backgroundColor: AppTheme.bg,
                               title: const Text('Mark as completed?', style: TextStyle(color: AppTheme.heading)),
-                              content: const Text('The venue will be sent to housekeeping for cleaning.', style: TextStyle(color: AppTheme.text, fontSize: 12.5)),
+                              content: const Text('The venue will be sent to housekeeping for cleaning.', style: TextStyle(color: AppTheme.text, fontSize: 13)),
                               actions: [
                                 TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Not yet')),
                                 TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Mark as Completed')),
@@ -273,7 +273,7 @@ class _Section extends StatelessWidget {
               Expanded(
                 child: Text(
                   title.toUpperCase(),
-                  style: const TextStyle(color: AppTheme.heading, fontSize: 11.5, fontWeight: FontWeight.w700, letterSpacing: 0.6),
+                  style: const TextStyle(color: AppTheme.heading, fontSize: 12, fontWeight: FontWeight.w700, letterSpacing: 0.6),
                 ),
               ),
               if (trailing != null) trailing!,
@@ -313,7 +313,7 @@ class _Header extends StatelessWidget {
         children: [
           Icon(icon, size: 14, color: AppTheme.muted),
           const SizedBox(width: AppTheme.s8),
-          Expanded(child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppTheme.text, fontSize: 12.5))),
+          Expanded(child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppTheme.text, fontSize: 13))),
         ],
       ),
     );
@@ -471,11 +471,11 @@ class _QuoteCard extends StatelessWidget {
         Expanded(
           child: Text(
             label,
-            style: TextStyle(color: color ?? AppTheme.text, fontWeight: bold ? FontWeight.w700 : FontWeight.w500, fontSize: bold ? 13 : 12),
+            style: TextStyle(color: color ?? AppTheme.text, fontWeight: bold ? FontWeight.w700 : FontWeight.w400, fontSize: bold ? 13 : 12),
             overflow: TextOverflow.ellipsis,
           ),
         ),
-        Text(value, style: TextStyle(color: color ?? (bold ? AppTheme.heading : AppTheme.text), fontWeight: bold ? FontWeight.w700 : FontWeight.w500, fontSize: bold ? 13 : 12)),
+        Text(value, style: TextStyle(color: color ?? (bold ? AppTheme.heading : AppTheme.text), fontWeight: bold ? FontWeight.w700 : FontWeight.w400, fontSize: bold ? 13 : 12)),
       ],
     ),
   );
@@ -531,7 +531,7 @@ class _HeadCountCard extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
           ),
         ),
-        Text(value, style: const TextStyle(color: AppTheme.text, fontSize: 12, fontWeight: FontWeight.w500)),
+        Text(value, style: const TextStyle(color: AppTheme.text, fontSize: 12, fontWeight: FontWeight.w400)),
       ],
     ),
   );
@@ -624,7 +624,7 @@ class _ExtrasCardState extends ConsumerState<_ExtrasCard> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (unpriced > 0) ...[
-            Text('$unpriced extra${unpriced == 1 ? '' : 's'} still need a price before the bill can be issued.', style: const TextStyle(color: AppTheme.draft, fontSize: 11.5, fontWeight: FontWeight.w600)),
+            Text('$unpriced extra${unpriced == 1 ? '' : 's'} still need a price before the bill can be issued.', style: const TextStyle(color: AppTheme.draft, fontSize: 12, fontWeight: FontWeight.w600)),
           ],
           const SizedBox(height: 6),
           if (extras.isEmpty) const Text('Nothing added on the day yet.', style: TextStyle(color: AppTheme.muted, fontSize: 12)),
@@ -638,7 +638,7 @@ class _ExtrasCardState extends ConsumerState<_ExtrasCard> {
               ),
               child: Row(
                 children: [
-                  Expanded(child: Text('${line.label}${line.quantity > 1 ? ' × ${line.quantity}' : ''}', style: const TextStyle(color: AppTheme.text, fontSize: 12.5, fontWeight: FontWeight.w500))),
+                  Expanded(child: Text('${line.label}${line.quantity > 1 ? ' × ${line.quantity}' : ''}', style: const TextStyle(color: AppTheme.text, fontSize: 13, fontWeight: FontWeight.w400))),
                   if (line.needsPricing && widget.open) ...[
                     SizedBox(
                       width: 64,
@@ -653,7 +653,7 @@ class _ExtrasCardState extends ConsumerState<_ExtrasCard> {
                     const SizedBox(width: 2),
                     CompactActionButton(label: 'Set', color: AppTheme.accent, primary: true, onTap: _busy ? null : () => _price(line)),
                   ] else
-                    Text(line.needsPricing ? 'price to set' : formatPrice(line.agreedAmount ?? 0), style: const TextStyle(color: AppTheme.heading, fontSize: 12.5, fontWeight: FontWeight.w700)),
+                    Text(line.needsPricing ? 'price to set' : formatPrice(line.agreedAmount ?? 0), style: const TextStyle(color: AppTheme.heading, fontSize: 13, fontWeight: FontWeight.w700)),
                   if (widget.open)
                     InkWell(
                       onTap: _busy ? null : () => _remove(line),
@@ -777,7 +777,7 @@ class _NotesCardState extends State<_NotesCard> {
                   if (_editing)
                     NeuField(controller: s.$3, label: '', dense: true)
                   else
-                    Text(s.$4?.isNotEmpty == true ? s.$4! : 'Nothing noted.', style: const TextStyle(color: AppTheme.text, fontSize: 12.5)),
+                    Text(s.$4?.isNotEmpty == true ? s.$4! : 'Nothing noted.', style: const TextStyle(color: AppTheme.text, fontSize: 13)),
                 ],
               ),
             ),

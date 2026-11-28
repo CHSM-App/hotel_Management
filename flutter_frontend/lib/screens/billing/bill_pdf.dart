@@ -552,6 +552,13 @@ class BillPdf {
                             ? _tenderLine(tenders.single)
                             : null,
                       ),
+                      if (inv.creditAmount > 0)
+                        _moneyRow(
+                          'On Credit',
+                          inv.creditAmount,
+                          last: tenders.length <= 1,
+                          sub: inv.creditPartyName,
+                        ),
                       if (tenders.length > 1)
                         for (final (i, t) in tenders.indexed)
                           _moneyRow(
@@ -998,6 +1005,30 @@ class BillPdf {
       );
     }
 
+    // Free-text extras the desk added ("Extra 1 hour"), one ruled line each.
+    for (final c in (inv.kind == 'FOOD' ? const <BillLine>[] : inv.extraCharges)) {
+      rows.add(
+        pw.TableRow(
+          decoration: const pw.BoxDecoration(
+            border: pw.Border(
+              bottom: pw.BorderSide(width: 0.4, color: _dotColor),
+            ),
+          ),
+          children: [
+            pw.Padding(
+              padding: const pw.EdgeInsets.only(left: 3, top: 1.5, bottom: 1.5),
+              child: pw.Text(
+                ascii(c.label),
+                style: const pw.TextStyle(fontSize: 7),
+              ),
+            ),
+            _rsCell(c.amount),
+            _psCell(c.amount),
+          ],
+        ),
+      );
+    }
+
     // Overstay money, on its own ruled line same as every other charge —
     // dropped silently by the old per-block loop above when there was more
     // than one room, since nothing there ever reached [Invoice.extras].
@@ -1162,6 +1193,23 @@ class BillPdf {
               ),
             ],
           ),
+        // A restaurant bill's free-text extras are part of its food total.
+        if (inv.kind == 'FOOD')
+          for (final c in inv.extraCharges)
+            pw.Row(
+              children: [
+                pw.Expanded(
+                  child: pw.Text(
+                    ascii(c.label),
+                    style: pw.TextStyle(fontSize: 7, fontWeight: pw.FontWeight.bold),
+                  ),
+                ),
+                pw.Text(
+                  ascii(_amt(c.amount)),
+                  style: pw.TextStyle(fontSize: 7, fontWeight: pw.FontWeight.bold),
+                ),
+              ],
+            ),
       ],
     ),
   );

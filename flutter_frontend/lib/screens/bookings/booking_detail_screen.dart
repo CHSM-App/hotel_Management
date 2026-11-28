@@ -539,7 +539,7 @@ class _BookingDetailScreenState extends ConsumerState<BookingDetailScreen> {
             onPressed: null,
             child: Text(
               'Opens ${formatIsoDate(booking.checkInDate)}',
-              style: const TextStyle(fontSize: 12.5),
+              style: const TextStyle(fontSize: 13),
             ),
           )
       else
@@ -745,7 +745,7 @@ class _TopBar extends StatelessWidget {
                         BookingActions.statusLabel(booking.status),
                         style: TextStyle(
                           color: statusColor,
-                          fontSize: 11.5,
+                          fontSize: 12,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
@@ -805,7 +805,7 @@ class _HeroStat extends StatelessWidget {
             label,
             style: const TextStyle(
               color: Colors.white60,
-              fontSize: 9.5,
+              fontSize: 10,
               fontWeight: FontWeight.w700,
               letterSpacing: 0.6,
             ),
@@ -817,7 +817,7 @@ class _HeroStat extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(
               color: Colors.white,
-              fontSize: 13.5,
+              fontSize: 14,
               fontWeight: FontWeight.w700,
             ),
           ),
@@ -1005,7 +1005,7 @@ class _MultiRoomBreakdown extends StatelessWidget {
                         BookingActions.statusLabel(room.status),
                         style: TextStyle(
                           color: BookingActions.statusColor(room.status),
-                          fontSize: 10.5,
+                          fontSize: 11,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
@@ -1416,7 +1416,7 @@ class _PersonRow extends StatelessWidget {
                             d.$1,
                             style: const TextStyle(
                               color: AppTheme.muted,
-                              fontSize: 11.5,
+                              fontSize: 12,
                             ),
                           ),
                         ),
@@ -1754,7 +1754,7 @@ class _ChargesSection extends StatelessWidget {
                           'Still to collect',
                           style: TextStyle(
                             color: Colors.white,
-                            fontSize: 13.5,
+                            fontSize: 14,
                             fontWeight: FontWeight.w700,
                           ),
                         ),
@@ -1777,7 +1777,7 @@ class _ChargesSection extends StatelessWidget {
                     style: const TextStyle(
                       color: Colors.white,
                       fontSize: 20,
-                      fontWeight: FontWeight.w800,
+                      fontWeight: FontWeight.w700,
                       letterSpacing: -0.3,
                     ),
                   ),
@@ -1973,7 +1973,7 @@ class _FoodOrderTicket extends StatelessWidget {
                 '#${order.orderNumber}',
                 style: const TextStyle(
                   color: AppTheme.heading,
-                  fontSize: 12.5,
+                  fontSize: 13,
                   fontWeight: FontWeight.w700,
                 ),
               ),
@@ -2000,7 +2000,7 @@ class _FoodOrderTicket extends StatelessWidget {
                       : statusLabel[order.status] ?? order.status,
                   style: TextStyle(
                     color: order.billed ? AppTheme.text : AppTheme.accent,
-                    fontSize: 10.5,
+                    fontSize: 11,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
@@ -2017,7 +2017,7 @@ class _FoodOrderTicket extends StatelessWidget {
                     order.onRoomBill ? 'On room bill' : 'Not on room bill',
                     style: TextStyle(
                       color: order.onRoomBill ? AppTheme.vacant : AppTheme.muted,
-                      fontSize: 10.5,
+                      fontSize: 11,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
@@ -2026,7 +2026,7 @@ class _FoodOrderTicket extends StatelessWidget {
                 formatPrice(order.subtotal),
                 style: const TextStyle(
                   color: AppTheme.heading,
-                  fontSize: 12.5,
+                  fontSize: 13,
                   fontWeight: FontWeight.w700,
                 ),
               ),
@@ -2158,7 +2158,7 @@ class _ServiceUsageTile extends StatelessWidget {
             usage.name,
             style: const TextStyle(
               color: AppTheme.heading,
-              fontSize: 12.5,
+              fontSize: 13,
               fontWeight: FontWeight.w700,
             ),
           ),
@@ -2188,7 +2188,7 @@ class _ServiceUsageTile extends StatelessWidget {
             formatPrice(usage.amount),
             style: const TextStyle(
               color: AppTheme.heading,
-              fontSize: 12.5,
+              fontSize: 13,
               fontWeight: FontWeight.w700,
             ),
           ),
@@ -2519,7 +2519,7 @@ class _MoneyLine extends StatelessWidget {
                   style: TextStyle(
                     color: AppTheme.heading,
                     fontSize: strong ? 14 : 12.5,
-                    fontWeight: strong ? FontWeight.w700 : FontWeight.w500,
+                    fontWeight: strong ? FontWeight.w700 : FontWeight.w400,
                     height: 1.25,
                   ),
                 ),
@@ -2618,7 +2618,7 @@ class _Section extends StatelessWidget {
                   title.toUpperCase(),
                   style: const TextStyle(
                     color: AppTheme.heading,
-                    fontSize: 11.5,
+                    fontSize: 12,
                     fontWeight: FontWeight.w700,
                     letterSpacing: 0.6,
                   ),
@@ -2690,7 +2690,7 @@ class _Fact extends StatelessWidget {
           label.toUpperCase(),
           style: const TextStyle(
             color: AppTheme.muted,
-            fontSize: 9.5,
+            fontSize: 10,
             fontWeight: FontWeight.w700,
             letterSpacing: 0.5,
           ),
@@ -2772,7 +2772,7 @@ class _EditHistorySectionState extends ConsumerState<_EditHistorySection> {
               'Edit history',
               style: TextStyle(
                 color: AppTheme.heading,
-                fontWeight: FontWeight.w800,
+                fontWeight: FontWeight.w700,
                 fontSize: 14,
               ),
             ),
@@ -2801,7 +2801,7 @@ class _EditHistorySectionState extends ConsumerState<_EditHistorySection> {
                   padding: const EdgeInsets.only(top: 2),
                   child: Text(
                     '${c.field}: ${c.from ?? '—'} → ${c.to ?? '—'}',
-                    style: const TextStyle(color: AppTheme.heading, fontSize: 12.5),
+                    style: const TextStyle(color: AppTheme.heading, fontSize: 13),
                   ),
                 ),
             ],

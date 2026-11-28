@@ -122,7 +122,7 @@ class _LinenItemFormScreenState extends ConsumerState<LinenItemFormScreen> {
                   const SizedBox(height: AppTheme.s12),
                   NeuField(controller: _owned, label: 'How many do you own in total?', keyboardType: TextInputType.number),
                   const SizedBox(height: AppTheme.s4),
-                  const Text('Count everything: in rooms, in the store and in the wash.', style: TextStyle(color: AppTheme.muted, fontSize: 11.5)),
+                  const Text('Count everything: in rooms, in the store and in the wash.', style: TextStyle(color: AppTheme.muted, fontSize: 12)),
                 ],
               ),
             ),

@@ -250,7 +250,7 @@ class _WorkOrderCard extends StatelessWidget {
                       decoration: BoxDecoration(color: _statusColor.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(999)),
                       child: Text(
                         kWorkOrderStatusLabel[workOrder.status] ?? workOrder.status,
-                        style: TextStyle(color: _statusColor, fontSize: 10.5, fontWeight: FontWeight.w700),
+                        style: TextStyle(color: _statusColor, fontSize: 11, fontWeight: FontWeight.w700),
                       ),
                     ),
                   ],
@@ -265,7 +265,7 @@ class _WorkOrderCard extends StatelessWidget {
                 const SizedBox(height: 2),
                 Text(
                   workOrder.description,
-                  style: const TextStyle(color: AppTheme.text, fontSize: 12.5),
+                  style: const TextStyle(color: AppTheme.text, fontSize: 13),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -273,7 +273,7 @@ class _WorkOrderCard extends StatelessWidget {
                   const SizedBox(height: 2),
                   Text(
                     [workOrder.assignedToName, workOrder.vendorName].whereType<String>().where((s) => s.isNotEmpty).join(' · '),
-                    style: const TextStyle(color: AppTheme.muted, fontSize: 11.5),
+                    style: const TextStyle(color: AppTheme.muted, fontSize: 12),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -317,7 +317,7 @@ class _StatusOption extends StatelessWidget {
               Icon(Icons.circle, size: 8, color: color),
               const SizedBox(width: 6),
             ],
-            Text(label, style: TextStyle(color: selected ? color : AppTheme.text, fontSize: 12.5, fontWeight: FontWeight.w600)),
+            Text(label, style: TextStyle(color: selected ? color : AppTheme.text, fontSize: 13, fontWeight: FontWeight.w600)),
           ],
         ),
       ),
@@ -531,7 +531,7 @@ class _WorkOrderFormScreenState extends ConsumerState<_WorkOrderFormScreen> {
               label,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                fontSize: 13.5,
+                fontSize: 14,
                 color: selected ? AppTheme.accent : AppTheme.text,
                 fontWeight: selected ? FontWeight.w700 : FontWeight.w400,
               ),
@@ -553,7 +553,7 @@ class _WorkOrderFormScreenState extends ConsumerState<_WorkOrderFormScreen> {
               label,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                fontSize: 13.5,
+                fontSize: 14,
                 color: selected ? AppTheme.accent : AppTheme.text,
                 fontWeight: selected ? FontWeight.w700 : FontWeight.w400,
               ),
@@ -586,7 +586,7 @@ class _WorkOrderFormScreenState extends ConsumerState<_WorkOrderFormScreen> {
               widget.workOrder!.assetName,
               overflow: TextOverflow.ellipsis,
               maxLines: 1,
-              style: const TextStyle(color: AppTheme.muted, fontSize: 12, fontWeight: FontWeight.w500),
+              style: const TextStyle(color: AppTheme.muted, fontSize: 12, fontWeight: FontWeight.w400),
             ),
           ],
         ),
@@ -648,7 +648,7 @@ class _WorkOrderFormScreenState extends ConsumerState<_WorkOrderFormScreen> {
                               borderRadius: BorderRadius.circular(AppTheme.rMedium),
                               elevation: 3,
                               itemHeight: null,
-                              hint: const Text('Choose a category', style: TextStyle(color: AppTheme.muted, fontSize: 13.5)),
+                              hint: const Text('Choose a category', style: TextStyle(color: AppTheme.muted, fontSize: 14)),
                               items: [
                                 for (final c in state.activeCategories)
                                   _menuItem(c.id, c.name, c.id == _categoryId),
@@ -678,7 +678,7 @@ class _WorkOrderFormScreenState extends ConsumerState<_WorkOrderFormScreen> {
                               borderRadius: BorderRadius.circular(AppTheme.rMedium),
                               elevation: 3,
                               itemHeight: null,
-                              hint: const Text('Choose an asset', style: TextStyle(color: AppTheme.muted, fontSize: 13.5)),
+                              hint: const Text('Choose an asset', style: TextStyle(color: AppTheme.muted, fontSize: 14)),
                               items: [
                                 for (final a in state.assets) _menuItem(a.id, a.name, a.id == _assetId),
                               ],
@@ -778,7 +778,7 @@ class _WorkOrderFormScreenState extends ConsumerState<_WorkOrderFormScreen> {
                           borderRadius: BorderRadius.circular(AppTheme.rMedium),
                           elevation: 3,
                           itemHeight: null,
-                          hint: const Text('None', style: TextStyle(color: AppTheme.muted, fontSize: 13.5)),
+                          hint: const Text('None', style: TextStyle(color: AppTheme.muted, fontSize: 14)),
                           items: [
                             _nullableMenuItem(null, 'None', _vendorId),
                             for (final v in state.activeVendors) _nullableMenuItem(v.id, v.name, _vendorId),
@@ -793,7 +793,7 @@ class _WorkOrderFormScreenState extends ConsumerState<_WorkOrderFormScreen> {
                     const Text(
                       "Filled in from the asset's current AMC or warranty, if it has one on file — change it if "
                       'someone else is doing this repair.',
-                      style: TextStyle(color: AppTheme.muted, fontSize: 11.5),
+                      style: TextStyle(color: AppTheme.muted, fontSize: 12),
                     ),
                   ],
                   if (_isEdit) ...[

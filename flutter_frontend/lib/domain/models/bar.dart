@@ -468,6 +468,10 @@ class BarBill {
   final double foodTaxPercent;
   final double foodTaxAmount;
   final double total;
+
+  /// Left to be paid later, and by whom (null/0 on an ordinary bill).
+  final double creditAmount;
+  final String? creditPartyName;
   final String? customerName;
   final String? customerPhone;
   final String? createdAt;
@@ -488,6 +492,8 @@ class BarBill {
     this.foodTaxPercent = 0,
     this.foodTaxAmount = 0,
     required this.total,
+    this.creditAmount = 0,
+    this.creditPartyName,
     this.customerName,
     this.customerPhone,
     this.createdAt,
@@ -509,6 +515,8 @@ class BarBill {
     foodTaxPercent: asNum(j['foodTaxPercent']).toDouble(),
     foodTaxAmount: asNum(j['foodTaxAmount']).toDouble(),
     total: asNum(j['total']).toDouble(),
+    creditAmount: asNum(j['creditAmount']).toDouble(),
+    creditPartyName: j['creditParty'] is Map ? asStringOrNull((j['creditParty'] as Map)['name']) : null,
     customerName: asStringOrNull(j['customerName']),
     customerPhone: asStringOrNull(j['customerPhone']),
     createdAt: asStringOrNull(j['createdAt']),

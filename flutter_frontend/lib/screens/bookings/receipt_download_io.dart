@@ -3,7 +3,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 
-const _downloadsChannel = MethodChannel('hotel_manager/downloads');
+const _downloadsChannel = MethodChannel('checkin_karo/downloads');
 
 /// Save straight to a real, user-visible file — the same silent, no-dialog
 /// download a production app gives you.

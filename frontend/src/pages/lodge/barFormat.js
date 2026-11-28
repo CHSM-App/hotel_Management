@@ -25,6 +25,11 @@ export function printBarBill(bill, lodgeName) {
   const rows = [...bill.items, ...(bill.foodItems || [])].map(line).join('');
   const foodTax = bill.foodTaxAmount > 0 ? `<tr><td>Food GST ${bill.foodTaxPercent}% (incl.)</td><td style="text-align:right">${bill.foodTaxAmount.toFixed(2)}</td></tr>` : '';
   const pays = bill.payments.map((p) => `<div>${esc(p.method)}: ${p.amount.toFixed(2)}</div>`).join('');
+  // What is left to collect later, and from whom.
+  const cp = bill.creditParty;
+  const onCredit = bill.creditAmount > 0
+    ? `<hr><div><b>ON CREDIT: ${bill.creditAmount.toFixed(2)}</b></div>${cp ? `<div>${esc(cp.name)}${cp.phone ? ` &middot; ${esc(cp.phone)}` : ''}</div>` : ''}<div>Due from customer</div>`
+    : '';
   const w = window.open('', '_blank', 'width=380,height=640');
   if (!w) return false;
   w.document.write(`<html><head><title>${esc(bill.billNumber)}</title>
@@ -32,7 +37,7 @@ export function printBarBill(bill, lodgeName) {
     <body><h3>${esc(lodgeName)} - Bar</h3><p>${esc(bill.billNumber)} &middot; ${esc(String(bill.billDate).slice(0, 10))}</p>
     ${bill.customerName ? `<p>${esc(bill.customerName)}</p>` : ''}<hr><table>${rows}</table><hr>
     <table>${bill.discountAmount > 0 ? `<tr><td>Subtotal</td><td style="text-align:right">${bill.subtotal.toFixed(2)}</td></tr><tr><td>Discount</td><td style="text-align:right">-${bill.discountAmount.toFixed(2)}</td></tr>` : ''}${bill.taxPercent > 0 ? `<tr><td>Drinks tax ${bill.taxPercent}% (incl.)</td><td style="text-align:right">${bill.taxAmount.toFixed(2)}</td></tr>` : ''}${foodTax}
-    <tr><td><b>Total</b></td><td style="text-align:right"><b>${bill.total.toFixed(2)}</b></td></tr></table><hr>${pays}</body></html>`);
+    <tr><td><b>Total</b></td><td style="text-align:right"><b>${bill.total.toFixed(2)}</b></td></tr></table><hr>${pays}${onCredit}</body></html>`);
   w.document.close();
   w.focus();
   w.print();

@@ -439,7 +439,7 @@ class _ExpenseFormScreenState extends ConsumerState<ExpenseFormScreen> {
                     if (_categoryError == null)
                       const Padding(
                         padding: EdgeInsets.only(top: 4),
-                        child: Text("Pick from the list or type a new one — it's added the first time it's used.", style: TextStyle(color: AppTheme.muted, fontSize: 11.5)),
+                        child: Text("Pick from the list or type a new one — it's added the first time it's used.", style: TextStyle(color: AppTheme.muted, fontSize: 12)),
                       ),
                     const SizedBox(height: AppTheme.s12),
                     VendorComboField(controller: _vendor, vendors: state.vendors, label: 'Vendor'),
@@ -673,7 +673,7 @@ class _AmountField extends StatelessWidget {
             color: AppTheme.accent.withValues(alpha: 0.1),
             borderRadius: BorderRadius.circular(AppTheme.rSmall),
           ),
-          child: const Text('₹', style: TextStyle(color: AppTheme.accent, fontSize: 20, fontWeight: FontWeight.w800)),
+          child: const Text('₹', style: TextStyle(color: AppTheme.accent, fontSize: 20, fontWeight: FontWeight.w700)),
         ),
         const SizedBox(width: AppTheme.s8),
         Expanded(
@@ -744,12 +744,12 @@ class _ReceiptPicker extends StatelessWidget {
                 children: [
                   Text(
                     hasPreview ? (billPhoto != null ? 'Receipt attached' : 'Receipt on file') : 'Add the receipt / bill',
-                    style: const TextStyle(color: AppTheme.heading, fontSize: 13.5, fontWeight: FontWeight.w600),
+                    style: const TextStyle(color: AppTheme.heading, fontSize: 14, fontWeight: FontWeight.w600),
                   ),
                   const SizedBox(height: 2),
                   Text(
                     hasPreview ? 'Tap to replace it' : 'Photo or PDF, tap to choose',
-                    style: const TextStyle(color: AppTheme.muted, fontSize: 11.5),
+                    style: const TextStyle(color: AppTheme.muted, fontSize: 12),
                   ),
                 ],
               ),
@@ -789,7 +789,7 @@ class _FactTile extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(label, style: const TextStyle(color: AppTheme.muted, fontSize: 10.5, fontWeight: FontWeight.w600)),
+                Text(label, style: const TextStyle(color: AppTheme.muted, fontSize: 11, fontWeight: FontWeight.w600)),
                 Text(value, style: const TextStyle(color: AppTheme.heading, fontSize: 13, fontWeight: FontWeight.w600), maxLines: 1, overflow: TextOverflow.ellipsis),
               ],
             ),
@@ -870,9 +870,9 @@ class _ExpenseHeroCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 8),
-          Text(formatPrice(expense.amount), style: const TextStyle(color: AppTheme.heading, fontWeight: FontWeight.w800, fontSize: 20)),
+          Text(formatPrice(expense.amount), style: const TextStyle(color: AppTheme.heading, fontWeight: FontWeight.w700, fontSize: 20)),
           const SizedBox(height: 1),
-          Text(expense.title, style: const TextStyle(color: AppTheme.text, fontSize: 12.5, fontWeight: FontWeight.w600), maxLines: 1, overflow: TextOverflow.ellipsis),
+          Text(expense.title, style: const TextStyle(color: AppTheme.text, fontSize: 13, fontWeight: FontWeight.w600), maxLines: 1, overflow: TextOverflow.ellipsis),
           const SizedBox(height: 6),
           Wrap(
             spacing: 6,
@@ -882,10 +882,10 @@ class _ExpenseHeroCard extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                 decoration: BoxDecoration(color: color.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(999)),
-                child: Text(expense.categoryName, style: TextStyle(color: color, fontSize: 10, fontWeight: FontWeight.w800)),
+                child: Text(expense.categoryName, style: TextStyle(color: color, fontSize: 10, fontWeight: FontWeight.w700)),
               ),
               if ((expense.vendorName ?? '').isNotEmpty)
-                Text(expense.vendorName!, style: const TextStyle(color: AppTheme.muted, fontSize: 11.5)),
+                Text(expense.vendorName!, style: const TextStyle(color: AppTheme.muted, fontSize: 12)),
             ],
           ),
         ],
@@ -973,7 +973,7 @@ class _PaymentsSection extends StatelessWidget {
                                     if (p.referenceNumber != null && p.referenceNumber!.isNotEmpty)
                                       '${kPaymentReferenceLabel[p.paymentMethod] ?? 'Ref'}: ${p.referenceNumber}',
                                   ].join(' · '),
-                                  style: const TextStyle(color: AppTheme.muted, fontSize: 11.5),
+                                  style: const TextStyle(color: AppTheme.muted, fontSize: 12),
                                 ),
                               ],
                             ),

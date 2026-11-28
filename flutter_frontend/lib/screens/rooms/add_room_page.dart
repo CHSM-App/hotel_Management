@@ -557,7 +557,7 @@ class _AddRoomPageState extends ConsumerState<AddRoomPage> {
                                 Expanded(
                                   child: Text(
                                     'bed${_dormitoryBedCount == 1 ? '' : 's'} in this room',
-                                    style: const TextStyle(color: AppTheme.muted, fontSize: 12.5),
+                                    style: const TextStyle(color: AppTheme.muted, fontSize: 13),
                                   ),
                                 ),
                               ],
@@ -647,7 +647,7 @@ class _AddRoomPageState extends ConsumerState<AddRoomPage> {
                                   'Add another bed',
                                   style: TextStyle(
                                     color: AppTheme.accent,
-                                    fontSize: 12.5,
+                                    fontSize: 13,
                                     fontWeight: FontWeight.w600,
                                   ),
                                 ),
@@ -937,7 +937,7 @@ class RoomFormFooter extends StatelessWidget {
                     Expanded(
                       child: Text(
                         '$roomCountLabel · ${category!.name}',
-                        style: const TextStyle(color: AppTheme.muted, fontSize: 11.5, fontWeight: FontWeight.w500),
+                        style: const TextStyle(color: AppTheme.muted, fontSize: 12, fontWeight: FontWeight.w400),
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
@@ -946,7 +946,7 @@ class RoomFormFooter extends StatelessWidget {
                         text: formatPrice(category!.basePrice),
                         style: const TextStyle(
                           color: AppTheme.accent,
-                          fontWeight: FontWeight.w800,
+                          fontWeight: FontWeight.w700,
                           fontSize: 17,
                         ),
                         children: const [
@@ -1029,8 +1029,8 @@ class RateChip extends StatelessWidget {
         label,
         style: TextStyle(
           color: accent ? AppTheme.accent : AppTheme.text,
-          fontSize: 11.5,
-          fontWeight: accent ? FontWeight.w700 : FontWeight.w500,
+          fontSize: 12,
+          fontWeight: accent ? FontWeight.w700 : FontWeight.w400,
         ),
       ),
     );

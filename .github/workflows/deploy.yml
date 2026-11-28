@@ -95,12 +95,20 @@ jobs:
           # requests go to /auth, /rooms, … on the same host.
           VITE_API_URL: ''
 
+      # Marketing page served at "/"; builds into backend/src/landing,
+      # kept outside src/public so the frontend build can't wipe it.
+      - name: Build landing page
+        run: npm ci && npm run build
+        working-directory: landing
+
       - name: Verify build output
         run: |
           # Vite writes the SPA into backend/src/public (see frontend/vite.config.js).
           # Fail loudly if the build produced nothing, so we never deploy an empty site.
           test -f backend/src/public/index.html \
             || { echo "::error::backend/src/public/index.html missing — frontend build failed"; exit 1; }
+          test -f backend/src/landing/index.html \
+            || { echo "::error::backend/src/landing/index.html missing — landing build failed"; exit 1; }
 
       # The deploy branch is force-pushed, so its history is destroyed on every
       # release and there is nothing to roll back to. A tag on the source commit

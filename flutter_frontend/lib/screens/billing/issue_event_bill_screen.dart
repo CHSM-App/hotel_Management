@@ -9,7 +9,9 @@ import '../../widgets/neu.dart';
 import '../../widgets/payment_row.dart';
 import '../theme.dart';
 import 'bill_receipt_screen.dart';
+import 'bill_credit_section.dart';
 import 'bill_ui.dart';
+import 'issue_bill_screen.dart' show ExtraChargesCard;
 
 /// Settle & bill a function — styled like [IssueBillScreen], but for a venue
 /// hire rather than a stay: no nights, no late checkout, no cycle discount, and
@@ -109,11 +111,14 @@ class _Body extends ConsumerWidget {
                   const BillSectionLabel('Charges'),
                   for (final line in lines)
                     BillRowLine(label: line.label, value: line.amount),
-                  if ((amounts?.roomSubtotal ?? 0) > 0 && lines.length != 1)
+                  for (final c in preview.extraCharges)
+                    BillRowLine(label: c.label, value: c.amount),
+                  if ((amounts?.roomSubtotal ?? 0) > 0 &&
+                      (lines.length != 1 || preview.extraCharges.isNotEmpty))
                     BillRowLine(
                       label: 'Venue charges',
                       value: amounts!.roomSubtotal,
-                      strong: lines.length > 1,
+                      strong: lines.length + preview.extraCharges.length > 1,
                     ),
                   if ((amounts?.foodSubtotal ?? 0) > 0)
                     BillRowLine(
@@ -196,7 +201,7 @@ class _Body extends ConsumerWidget {
                               'cash receipt.',
                     style: const TextStyle(
                       color: AppTheme.muted,
-                      fontSize: 11.5,
+                      fontSize: 12,
                     ),
                   ),
                 ],
@@ -205,9 +210,19 @@ class _Body extends ConsumerWidget {
           ],
         ),
 
+        // ── Free-text extras, taxed with the venue ──────────────────────────
+        const SizedBox(height: AppTheme.s12),
+        ExtraChargesCard(
+          state: state,
+          vm: ref.read(billingViewModelProvider.notifier),
+        ),
+
         // ── The discount ────────────────────────────────────────────────────
         const SizedBox(height: AppTheme.s12),
         _EventDiscountSection(state: state),
+
+        // Pay later is decided before the payment rows: what goes on credit sets what is left to collect.
+        BillCreditSection(state: state),
 
         // ── How it was paid ─────────────────────────────────────────────────
         const SizedBox(height: AppTheme.s16),
@@ -215,7 +230,7 @@ class _Body extends ConsumerWidget {
           nothingDue: state.nothingDue,
           balanceDue: state.balanceDue,
         ),
-        if (!state.nothingDue) ...[
+        if (!state.nothingToPay) ...[
           const SizedBox(height: AppTheme.s8),
           _PaymentRows(state: state),
         ],
@@ -288,7 +303,7 @@ class _ExtrasNotice extends StatelessWidget {
             'Added on the day: ${preview.extrasOnDay.map((x) => '${x.label}${x.quantity > 1 ? ' × ${x.quantity}' : ''}'
                 ' (${x.needsPricing ? 'price to set' : formatPrice(x.amount)})').join(' · ')}'
             ' — included above.',
-            style: const TextStyle(color: AppTheme.muted, fontSize: 11.5),
+            style: const TextStyle(color: AppTheme.muted, fontSize: 12),
           ),
           if (preview.hasUnpricedExtras) ...[
             const SizedBox(height: 4),
@@ -296,7 +311,7 @@ class _ExtrasNotice extends StatelessWidget {
               'Price every extra before this bill can be issued.',
               style: TextStyle(
                 color: AppTheme.danger,
-                fontSize: 11.5,
+                fontSize: 12,
                 fontWeight: FontWeight.w600,
               ),
             ),
@@ -379,7 +394,7 @@ class _EventDiscountSectionState extends ConsumerState<_EventDiscountSection> {
                       'Discount',
                       style: TextStyle(
                         color: AppTheme.heading,
-                        fontSize: 13.5,
+                        fontSize: 14,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
@@ -389,7 +404,7 @@ class _EventDiscountSectionState extends ConsumerState<_EventDiscountSection> {
                           : 'None on this bill',
                       style: const TextStyle(
                         color: AppTheme.muted,
-                        fontSize: 11.5,
+                        fontSize: 12,
                       ),
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -483,7 +498,7 @@ class _PaymentRows extends ConsumerWidget {
                         'Split payment',
                         style: TextStyle(
                           color: AppTheme.accent,
-                          fontSize: 12.5,
+                          fontSize: 13,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
@@ -513,7 +528,7 @@ class _PaymentRows extends ConsumerWidget {
                 style: TextStyle(
                   color: state.settles ? AppTheme.vacant : AppTheme.danger,
                   fontSize: 14,
-                  fontWeight: FontWeight.w800,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
             ],
@@ -524,7 +539,7 @@ class _PaymentRows extends ConsumerWidget {
               alignment: Alignment.centerLeft,
               child: Text(
                 problem,
-                style: const TextStyle(color: AppTheme.danger, fontSize: 11.5),
+                style: const TextStyle(color: AppTheme.danger, fontSize: 12),
               ),
             ),
           ],
@@ -562,7 +577,7 @@ class _IssueBar extends ConsumerWidget {
                 'BALANCE DUE',
                 style: TextStyle(
                   color: AppTheme.muted,
-                  fontSize: 9.5,
+                  fontSize: 10,
                   fontWeight: FontWeight.w700,
                   letterSpacing: 0.6,
                 ),
@@ -572,7 +587,7 @@ class _IssueBar extends ConsumerWidget {
                 style: const TextStyle(
                   color: AppTheme.heading,
                   fontSize: 18,
-                  fontWeight: FontWeight.w800,
+                  fontWeight: FontWeight.w700,
                   letterSpacing: -0.3,
                 ),
               ),
@@ -700,16 +715,16 @@ class _IssueBar extends ConsumerWidget {
                         color: Colors.white,
                       ),
                     )
-                  : const Row(
+                  : Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Icon(
+                        const Icon(
                           Icons.receipt_long_rounded,
                           size: 18,
                           color: Colors.white,
                         ),
-                        SizedBox(width: 8),
-                        Text('Issue bill'),
+                        const SizedBox(width: 8),
+                        Text(state.actionLabel()),
                       ],
                     ),
             ),

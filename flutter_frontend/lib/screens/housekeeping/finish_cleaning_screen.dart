@@ -110,7 +110,7 @@ class _FinishCleaningScreenState extends ConsumerState<FinishCleaningScreen> {
                     children: [
                       Text(
                         hasLaundry ? 'Count the linen you replaced, then mark it clean.' : 'Note anything wrong, then mark it clean.',
-                        style: const TextStyle(color: AppTheme.muted, fontSize: 11.5),
+                        style: const TextStyle(color: AppTheme.muted, fontSize: 12),
                       ),
                       const SizedBox(height: AppTheme.s12),
 
@@ -167,7 +167,7 @@ class _FinishCleaningScreenState extends ConsumerState<FinishCleaningScreen> {
                             dense: true,
                             activeColor: AppTheme.danger,
                             title: Text(_isVenue ? 'Venue cannot be used for functions' : 'Room cannot be given to guests', style: const TextStyle(color: AppTheme.heading, fontSize: 13, fontWeight: FontWeight.w600)),
-                            subtitle: const Text('It stays under repair until the problem is marked fixed.', style: TextStyle(color: AppTheme.muted, fontSize: 11.5)),
+                            subtitle: const Text('It stays under repair until the problem is marked fixed.', style: TextStyle(color: AppTheme.muted, fontSize: 12)),
                           ),
                         ),
                       ],
@@ -256,7 +256,7 @@ class _LinenRow extends StatelessWidget {
               children: [
                 Text(
                   item.name,
-                  style: TextStyle(color: active ? AppTheme.accent : AppTheme.heading, fontWeight: FontWeight.w600, fontSize: 13.5),
+                  style: TextStyle(color: active ? AppTheme.accent : AppTheme.heading, fontWeight: FontWeight.w600, fontSize: 14),
                 ),
                 Text(
                   '${item.clean} clean in store',

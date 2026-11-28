@@ -11,6 +11,7 @@ import '../reports/report_widgets.dart';
 import '../theme.dart';
 import 'booking_actions.dart';
 import 'booking_detail_screen.dart';
+import 'id_proof_viewer_screen.dart';
 import 'take_booking_screen.dart';
 import '../../widgets/adaptive_grid.dart';
 import '../../widgets/h_scroll_table.dart';
@@ -640,7 +641,7 @@ class _FilterButton extends StatelessWidget {
                     style: const TextStyle(
                       color: AppTheme.accent,
                       fontSize: 9,
-                      fontWeight: FontWeight.w800,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
                 ),
@@ -880,7 +881,7 @@ class _RegisterHeader extends StatelessWidget {
             '$count ${count == 1 ? 'stay' : 'stays'}',
             style: const TextStyle(
               color: AppTheme.muted,
-              fontSize: 12.5,
+              fontSize: 13,
               fontWeight: FontWeight.w600,
             ),
           ),
@@ -971,8 +972,8 @@ class _RegisterTable extends StatelessWidget {
                             textAlign: _cols[i].$3 ? TextAlign.right : TextAlign.left,
                             style: const TextStyle(
                               color: Colors.black,
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w800,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
                               letterSpacing: 0.3,
                             ),
                           ),
@@ -1031,12 +1032,12 @@ class _RegisterTableRowState extends State<_RegisterTableRow> {
         child: child,
       ),
     );
-    Widget txt(String t, {Color c = AppTheme.text, FontWeight w = FontWeight.w500, TextAlign? a}) => Text(
+    Widget txt(String t, {Color c = AppTheme.text, FontWeight w = FontWeight.w400, TextAlign? a}) => Text(
       t,
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
       textAlign: a,
-      style: TextStyle(color: c, fontSize: 12.5, fontWeight: w),
+      style: TextStyle(color: c, fontSize: 13, fontWeight: w),
     );
 
     return MouseRegion(
@@ -1064,12 +1065,19 @@ class _RegisterTableRowState extends State<_RegisterTableRow> {
               cell(0, txt(b.bookingNumber ?? '—', c: AppTheme.muted, w: FontWeight.w700)),
               cell(
                 1,
-                txt(
-                  (b.guestName ?? '').trim().isEmpty
-                      ? 'Guest'
-                      : capitalizeWords(b.guestName),
-                  c: AppTheme.heading,
-                  w: FontWeight.w700,
+                Row(
+                  children: [
+                    Flexible(
+                      child: txt(
+                        (b.guestName ?? '').trim().isEmpty
+                            ? 'Guest'
+                            : capitalizeWords(b.guestName),
+                        c: AppTheme.heading,
+                        w: FontWeight.w700,
+                      ),
+                    ),
+                    if (b.hasIdProofDocument) _IdChip(booking: b),
+                  ],
                 ),
               ),
               cell(2, txt((b.guestPhone ?? '').isEmpty ? '—' : b.guestPhone!)),
@@ -1087,8 +1095,8 @@ class _RegisterTableRowState extends State<_RegisterTableRow> {
                         b.roomNumber ?? '—',
                         style: const TextStyle(
                           color: AppTheme.sidebarBrandInk,
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w800,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
                         ),
                       ),
                     ),
@@ -1138,7 +1146,7 @@ class _RegisterTableRowState extends State<_RegisterTableRow> {
                           kRegisterStatusLabel[b.status] ?? b.status ?? '',
                           style: TextStyle(
                             color: statusColor,
-                            fontSize: 10.5,
+                            fontSize: 11,
                             fontWeight: FontWeight.w700,
                           ),
                         ),
@@ -1152,7 +1160,7 @@ class _RegisterTableRowState extends State<_RegisterTableRow> {
                 txt(
                   formatPrice(b.billAmount ?? b.totalPrice),
                   c: AppTheme.accent,
-                  w: FontWeight.w800,
+                  w: FontWeight.w700,
                   a: TextAlign.right,
                 ),
               ),
@@ -1216,6 +1224,7 @@ class _RegisterCard extends StatelessWidget {
                               overflow: TextOverflow.ellipsis,
                             ),
                           ),
+                          if (b.hasIdProofDocument) _IdChip(booking: b),
                           const SizedBox(width: AppTheme.s8),
                           Container(
                             padding: const EdgeInsets.symmetric(
@@ -1258,7 +1267,7 @@ class _RegisterCard extends StatelessWidget {
                         '${(b.guestPhone ?? '').isNotEmpty ? ' · ${b.guestPhone}' : ''}',
                         style: const TextStyle(
                           color: AppTheme.muted,
-                          fontSize: 11.5,
+                          fontSize: 12,
                         ),
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -1356,4 +1365,47 @@ class _Field extends StatelessWidget {
       ],
     );
   }
+}
+
+
+/// Tap to open the guest's stored ID proof straight from the register.
+class _IdChip extends ConsumerWidget {
+  final Booking booking;
+  const _IdChip({required this.booking});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => Padding(
+    padding: const EdgeInsets.only(left: 6),
+    child: InkWell(
+      borderRadius: BorderRadius.circular(6),
+      onTap: () => openBookingIdProof(
+        context,
+        ref,
+        booking.id,
+        title: 'ID proof · ${capitalizeWords(booking.guestName)}',
+      ),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+        decoration: BoxDecoration(
+          color: AppTheme.accent.withValues(alpha: 0.1),
+          borderRadius: BorderRadius.circular(6),
+        ),
+        child: const Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.visibility_outlined, size: 12, color: AppTheme.accent),
+            SizedBox(width: 3),
+            Text(
+              'ID',
+              style: TextStyle(
+                color: AppTheme.accent,
+                fontSize: 10,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
 }

@@ -84,7 +84,7 @@ class _DeadStockCard extends StatelessWidget {
                       if (asset.assetTag != null)
                         TextSpan(
                           text: '   ${asset.assetTag}',
-                          style: const TextStyle(color: AppTheme.muted, fontSize: 11, fontWeight: FontWeight.w500),
+                          style: const TextStyle(color: AppTheme.muted, fontSize: 11, fontWeight: FontWeight.w400),
                         ),
                     ],
                   ),

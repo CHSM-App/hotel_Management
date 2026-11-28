@@ -18,6 +18,7 @@ const {
   issueServiceInvoiceHandler,
   addServicesToRoomBillHandler,
   listInHouseGuestsHandler,
+  extraChargeSuggestionsHandler,
   addTabToRoomBillHandler,
   previewBillHandler,
   issueInvoiceHandler,
@@ -29,6 +30,7 @@ const {
   updateSeriesHandler,
   previewAdvanceReceiptHandler,
   issueAdvanceReceiptHandler,
+  issueHeldAdvanceReceiptHandler,
   listAllAdvanceReceiptsHandler,
   listAdvanceReceiptsHandler,
   getAdvanceReceiptHandler,
@@ -49,6 +51,7 @@ const staff = requirePermission('billing.manage');
 const canRead = requirePermission('billing.manage', 'reports.view');
 
 router.get('/queue', authenticate, staff, listBillableBookingsHandler);
+router.get('/extra-charge-suggestions', authenticate, staff, extraChargeSuggestionsHandler);
 // The same queue for functions: confirmed and not yet billed.
 router.get('/event-queue', authenticate, requireCapability('hasEvents'), staff, listBillableEventsHandler);
 router.get('/bookings/:bookingId/preview', authenticate, staff, previewBillHandler);
@@ -89,7 +92,8 @@ router.post('/services/add-to-room', authenticate, servicesEnabled, staff, addSe
 // query string would put money in the access logs for no gain.
 router.post('/bookings/:bookingId/advance-receipt/preview', authenticate, staff, previewAdvanceReceiptHandler);
 router.post('/bookings/:bookingId/advance-receipt', authenticate, staff, idempotent, issueAdvanceReceiptHandler);
-router.get('/bookings/:bookingId/advance-receipts', authenticate, staff, listAdvanceReceiptsHandler);
+router.post('/bookings/:bookingId/advance-receipt/held', authenticate, staff, idempotent, issueHeldAdvanceReceiptHandler);
+router.get('/bookings/:bookingId/advance-receipts',authenticate, staff, listAdvanceReceiptsHandler);
 // Ahead of /:id, or a bare list would be parsed as a receipt id.
 router.get('/advance-receipts', authenticate, staff, listAllAdvanceReceiptsHandler);
 router.get('/advance-receipts/:id', authenticate, staff, getAdvanceReceiptHandler);

@@ -325,7 +325,7 @@ class _RoomCardState extends ConsumerState<_RoomCard> {
                               style: TextStyle(
                                 color: AppTheme.muted,
                                 fontSize: 10,
-                                fontWeight: FontWeight.w500,
+                                fontWeight: FontWeight.w400,
                               ),
                             ),
                           ],
@@ -534,7 +534,7 @@ class _RoomCardState extends ConsumerState<_RoomCard> {
                     : 'Activate to make it available for bookings again, or delete it permanently. '
                         "Permanent delete can't be undone and only works if it has no bookings.",
                 textAlign: TextAlign.center,
-                style: const TextStyle(color: AppTheme.muted, fontSize: 13.5, height: 1.4),
+                style: const TextStyle(color: AppTheme.muted, fontSize: 14, height: 1.4),
               ),
               const SizedBox(height: 20),
               SizedBox(
@@ -735,7 +735,7 @@ class _Chip extends StatelessWidget {
             style: const TextStyle(
               color: AppTheme.text,
               fontSize: 10,
-              fontWeight: FontWeight.w500,
+              fontWeight: FontWeight.w400,
             ),
           ),
         ],

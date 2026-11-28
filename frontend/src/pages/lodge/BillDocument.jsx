@@ -244,7 +244,8 @@ const BillDocument = forwardRef(function BillDocument({ invoice }, ref) {
 
   const isGst = invoice.billingSide === 'GST';
   const isFoodBill = invoice.kind === 'FOOD';
-  const balanceDue = round2(invoice.totalAmount - invoice.advancePaid - invoice.balanceCollected);
+  // Credit is owed, not collected: it settles the balance on paper without being money received.
+  const balanceDue = round2(invoice.totalAmount - invoice.advancePaid - invoice.balanceCollected - (invoice.creditAmount || 0));
 
   // The taxable value each rate was charged on, apportioned server-side by the
   // same routine that produced the tax. The fallback only fires on a payload
@@ -315,11 +316,14 @@ const BillDocument = forwardRef(function BillDocument({ invoice }, ref) {
   // night count, and the guest is left to guess that one multiplies the other.
   // Only rates get one — a concession is one decision on the whole stay, spread
   // back across the nights, and "× 3 days" would read as three of them.
+  // Free-text extras the desk added at billing ('Extra 1 hour'); part of the room total.
+  const customExtras = invoice.extraCharges ?? [];
   const rateNote = [
     ...(invoice.roomCharges ?? []).map((line) =>
       line.nights > 1 && line.amount > 0 ? `${line.label} × ${line.nights} days` : line.label
     ),
     ...(invoice.lateCheckoutCharge > 0 ? ['Late checkout'] : []),
+    ...customExtras.map((c) => c.label),
   ].join(' · ');
 
   const particulars = [];
@@ -340,7 +344,7 @@ const BillDocument = forwardRef(function BillDocument({ invoice }, ref) {
         key: 'room-rent',
         label: nights ? `Room rent for ${nights} ${nights === 1 ? 'day' : 'days'}` : 'Room rent',
         sac: isGst ? SAC_ACCOMMODATION : null,
-        amount: invoice.lateCheckoutCharge > 0 ? invoice.nightsSubtotal : invoice.roomSubtotal,
+        amount: invoice.lateCheckoutCharge > 0 || customExtras.length > 0 ? invoice.nightsSubtotal : invoice.roomSubtotal,
       });
     }
     // Named on the bill either way — a guest disputing the total needs to see
@@ -355,6 +359,11 @@ const BillDocument = forwardRef(function BillDocument({ invoice }, ref) {
         label: 'Late checkout',
         amount: invoice.lateCheckoutCharge,
       });
+    }
+    if (!(invoice.roomCharges?.length > 0)) {
+      customExtras.forEach((c, i) =>
+        particulars.push({ kind: 'item', key: 'extra-' + i, label: c.label, amount: c.amount })
+      );
     }
     // The taxable value, not the gross: it is the figure the CGST and SGST
     // below were actually computed on, and the one the rate-wise summary at the
@@ -398,6 +407,12 @@ const BillDocument = forwardRef(function BillDocument({ invoice }, ref) {
         amount: item.lineTotal,
       })
     );
+    // A restaurant bill's free-text extras are part of its food total.
+    if (invoice.kind === 'FOOD') {
+      customExtras.forEach((c, i) =>
+        particulars.push({ kind: 'item', key: 'fextra-' + i, label: c.label, amount: c.amount })
+      );
+    }
     if (invoice.foodItems?.length) {
       particulars.push({ kind: 'sub', key: 'food-total', label: 'Food total', amount: invoice.foodSubtotal });
     }
@@ -625,6 +640,12 @@ const BillDocument = forwardRef(function BillDocument({ invoice }, ref) {
               <span className="bill-doc__amt">{amt(invoice.balanceCollected)}</span>
             </div>
           )}
+          {invoice.creditAmount > 0 && (
+            <div className="bill-doc__totals-line">
+              <span>On Credit{invoice.creditPartyName ? ` (${invoice.creditPartyName})` : ''}</span>
+              <span className="bill-doc__amt">{amt(invoice.creditAmount)}</span>
+            </div>
+          )}
           {/* The form's "Net. Res. Refund" cell, named for whichever way the
               money actually has to move. * /}
           <div className="bill-doc__totals-line bill-doc__totals-line--net">
@@ -847,6 +868,7 @@ const BillDocument = forwardRef(function BillDocument({ invoice, lang = 'en' }, 
   //
   // Late checkout joins them: it is money on the room that no per-day rate
   // accounts for, which is the same thing an extra is.
+  const customExtras = invoice.extraCharges ?? [];
   const extras = [
     ...extraCharges.map((line) => ({
       key: line.label,
@@ -859,8 +881,9 @@ const BillDocument = forwardRef(function BillDocument({ invoice, lang = 'en' }, 
       amount: line.amount,
     })),
     ...(invoice.lateCheckoutCharge > 0
-      ? [{ key: 'late', label: T.lateCheckout, amount: invoice.lateCheckoutCharge }]
+      ? [{ key: 'late', tail: true, label: T.lateCheckout, amount: invoice.lateCheckoutCharge }]
       : []),
+    ...customExtras.map((c, i) => ({ key: 'x' + i, tail: true, label: c.label, amount: c.amount })),
   ];
 
   // "Less Advance if any" means what it says: money taken BEFORE this bill was
@@ -1206,12 +1229,12 @@ const BillDocument = forwardRef(function BillDocument({ invoice, lang = 'en' }, 
                       The rule prints whether or not anything was added, the
                       way the form does: a blank rule is part of the shape. */}
                   {isGst && blocks && <div className="memo__incl-note">{T.inclusiveNote}</div>}
-                  {(!blocks || invoice.lateCheckoutCharge > 0) && (
+                  {(!blocks || invoice.lateCheckoutCharge > 0 || customExtras.length > 0) && (
                     <div className="memo__stay-line memo__stay-line--extras">
                       <span className="memo__label">{T.extraCharges}</span>
-                      {(blocks ? extras.filter((e) => e.key === 'late') : extras).length > 0 ? (
+                      {(blocks ? extras.filter((e) => e.tail) : extras).length > 0 ? (
                         <span className="memo__extras">
-                          {(blocks ? extras.filter((e) => e.key === 'late') : extras).map((extra) => (
+                          {(blocks ? extras.filter((e) => e.tail) : extras).map((extra) => (
                             <span className="memo__extra" key={extra.key}>
                               <span className="memo__extra-name">{extra.label}</span>
                               <span className="memo__extra-amt">{amt(extra.amount)}</span>
@@ -1410,6 +1433,16 @@ const BillDocument = forwardRef(function BillDocument({ invoice, lang = 'en' }, 
 
               Not strong and not ruled — these are a breakdown of the figure
               above, not another total to be read off the page. */}
+          {/* Part paid, part on credit: say what was paid now, so the net payment above isn't read as all cash. */}
+          {invoice.creditAmount > 0 && invoice.paymentLines?.length === 1 && (
+            <Money label={`Paid now (${invoice.paymentLines[0].method})`} value={invoice.paymentLines[0].amount} />
+          )}
+          {invoice.creditAmount > 0 && (
+            <Money
+              label={`On Credit${invoice.creditPartyName ? ` (${invoice.creditPartyName})` : ''}`}
+              value={invoice.creditAmount}
+            />
+          )}
           {invoice.paymentLines?.length > 1 &&
             invoice.paymentLines.map((line, index) => (
               <Money

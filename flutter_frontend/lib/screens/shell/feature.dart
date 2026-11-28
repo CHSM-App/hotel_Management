@@ -111,6 +111,14 @@ const kFeatures = <Feature>[
     anyCapabilities: ['hasRooms', 'hasEvents'],
     group: 'Customers',
   ),
+  // Same web module (CreditPage.jsx): bills left to pay later, ageing and payments received.
+  Feature(
+    key: 'credit',
+    title: 'Credit accounts',
+    icon: Icons.account_balance_wallet_rounded,
+    permission: 'credit.manage',
+    group: 'Customers',
+  ),
   // The web's own Guest register ('guests') — every stay's booking details
   // in one searchable, filterable list, with the same summary tiles that
   // page opens on.
@@ -328,14 +336,6 @@ const kFeatures = <Feature>[
   // Same web module (ExpensesPanel.jsx): log spends, recurring schedules and
   // the monthly/by-category summary. An add-on, same as Assets: off until
   // switched on for the property (frontend/src/lib/propertyProfile.js).
-  Feature(
-    key: 'expenses',
-    title: 'Expenses',
-    icon: Icons.receipt_long_rounded,
-    permission: 'expenses.manage',
-    capability: 'hasExpenses',
-    group: 'Finance & Management',
-  ),
   // Same web module (IncomePanel.jsx): log, recurring schedules and payers
   // for income outside room/food/function billing (interest, scrap sale,
   // rent received). Gated on the same hasExpenses flag as Expenses on the
@@ -350,12 +350,71 @@ const kFeatures = <Feature>[
     capability: 'hasExpenses',
     group: 'Finance & Management',
   ),
+  // ── Accounts ───────────────────────────────────────────────────
+  // One sidebar group for the books (day-wise ledgers) and the reports. The
+  // ledgers reuse the Expenses permission and flag; Reports opens the full
+  // ReportsScreen, whose tabs gate themselves.
+  Feature(
+    key: 'acc-home',
+    title: 'Overview',
+    icon: Icons.space_dashboard_rounded,
+    permission: 'expenses.manage',
+    capability: 'hasExpenses',
+    group: 'Accounts',
+  ),
+  Feature(
+    key: 'acc-sales',
+    title: 'Sales',
+    icon: Icons.sell_rounded,
+    permission: 'expenses.manage',
+    capability: 'hasExpenses',
+    group: 'Accounts',
+  ),
+  // Expenses lives under Accounts: the list (add, edit, delete), a day-wise
+  // view of the same entries, recurring schedules, vendors and categories.
+  Feature(
+    key: 'expenses',
+    title: 'Expenses',
+    icon: Icons.receipt_long_rounded,
+    permission: 'expenses.manage',
+    capability: 'hasExpenses',
+    group: 'Accounts',
+  ),
+  Feature(
+    key: 'acc-money',
+    title: 'Money In & Out',
+    icon: Icons.swap_vert_rounded,
+    permission: 'expenses.manage',
+    capability: 'hasExpenses',
+    group: 'Accounts',
+  ),
+  Feature(
+    key: 'acc-payroll',
+    title: 'Staff Salaries',
+    icon: Icons.badge_rounded,
+    permission: 'expenses.manage',
+    capability: 'hasExpenses',
+    group: 'Accounts',
+  ),
+  Feature(
+    key: 'acc-gst',
+    title: 'Tax & GST',
+    icon: Icons.receipt_rounded,
+    permission: 'reports.view',
+    group: 'Accounts',
+  ),
+  Feature(
+    key: 'acc-pnl',
+    title: 'Profit & Loss',
+    icon: Icons.trending_up_rounded,
+    permission: 'profitLoss.view',
+    capability: 'hasExpenses',
+    group: 'Accounts',
+  ),
   // ── Reports & Analytics ──────────────────────────────────────────────────
-  // Same web sidebar group (propertyProfile.js's 'Reports & Analytics'): four
-  // rows — Overview, Sales reports, Finance reports, Assets report — each
-  // opening reports_screen.dart scoped to one of REPORT_SECTIONS'
-  // (reportSections.js) tab clusters, rather than one row dumping all nine
-  // tabs on the desk at once the way this app used to.
+  // Its own sidebar group (propertyProfile.js's 'Reports & Analytics'): four
+  // rows, each opening reports_screen.dart scoped to one of REPORT_SECTIONS'
+  // tab clusters. Tax & GST and Profit & Loss sit under Accounts.
   Feature(
     key: 'report-overview',
     title: 'Overview',
@@ -363,10 +422,8 @@ const kFeatures = <Feature>[
     permission: 'reports.view',
     group: 'Reports & Analytics',
   ),
-  // Room bookings, restaurant orders and events — whichever the property
-  // sells. Any one capability earns the row; the tabs inside show only what
-  // the property actually has (same as propertyProfile.js's
-  // capability: ['hasRooms', 'servesFood', 'hasEvents']).
+  // Room bookings, restaurant orders, events and bar: any one capability earns
+  // the row; the tabs inside show only what the property actually has.
   Feature(
     key: 'report-sales',
     title: 'Sales reports',
@@ -376,9 +433,7 @@ const kFeatures = <Feature>[
     anyCapabilities: ['hasRooms', 'servesFood', 'hasEvents', 'hasBar'],
     group: 'Reports & Analytics',
   ),
-  // Tax & GST, Profit & Loss, Expenses and Other Income — no capability gate
-  // here, same as the web: GST applies to every property regardless of
-  // which add-ons are switched on.
+  // Bills, Expenses and Other Income.
   Feature(
     key: 'report-finance',
     title: 'Finance reports',

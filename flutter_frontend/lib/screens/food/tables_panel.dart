@@ -193,7 +193,7 @@ class _TableCard extends ConsumerWidget {
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               Text(isBar ? 'BAR' : 'RESTAURANT', style: const TextStyle(color: Colors.black, fontSize: 8, fontWeight: FontWeight.w700), maxLines: 1),
-                              Text(table.label, style: const TextStyle(color: Colors.black, fontSize: 14, fontWeight: FontWeight.w800), maxLines: 1, overflow: TextOverflow.ellipsis),
+                              Text(table.label, style: const TextStyle(color: Colors.black, fontSize: 14, fontWeight: FontWeight.w700), maxLines: 1, overflow: TextOverflow.ellipsis),
                             ],
                           ),
                         ),

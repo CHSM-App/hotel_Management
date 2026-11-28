@@ -1196,6 +1196,15 @@ class BookingViewModel extends StateNotifier<BookingState> {
       final match = rooms?.where((r) => r.id == booking.roomId).firstOrNull;
       if (match != null) {
         await selectRoom(match);
+        // selectRoom clears the extras and the agreed room rate (a freshly picked
+        // room quotes on its own), so what this stay was taken with is put back
+        // and re-quoted — otherwise an edit opens with every extra unticked.
+        state = state.copyWith(
+          extras: extras,
+          roomTotal: booking.basePriceOverride == null
+              ? ''
+              : '${booking.basePriceOverride}',
+        );
         // Preselect the bed (or buyout) this stay already holds — selectRoom
         // clears both, since a freshly picked room starts with neither.
         if (match.isDormitory) {
@@ -1205,6 +1214,7 @@ class BookingViewModel extends StateNotifier<BookingState> {
             buyout: booking.bedIds.isEmpty,
           );
         }
+        await refreshQuote();
       }
       // selectRoom() clears extraRooms' quotes but not the list itself — the
       // extra rooms seeded above survive it. Match each extra room's Room

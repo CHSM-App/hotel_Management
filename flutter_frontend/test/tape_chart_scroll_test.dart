@@ -1,23 +1,23 @@
 import 'package:dio/dio.dart';
 import 'package:image_picker/image_picker.dart' show XFile;
-import 'package:hotel_manager/domain/models/scanned_guest.dart';
+import 'package:checkin_karo/domain/models/scanned_guest.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hotel_manager/domain/models/booking.dart';
-import 'package:hotel_manager/domain/models/booking_edit.dart';
-import 'package:hotel_manager/domain/models/draft.dart';
-import 'package:hotel_manager/domain/models/guest_match.dart';
-import 'package:hotel_manager/domain/models/invoice_window.dart';
-import 'package:hotel_manager/domain/models/late_checkout.dart';
-import 'package:hotel_manager/domain/models/quote.dart';
-import 'package:hotel_manager/domain/models/room.dart';
-import 'package:hotel_manager/domain/models/staff_alert.dart';
-import 'package:hotel_manager/domain/models/tape_chart.dart';
-import 'package:hotel_manager/domain/repository/booking_repo.dart';
-import 'package:hotel_manager/presentation/providers/repository_provider.dart';
-import 'package:hotel_manager/presentation/providers/view_model_provider.dart';
-import 'package:hotel_manager/screens/bookings/tape_chart.dart';
+import 'package:checkin_karo/domain/models/booking.dart';
+import 'package:checkin_karo/domain/models/booking_edit.dart';
+import 'package:checkin_karo/domain/models/draft.dart';
+import 'package:checkin_karo/domain/models/guest_match.dart';
+import 'package:checkin_karo/domain/models/invoice_window.dart';
+import 'package:checkin_karo/domain/models/late_checkout.dart';
+import 'package:checkin_karo/domain/models/quote.dart';
+import 'package:checkin_karo/domain/models/room.dart';
+import 'package:checkin_karo/domain/models/staff_alert.dart';
+import 'package:checkin_karo/domain/models/tape_chart.dart';
+import 'package:checkin_karo/domain/repository/booking_repo.dart';
+import 'package:checkin_karo/presentation/providers/repository_provider.dart';
+import 'package:checkin_karo/presentation/providers/view_model_provider.dart';
+import 'package:checkin_karo/screens/bookings/tape_chart.dart';
 
 /// A repository that hands back a few rooms in one category and counts every
 /// `tapeChart` fetch, so the test can tell whether dragging near the far edge

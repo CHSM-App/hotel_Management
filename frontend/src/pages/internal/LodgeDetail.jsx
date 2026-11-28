@@ -526,7 +526,7 @@ export default function LodgeDetail() {
       )}
       <div className="dash-topbar">
         <div className="dash-topbar__brand">
-          <div className="dash-topbar__mark">Lodge Management System</div>
+          <div className="dash-topbar__mark">Checkin Karo</div>
           <div className="dash-topbar__eyebrow">Platform admin console</div>
         </div>
         <div className="dash-topbar__profile">

@@ -122,7 +122,7 @@ class _LinenReceiveScreenState extends ConsumerState<LinenReceiveScreen> {
                     ErrorBanner(_error!),
                     const SizedBox(height: AppTheme.s16),
                   ],
-                  const Text('Already filled in with what is in the wash. Lower a count if something has not come back.', style: TextStyle(color: AppTheme.muted, fontSize: 12.5)),
+                  const Text('Already filled in with what is in the wash. Lower a count if something has not come back.', style: TextStyle(color: AppTheme.muted, fontSize: 13)),
                   const SizedBox(height: AppTheme.s12),
                   if (items.isEmpty)
                     const Padding(
@@ -185,8 +185,8 @@ class _ReceiveRow extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(item.name, style: const TextStyle(color: AppTheme.heading, fontWeight: FontWeight.w600, fontSize: 13.5)),
-                    Text('${item.inLaundry} in wash', style: const TextStyle(color: AppTheme.muted, fontSize: 11.5)),
+                    Text(item.name, style: const TextStyle(color: AppTheme.heading, fontWeight: FontWeight.w600, fontSize: 14)),
+                    Text('${item.inLaundry} in wash', style: const TextStyle(color: AppTheme.muted, fontSize: 12)),
                   ],
                 ),
               ),
@@ -202,11 +202,11 @@ class _ReceiveRow extends StatelessWidget {
           ),
           if (missing > 0 || accounted > 0) ...[
             const SizedBox(height: 6),
-            Text('${(missing - accounted).clamp(0, item.inLaundry)} not back yet. Mark any that are gone:', style: const TextStyle(color: AppTheme.danger, fontSize: 11.5)),
+            Text('${(missing - accounted).clamp(0, item.inLaundry)} not back yet. Mark any that are gone:', style: const TextStyle(color: AppTheme.danger, fontSize: 12)),
             const SizedBox(height: 6),
             Row(
               children: [
-                const Text('Lost', style: TextStyle(color: AppTheme.text, fontSize: 12.5)),
+                const Text('Lost', style: TextStyle(color: AppTheme.text, fontSize: 13)),
                 const SizedBox(width: AppTheme.s8),
                 CountStepper(
                   value: line.lost,
@@ -217,7 +217,7 @@ class _ReceiveRow extends StatelessWidget {
                   },
                 ),
                 const SizedBox(width: AppTheme.s16),
-                const Text('Damaged', style: TextStyle(color: AppTheme.text, fontSize: 12.5)),
+                const Text('Damaged', style: TextStyle(color: AppTheme.text, fontSize: 13)),
                 const SizedBox(width: AppTheme.s8),
                 CountStepper(
                   value: line.damaged,

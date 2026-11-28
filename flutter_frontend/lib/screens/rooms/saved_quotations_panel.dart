@@ -153,7 +153,7 @@ class SavedQuotationsPanelState extends ConsumerState<SavedQuotationsPanel> {
                           children: [
                             Text(
                               widget.kind == null ? 'Quotations' : '${quotationKindLabel(widget.kind!)} quotations',
-                              style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: AppTheme.heading),
+                              style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: AppTheme.heading),
                             ),
                             const Text(
                               'Prices you have quoted to customers.',
@@ -226,7 +226,7 @@ class SavedQuotationsPanelState extends ConsumerState<SavedQuotationsPanel> {
                       padding: const EdgeInsets.fromLTRB(4, 0, 4, AppTheme.s8),
                       child: Text(
                         '${items.length} quotation${items.length == 1 ? '' : 's'} · ${formatPrice(total)} quoted',
-                        style: const TextStyle(color: AppTheme.muted, fontSize: 12.5, fontWeight: FontWeight.w600),
+                        style: const TextStyle(color: AppTheme.muted, fontSize: 13, fontWeight: FontWeight.w600),
                       ),
                     ),
                   if (_error != null && items == null)
@@ -298,7 +298,7 @@ class SavedQuotationsPanelState extends ConsumerState<SavedQuotationsPanel> {
           const SizedBox(height: AppTheme.s16),
           Text(
             filtered ? 'No quotations match' : 'No quotations yet',
-            style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppTheme.heading),
+            style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: AppTheme.heading),
           ),
           const SizedBox(height: 4),
           Text(
@@ -353,11 +353,11 @@ class SavedQuotationsPanelState extends ConsumerState<SavedQuotationsPanel> {
                               who,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: AppTheme.heading),
+                              style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15, color: AppTheme.heading),
                             ),
                           ),
                           const SizedBox(width: AppTheme.s8),
-                          Text(formatPrice(q.total), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: AppTheme.heading)),
+                          Text(formatPrice(q.total), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16, color: AppTheme.heading)),
                         ],
                       ),
                       const SizedBox(height: 2),
@@ -385,7 +385,7 @@ class SavedQuotationsPanelState extends ConsumerState<SavedQuotationsPanel> {
                           const SizedBox(width: AppTheme.s8),
                           const Icon(Icons.event_rounded, size: 14, color: AppTheme.muted),
                           const SizedBox(width: 4),
-                          Expanded(child: Text(when, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, color: AppTheme.muted))),
+                          Expanded(child: Text(when, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, color: AppTheme.muted))),
                           const Icon(Icons.chevron_right_rounded, color: AppTheme.muted),
                         ],
                       ),
@@ -526,7 +526,7 @@ class _QuotationDetailState extends ConsumerState<_QuotationDetail> {
     child: Row(
       children: [
         Expanded(child: Text(a, style: TextStyle(fontSize: 13, fontWeight: bold ? FontWeight.w700 : FontWeight.w400))),
-        Text(b, style: TextStyle(fontSize: 13, fontWeight: bold ? FontWeight.w800 : FontWeight.w600)),
+        Text(b, style: TextStyle(fontSize: 13, fontWeight: bold ? FontWeight.w700 : FontWeight.w600)),
       ],
     ),
   );
@@ -542,7 +542,7 @@ class _QuotationDetailState extends ConsumerState<_QuotationDetail> {
           padding: const EdgeInsets.only(top: 4, bottom: 2),
           child: Text(
             'Room ${m['roomNumber']}${'${m['categoryName'] ?? ''}'.isEmpty ? '' : ' · ${m['categoryName']}'} · ${formatDate(DateTime.tryParse('${m['fromDate']}'))} → ${formatDate(DateTime.tryParse('${m['toDate']}'))}',
-            style: const TextStyle(color: AppTheme.muted, fontSize: 12.5),
+            style: const TextStyle(color: AppTheme.muted, fontSize: 13),
           ),
         ));
         for (final l in (res['lines'] as List? ?? const [])) {
@@ -559,7 +559,7 @@ class _QuotationDetailState extends ConsumerState<_QuotationDetail> {
       final p = Map<String, dynamic>.from((d['pricing'] as Map?) ?? const {});
       rows.add(Text(
         '${d['venueName'] ?? ''} · ${formatDateTime('${input['startAt']}')} → ${formatDateTime('${input['endAt']}')} · ${_n(p['billablePax']).toInt()} guests',
-        style: const TextStyle(color: AppTheme.muted, fontSize: 12.5),
+        style: const TextStyle(color: AppTheme.muted, fontSize: 13),
       ));
       rows.add(const SizedBox(height: 6));
       for (final l in (p['lines'] as List? ?? const [])) {
@@ -577,7 +577,7 @@ class _QuotationDetailState extends ConsumerState<_QuotationDetail> {
     if ((d['note']?.toString() ?? '').isNotEmpty) {
       rows.add(Padding(
         padding: const EdgeInsets.only(top: 6),
-        child: Text('Note: ${d['note']}', style: const TextStyle(color: AppTheme.muted, fontSize: 12.5)),
+        child: Text('Note: ${d['note']}', style: const TextStyle(color: AppTheme.muted, fontSize: 13)),
       ));
     }
     return rows;
@@ -676,11 +676,11 @@ class _QuotationDetailState extends ConsumerState<_QuotationDetail> {
         children: [
           Text(
             (q.guestName ?? '').isNotEmpty ? q.guestName! : 'Quotation',
-            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppTheme.heading),
+            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: AppTheme.heading),
           ),
           Text(
             '${q.referenceCode}${(q.guestPhone ?? '').isNotEmpty ? ' · ${q.guestPhone}' : ''}',
-            style: const TextStyle(color: AppTheme.muted, fontSize: 12.5),
+            style: const TextStyle(color: AppTheme.muted, fontSize: 13),
           ),
           if (q.isExpired)
             Padding(
@@ -689,7 +689,7 @@ class _QuotationDetailState extends ConsumerState<_QuotationDetail> {
                 q.isRoom
                     ? 'Expired — its check-in date has passed. The prices below are as quoted.'
                     : 'Expired — the prices below are as quoted and may have changed.',
-                style: TextStyle(color: AppTheme.checkout, fontSize: 12.5, fontWeight: FontWeight.w600),
+                style: TextStyle(color: AppTheme.checkout, fontSize: 13, fontWeight: FontWeight.w600),
               ),
             ),
           const SizedBox(height: AppTheme.s12),
@@ -711,7 +711,7 @@ class _QuotationDetailState extends ConsumerState<_QuotationDetail> {
                   ),
                   Text(
                     '${formatDate(DateTime.tryParse(r.fromDate))} → ${formatDate(DateTime.tryParse(r.toDate))} · ${r.result.nightCount} night${r.result.nightCount == 1 ? '' : 's'}',
-                    style: const TextStyle(color: AppTheme.muted, fontSize: 12.5),
+                    style: const TextStyle(color: AppTheme.muted, fontSize: 13),
                   ),
                   const SizedBox(height: 6),
                   for (final line in r.result.lines)
@@ -728,7 +728,7 @@ class _QuotationDetailState extends ConsumerState<_QuotationDetail> {
                   Row(
                     children: [
                       const Expanded(child: Text('Room total', style: TextStyle(fontWeight: FontWeight.w700))),
-                      Text(formatPrice(r.result.total), style: const TextStyle(fontWeight: FontWeight.w800)),
+                      Text(formatPrice(r.result.total), style: const TextStyle(fontWeight: FontWeight.w700)),
                     ],
                   ),
                 ],
@@ -738,8 +738,8 @@ class _QuotationDetailState extends ConsumerState<_QuotationDetail> {
           ],
           Row(
             children: [
-              const Expanded(child: Text('Grand total', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15))),
-              Text(formatPrice(q.total), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17, color: AppTheme.sidebarBrand)),
+              const Expanded(child: Text('Grand total', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15))),
+              Text(formatPrice(q.total), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 17, color: AppTheme.sidebarBrand)),
             ],
           ),
           const SizedBox(height: AppTheme.s16),

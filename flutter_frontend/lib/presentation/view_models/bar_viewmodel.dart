@@ -174,7 +174,9 @@ class BarViewModel extends StateNotifier<BarState> {
     required List<int> orderIds,
     String? customerName,
     num discountAmount = 0,
+    List<Map<String, dynamic>> extraCharges = const [],
     required List<({String method, double amount, String? reference})> payments,
+    Map<String, dynamic>? credit,
   }) async {
     state = state.copyWith(submitting: true, clearError: true, clearPending: true);
     try {
@@ -183,9 +185,11 @@ class BarViewModel extends StateNotifier<BarState> {
         'orderIds': orderIds,
         'customerName': name.isEmpty ? null : name,
         if (discountAmount > 0) 'discountAmount': discountAmount,
+        if (extraCharges.isNotEmpty) 'extraCharges': extraCharges,
         'payments': [
           for (final p in payments) {'method': p.method, 'amount': p.amount, 'reference': p.reference},
         ],
+        if (credit != null) 'credit': credit,
       });
       state = state.copyWith(submitting: false);
       await loadTabs();

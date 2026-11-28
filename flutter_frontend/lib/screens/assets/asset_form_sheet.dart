@@ -26,7 +26,7 @@ const _paymentStatusOptionLabel = {'PAID': 'Paid in full', 'PARTIAL': 'Partially
 
 const _kSectionHeadingStyle = TextStyle(color: AppTheme.heading, fontWeight: FontWeight.w700, fontSize: 15);
 const _kFieldLabelStyle = TextStyle(color: AppTheme.muted, fontSize: 12);
-const _kFieldHintStyle = TextStyle(color: AppTheme.muted, fontSize: 11.5);
+const _kFieldHintStyle = TextStyle(color: AppTheme.muted, fontSize: 12);
 
 /// Offered as suggestions, not a fixed list — mirrors SUGGESTED_CATEGORIES
 /// in AssetsPanel.jsx. A hotel-specific category is still just a typed name.
@@ -589,7 +589,7 @@ class _AssetFormScreenState extends ConsumerState<AssetFormScreen> {
                           borderRadius: BorderRadius.circular(AppTheme.rMedium),
                           elevation: 3,
                           itemHeight: null,
-                          hint: const Text('No vendor', style: TextStyle(color: AppTheme.muted, fontSize: 13.5)),
+                          hint: const Text('No vendor', style: TextStyle(color: AppTheme.muted, fontSize: 14)),
                           items: [
                             _vendorMenuItem(null, 'No vendor'),
                             for (final v in state.activeVendors) _vendorMenuItem(v.id, v.name),
@@ -694,7 +694,7 @@ class _AssetFormScreenState extends ConsumerState<AssetFormScreen> {
                       const SizedBox(height: 4),
                       Text(
                         "${widget.asset!.assetTag ?? ''} — generated automatically, can't be changed.",
-                        style: const TextStyle(color: AppTheme.text, fontSize: 12.5),
+                        style: const TextStyle(color: AppTheme.text, fontSize: 13),
                       ),
                     ],
                   ],
@@ -720,7 +720,7 @@ class _AssetFormScreenState extends ConsumerState<AssetFormScreen> {
                             onPressed: _csvBusy ? null : _downloadBulkTemplate,
                             child: _csvBusy
                                 ? const SizedBox(height: 16, width: 16, child: CircularProgressIndicator(strokeWidth: 2, color: AppTheme.accent))
-                                : const Text('Download template', textAlign: TextAlign.center, maxLines: 2, softWrap: true, style: TextStyle(fontSize: 11.5)),
+                                : const Text('Download template', textAlign: TextAlign.center, maxLines: 2, softWrap: true, style: TextStyle(fontSize: 12)),
                           ),
                         ),
                         const SizedBox(width: AppTheme.s8),
@@ -730,7 +730,7 @@ class _AssetFormScreenState extends ConsumerState<AssetFormScreen> {
                             onPressed: _csvBusy ? null : _uploadBulkTemplate,
                             child: _csvBusy
                                 ? const SizedBox(height: 16, width: 16, child: CircularProgressIndicator(strokeWidth: 2, color: AppTheme.accent))
-                                : const Text('Upload filled template', textAlign: TextAlign.center, maxLines: 2, softWrap: true, style: TextStyle(fontSize: 11.5)),
+                                : const Text('Upload filled template', textAlign: TextAlign.center, maxLines: 2, softWrap: true, style: TextStyle(fontSize: 12)),
                           ),
                         ),
                       ],
@@ -742,7 +742,7 @@ class _AssetFormScreenState extends ConsumerState<AssetFormScreen> {
                     ),
                     if (_bulkImportNote != null) ...[
                       const SizedBox(height: 4),
-                      Text(_bulkImportNote!, style: const TextStyle(color: AppTheme.accent, fontSize: 11.5)),
+                      Text(_bulkImportNote!, style: const TextStyle(color: AppTheme.accent, fontSize: 12)),
                     ],
                     const SizedBox(height: AppTheme.s12),
                     for (var i = 0; i < _units.length; i++)
@@ -933,7 +933,7 @@ class _AssetFormScreenState extends ConsumerState<AssetFormScreen> {
               label,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                fontSize: 13.5,
+                fontSize: 14,
                 color: selected ? AppTheme.accent : AppTheme.text,
                 fontWeight: selected ? FontWeight.w700 : FontWeight.w400,
               ),
@@ -974,7 +974,7 @@ class _RoomDropdown extends StatelessWidget {
               label,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                fontSize: 13.5,
+                fontSize: 14,
                 color: selected ? AppTheme.accent : AppTheme.text,
                 fontWeight: selected ? FontWeight.w700 : FontWeight.w400,
               ),
@@ -1003,7 +1003,7 @@ class _RoomDropdown extends StatelessWidget {
             borderRadius: BorderRadius.circular(AppTheme.rMedium),
             elevation: 3,
             itemHeight: null,
-            hint: const Text('Not room-bound', style: TextStyle(color: AppTheme.muted, fontSize: 13.5)),
+            hint: const Text('Not room-bound', style: TextStyle(color: AppTheme.muted, fontSize: 14)),
             items: [
               _item(null, 'Not room-bound'),
               for (final r in rooms) _item(r.id, 'Room ${r.roomNumber}'),

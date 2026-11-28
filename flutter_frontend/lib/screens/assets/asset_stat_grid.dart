@@ -92,7 +92,7 @@ class AssetStatGrid extends StatelessWidget {
                                 style: TextStyle(
                                   color: item.accent ? (item.color ?? AppTheme.accent) : AppTheme.heading,
                                   fontSize: 19,
-                                  fontWeight: FontWeight.w800,
+                                  fontWeight: FontWeight.w700,
                                   letterSpacing: -0.3,
                                 ),
                               ),

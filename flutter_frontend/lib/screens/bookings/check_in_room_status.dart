@@ -95,7 +95,7 @@ class _CheckInRoomStatusState extends ConsumerState<CheckInRoomStatus> {
         children: [
           Text(
             widget.venues ? 'Venue status' : 'Room status',
-            style: const TextStyle(color: AppTheme.muted, fontSize: 10.5, fontWeight: FontWeight.w700, letterSpacing: 0.3),
+            style: const TextStyle(color: AppTheme.muted, fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 0.3),
           ),
           const SizedBox(height: 4),
           for (final (entry, hk) in rows)
@@ -107,7 +107,7 @@ class _CheckInRoomStatusState extends ConsumerState<CheckInRoomStatus> {
                   Expanded(
                     child: Text(
                       widget.venues ? hk!.roomNumber : 'Room ${entry.roomNumber ?? hk!.roomNumber}',
-                      style: const TextStyle(color: AppTheme.heading, fontSize: 12.5, fontWeight: FontWeight.w600),
+                      style: const TextStyle(color: AppTheme.heading, fontSize: 13, fontWeight: FontWeight.w600),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),

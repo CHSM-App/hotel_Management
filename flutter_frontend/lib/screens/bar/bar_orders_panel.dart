@@ -161,11 +161,11 @@ class _OrderCard extends ConsumerWidget {
         children: [
           Row(
             children: [
-              Text('#${o.orderNumber}', style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16, color: AppTheme.heading)),
+              Text('#${o.orderNumber}', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16, color: AppTheme.heading)),
               const SizedBox(width: 8),
               BarChip(o.label),
               const Spacer(),
-              Text(formatPrice(o.subtotal), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: AppTheme.heading)),
+              Text(formatPrice(o.subtotal), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16, color: AppTheme.heading)),
               if (canTake)
                 PopupMenuButton<String>(
                   onSelected: (v) async {
@@ -201,7 +201,7 @@ class _OrderCard extends ConsumerWidget {
             ],
           ),
           if ((o.customerTag ?? '').isNotEmpty || (o.guestName ?? '').isNotEmpty || (o.guestPhone ?? '').isNotEmpty)
-            Text([o.customerTag ?? o.guestName, o.guestPhone].where((e) => (e ?? '').isNotEmpty).join(' · '), style: const TextStyle(color: AppTheme.muted, fontSize: 12.5)),
+            Text([o.customerTag ?? o.guestName, o.guestPhone].where((e) => (e ?? '').isNotEmpty).join(' · '), style: const TextStyle(color: AppTheme.muted, fontSize: 13)),
           const SizedBox(height: 4),
           BarChip(o.undelivered > 0 ? '${o.undelivered} to deliver' : 'All delivered', color: chipColor),
           const Divider(height: 20, thickness: 1, color: AppTheme.sidebarBorder),
@@ -286,14 +286,14 @@ class _Line extends StatelessWidget {
         Expanded(
           child: Text(
             text,
-            style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500, color: done ? AppTheme.muted : AppTheme.text),
+            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400, color: done ? AppTheme.muted : AppTheme.text),
           ),
         ),
         // Fixed-width amount + action slots so prices line up down the card
         // whether or not a row has buttons.
         SizedBox(
           width: 64,
-          child: Text(formatPrice(amount), textAlign: TextAlign.right, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: AppTheme.heading)),
+          child: Text(formatPrice(amount), textAlign: TextAlign.right, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppTheme.heading)),
         ),
         SizedBox(width: 40, child: onDeliver == null ? null : _LineAction(icon: Icons.room_service_rounded, tooltip: 'Mark delivered', color: AppTheme.sidebarBrand, onTap: onDeliver!)),
         SizedBox(width: 40, child: onRemove == null ? null : _LineAction(icon: Icons.close_rounded, tooltip: 'Remove item', color: AppTheme.danger, onTap: onRemove!)),

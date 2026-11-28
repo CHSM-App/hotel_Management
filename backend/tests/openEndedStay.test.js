@@ -93,3 +93,10 @@ test('checking out an open stay dates and prices it in the same transaction', ()
   assert.match(apply, /late\.openStay/, 'applyCheckOut no longer settles an open stay');
   assert.match(apply, /check_out_date IS NULL/, 'the settle must only touch a still-open room');
 });
+
+test('an open stay is never late, so checkout asks for no late charge', () => {
+  const src = read('src/modules/bookings/bookings.service.js');
+  const fn = src.slice(src.indexOf('async function getLateCheckout('), src.indexOf('function lastNightlyRate('));
+  assert.match(fn, /openStay \? 0 : lateCheckout\.overdueMinutes/);
+  assert.match(fn, /openStay\s*\? \{ amount: 0/);
+});

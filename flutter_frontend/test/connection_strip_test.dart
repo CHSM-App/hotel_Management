@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hotel_manager/core/offline/outbox_status.dart';
-import 'package:hotel_manager/presentation/providers/network_provider.dart';
-import 'package:hotel_manager/screens/shell/dashboard_shell.dart';
+import 'package:checkin_karo/core/offline/outbox_status.dart';
+import 'package:checkin_karo/presentation/providers/network_provider.dart';
+import 'package:checkin_karo/screens/shell/dashboard_shell.dart';
 
 Widget _host({required bool? online, required int waiting}) => ProviderScope(
   overrides: [

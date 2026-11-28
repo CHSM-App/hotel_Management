@@ -164,7 +164,7 @@ class _Body extends StatelessWidget {
                         ),
                         child: Text(
                           '${detail.history.length}',
-                          style: const TextStyle(color: AppTheme.accent, fontSize: 11, fontWeight: FontWeight.w800),
+                          style: const TextStyle(color: AppTheme.accent, fontSize: 11, fontWeight: FontWeight.w700),
                         ),
                       ),
                   ],
@@ -225,7 +225,7 @@ class _HeroCard extends StatelessWidget {
             ),
             child: Text(
               c.name.isNotEmpty ? c.name[0].toUpperCase() : '?',
-              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 22),
+              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 22),
             ),
           ),
           const SizedBox(width: AppTheme.s12),
@@ -238,7 +238,7 @@ class _HeroCard extends StatelessWidget {
                   c.name,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800),
+                  style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w700),
                 ),
                 const SizedBox(height: 4),
                 Row(
@@ -331,20 +331,20 @@ class _StatCard extends StatelessWidget {
                   data.value,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: AppTheme.heading, fontSize: 16, fontWeight: FontWeight.w800),
+                  style: const TextStyle(color: AppTheme.heading, fontSize: 16, fontWeight: FontWeight.w700),
                 ),
                 Text(
                   data.label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: AppTheme.muted, fontSize: 11, fontWeight: FontWeight.w500),
+                  style: const TextStyle(color: AppTheme.muted, fontSize: 11, fontWeight: FontWeight.w400),
                 ),
                 if (data.sub != null)
                   Text(
                     data.sub!,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: data.color, fontSize: 10.5, fontWeight: FontWeight.w700),
+                    style: TextStyle(color: data.color, fontSize: 11, fontWeight: FontWeight.w700),
                   ),
               ],
             ),
@@ -475,7 +475,7 @@ class _HistoryRow extends StatelessWidget {
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     if (item.date != null)
-                      Text(formatDateTime(item.date), style: const TextStyle(color: AppTheme.muted, fontSize: 11.5)),
+                      Text(formatDateTime(item.date), style: const TextStyle(color: AppTheme.muted, fontSize: 12)),
                     _Badge(text: isRoom ? 'Room stay' : 'Function', color: AppTheme.accent),
                     if (item.status != null) _Badge(text: item.status!, color: AppTheme.muted),
                   ],
@@ -486,7 +486,7 @@ class _HistoryRow extends StatelessWidget {
           const SizedBox(width: AppTheme.s8),
           Text(
             formatPrice(item.amount),
-            style: const TextStyle(color: AppTheme.heading, fontSize: 14, fontWeight: FontWeight.w800),
+            style: const TextStyle(color: AppTheme.heading, fontSize: 14, fontWeight: FontWeight.w700),
           ),
         ],
       ),

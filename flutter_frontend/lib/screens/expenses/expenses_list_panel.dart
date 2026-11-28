@@ -414,7 +414,7 @@ class _DateSegment extends StatelessWidget {
                   style: TextStyle(
                     color: active ? AppTheme.heading : AppTheme.muted,
                     fontSize: 13,
-                    fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                    fontWeight: active ? FontWeight.w700 : FontWeight.w400,
                   ),
                 ),
               ),
@@ -494,9 +494,9 @@ class _SummaryStrip extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: [
-        Text('$count expense${count == 1 ? '' : 's'}', style: const TextStyle(color: AppTheme.muted, fontSize: 12.5, fontWeight: FontWeight.w500)),
-        const Text(' · ', style: TextStyle(color: AppTheme.muted, fontSize: 12.5)),
-        Text(formatPrice(total), style: const TextStyle(color: AppTheme.heading, fontSize: 12.5, fontWeight: FontWeight.w700)),
+        Text('$count expense${count == 1 ? '' : 's'}', style: const TextStyle(color: AppTheme.muted, fontSize: 13, fontWeight: FontWeight.w400)),
+        const Text(' · ', style: TextStyle(color: AppTheme.muted, fontSize: 13)),
+        Text(formatPrice(total), style: const TextStyle(color: AppTheme.heading, fontSize: 13, fontWeight: FontWeight.w700)),
       ],
     );
   }
@@ -604,8 +604,8 @@ class _ExpenseTable extends StatelessWidget {
                               textAlign: c.align,
                               style: const TextStyle(
                                 color: Colors.black,
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.w800,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
                                 letterSpacing: 0.3,
                               ),
                             ),
@@ -666,11 +666,11 @@ class _ExpenseTableRow extends StatelessWidget {
                       ? Align(
                           alignment: Alignment.centerLeft,
                           child: statusLabel == null
-                              ? const Text('—', style: TextStyle(color: AppTheme.muted, fontSize: 12.5))
+                              ? const Text('—', style: TextStyle(color: AppTheme.muted, fontSize: 13))
                               : Container(
                                   padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
                                   decoration: BoxDecoration(color: statusColor.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(999)),
-                                  child: Text(statusLabel, style: TextStyle(color: statusColor, fontSize: 10.5, fontWeight: FontWeight.w700)),
+                                  child: Text(statusLabel, style: TextStyle(color: statusColor, fontSize: 11, fontWeight: FontWeight.w700)),
                                 ),
                         )
                       : c.key == 'category'
@@ -680,7 +680,7 @@ class _ExpenseTableRow extends StatelessWidget {
                                 cells[c.key] ?? '',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: TextStyle(color: _categoryColor(expense.categoryName), fontSize: 12.5, fontWeight: FontWeight.w600),
+                                style: TextStyle(color: _categoryColor(expense.categoryName), fontSize: 13, fontWeight: FontWeight.w600),
                               ),
                             )
                           : Text(
@@ -690,7 +690,7 @@ class _ExpenseTableRow extends StatelessWidget {
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                 color: AppTheme.text,
-                                fontSize: 12.5,
+                                fontSize: 13,
                                 fontWeight: c.key == 'title' ? FontWeight.w600 : FontWeight.w400,
                               ),
                             ),
@@ -803,7 +803,7 @@ class _ExpenseCard extends ConsumerWidget {
                                   decoration: BoxDecoration(color: color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(999)),
                                   child: Text(
                                     expense.categoryName,
-                                    style: TextStyle(color: color, fontSize: 10, fontWeight: FontWeight.w800),
+                                    style: TextStyle(color: color, fontSize: 10, fontWeight: FontWeight.w700),
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                   ),
@@ -814,7 +814,7 @@ class _ExpenseCard extends ConsumerWidget {
                                 Flexible(
                                   child: Text(
                                     expense.vendorName!,
-                                    style: const TextStyle(color: AppTheme.muted, fontSize: 10.5),
+                                    style: const TextStyle(color: AppTheme.muted, fontSize: 11),
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                   ),
@@ -831,7 +831,7 @@ class _ExpenseCard extends ConsumerWidget {
                       decoration: BoxDecoration(color: AppTheme.accent.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(999)),
                       child: Text(
                         formatPrice(expense.amount),
-                        style: const TextStyle(color: AppTheme.accent, fontSize: 11.5, fontWeight: FontWeight.w800),
+                        style: const TextStyle(color: AppTheme.accent, fontSize: 12, fontWeight: FontWeight.w700),
                       ),
                     ),
                     _ExpenseRowMenu(
@@ -877,7 +877,7 @@ class _ExpenseCard extends ConsumerWidget {
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
                           decoration: BoxDecoration(color: statusColor.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(999)),
-                          child: Text(statusLabel, style: TextStyle(color: statusColor, fontSize: 10.5, fontWeight: FontWeight.w700)),
+                          child: Text(statusLabel, style: TextStyle(color: statusColor, fontSize: 11, fontWeight: FontWeight.w700)),
                         ),
                     ],
                   ),
@@ -922,7 +922,7 @@ class _Field extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(label, style: const TextStyle(color: AppTheme.muted, fontSize: 10.5, fontWeight: FontWeight.w600), maxLines: 1, overflow: TextOverflow.ellipsis),
+        Text(label, style: const TextStyle(color: AppTheme.muted, fontSize: 11, fontWeight: FontWeight.w600), maxLines: 1, overflow: TextOverflow.ellipsis),
         const SizedBox(height: 1),
         Text(
           value,

@@ -16,12 +16,23 @@ const stockShort = (p) => (p.stockMl <= 0 ? 'Out of stock' : `${p.bottles > 0 ? 
 // order panel stays beside it with the total and the Place order button always in view.
 // editOrder: an open order being changed. Its drinks (not yet served) can be
 // re-counted or removed here, and more drinks or dishes added; where it goes is fixed.
-export default function BarTakeOrder({ hasFood, onBack, onPlaced, editOrder = null }) {
+// The same form takes Restaurant and Bar orders: a small flag in the header says which one this
+// order is, and decides where it is posted and which bill and report it lands in. Either side can
+// order dishes and drinks (drinks need bar.take, dishes on the Bar side need the bar's food read).
+export default function BarTakeOrder({ lodge = null, permissions = [], initialSide = null, hasFood, onBack, onPlaced, editOrder = null }) {
   const token = barToken();
+  // Which sides this login may place orders on. Without a lodge (old callers) it is the bar only.
+  const canBar = lodge ? Boolean(lodge.hasBar) && permissions.includes('bar.take') : true;
+  const canRest = lodge ? Boolean(lodge.servesFood) && permissions.includes('orders.take') : false;
+  const [side, setSide] = useState(() => (initialSide === 'restaurant' && canRest) || !canBar ? 'restaurant' : 'bar');
+  const restaurant = side === 'restaurant' && !editOrder;
+  // "Place & issue bill": only where this login may bill that side.
+  const canBillNow = !editOrder && (lodge ? permissions.includes(restaurant ? 'billing.manage' : 'bar.bill') : false);
+  const showFlag = canBar && canRest && !editOrder;
   const [menu, setMenu] = useState(null);
   const [food, setFood] = useState([]);
   const [targets, setTargets] = useState({ tables: [], guests: [] });
-  const [kind, setKind] = useState('drinks');
+  const [kind, setKind] = useState(canBar ? 'drinks' : 'food');
   const [cart, setCart] = useState([]);
   const [source, setSource] = useState('COUNTER');
   const [targetId, setTargetId] = useState('');
@@ -38,17 +49,48 @@ export default function BarTakeOrder({ hasFood, onBack, onPlaced, editOrder = nu
     apiGet('/tables/customers', { token }).then((d) => setOpenCustomers(d.customers || {})).catch(() => {});
   }, [token]);
 
+  // Menus: drinks need bar.take; the dish menu comes from the bar's own read when the login
+  // has it, else from the restaurant's.
   useEffect(() => {
     let live = true;
-    apiGet('/bar/menu', { token })
-      .then((m) => live && setMenu(m))
-      .catch((e) => live && setError(errText(e, 'Could not load the bar menu.')));
-    apiGet('/bar/targets', { token }).then((t) => live && setTargets(t)).catch(() => {});
-    if (hasFood) apiGet('/bar/food-menu', { token }).then((f) => live && setFood(f.sections || [])).catch(() => {});
+    if (canBar) {
+      apiGet('/bar/menu', { token })
+        .then((m) => live && setMenu(m))
+        .catch((e) => live && setError(errText(e, 'Could not load the bar menu.')));
+    } else {
+      setMenu({ products: [], categories: [] });
+    }
+    if (hasFood || canRest) apiGet(canBar ? '/bar/food-menu' : '/menu', { token }).then((f) => live && setFood(f.sections || [])).catch(() => {});
     return () => {
       live = false;
     };
-  }, [token, hasFood]);
+  }, [token, hasFood, canBar, canRest]);
+
+  // Where the order goes depends on the side: the bar's own tables, or the restaurant's.
+  useEffect(() => {
+    let live = true;
+    if (!restaurant) {
+      if (canBar) apiGet('/bar/targets', { token }).then((t) => live && setTargets(t)).catch(() => {});
+    } else {
+      Promise.all([
+        lodge?.foodTableService ? apiGet('/tables', { token }) : Promise.resolve({ tables: [] }),
+        lodge?.foodRoomService ? apiGet('/orders/room-guests', { token }) : Promise.resolve({ guests: [] }),
+      ])
+        .then(([t, g]) => live && setTargets({ tables: t.tables.filter((x) => x.isActive !== false).map((x) => ({ id: x.id, label: x.label })), guests: g.guests }))
+        .catch(() => {});
+    }
+    return () => {
+      live = false;
+    };
+  }, [token, restaurant, canBar, lodge?.foodTableService, lodge?.foodRoomService]);
+
+  // Changing the flag keeps the cart but starts the destination over: the tables differ.
+  const changeSide = (next) => {
+    if (next === side) return;
+    setSide(next);
+    setSource('COUNTER');
+    setTargetId('');
+  };
 
   const qtyOf = (key) => cart.find((l) => l.key === key)?.qty || 0;
   const addLine = (line) =>
@@ -82,11 +124,12 @@ export default function BarTakeOrder({ hasFood, onBack, onPlaced, editOrder = nu
   };
 
   const kotOf = (where, title) => ({
-    title, where: `Bar - ${where}`, guest: guestName || null,
+    title, where: `${restaurant ? 'Restaurant' : 'Bar'} - ${where}`, guest: guestName || null,
     items: cart.map((l) => ({ name: `${l.name}${l.size ? ` ${l.size}` : ''}`, qty: Number(l.qty) || 1 })),
   });
 
-  const place = async () => {
+  // billNow: also open the bill straight after placing (the host does the opening).
+  const place = async (billNow = false) => {
     setError('');
     if (editOrder) {
       setBusy(true);
@@ -113,7 +156,42 @@ export default function BarTakeOrder({ hasFood, onBack, onPlaced, editOrder = nu
     if (source !== 'ROOM' && guestPhone.trim() && phone.length !== 10) return setError('Enter a 10-digit mobile number, or leave it blank.');
     setBusy(true);
     try {
-      const guest = source === 'ROOM' ? targets.guests.find((g) => String(g.roomId) === String(targetId)) : null;
+      const guest = source === 'ROOM' ? targets.guests.find((g) => String(g.bookingId) === String(targetId)) : null;
+      if (source === 'ROOM' && !guest) throw new Error('Choose a room.');
+      const label = source === 'TABLE' ? `Table ${targets.tables.find((t) => String(t.id) === String(targetId))?.label ?? ''}` : source === 'ROOM' ? `Room ${guest?.roomNumber ?? ''}` : source === 'PARCEL' ? 'Parcel' : 'Counter';
+      if (restaurant) {
+        // A Restaurant order: the same payload the restaurant's own order form sends.
+        const res = await apiPost(
+          '/orders',
+          {
+            roomId: guest ? guest.roomId : null,
+            bookingId: guest ? guest.bookingId : null,
+            tableId: source === 'TABLE' ? Number(targetId) : null,
+            guestName: source === 'COUNTER' || source === 'PARCEL' ? guestName : '',
+            guestPhone: source === 'COUNTER' || source === 'PARCEL' ? phone : '',
+            customerTag: source === 'TABLE' ? guestName.trim() || null : null,
+            isParcel: source === 'PARCEL',
+            note: '',
+            items: cart.filter((l) => l.kind === 'FOOD').map((l) => ({ itemId: l.itemId, portionId: l.portionId, quantity: Number(l.qty) || 1 })),
+            // Bar drinks on a restaurant order: billed on its bill, reported under Restaurant.
+            drinkItems: cart.filter((l) => l.kind === 'DRINK').map((l) => ({ menuItemId: l.menuItemId, quantity: Number(l.qty) || 1 })),
+          },
+          { token }
+        );
+        let bill = null;
+        if (billNow) {
+          // Same step as "Issue bill" on a queue row: mark it ready to bill, then open its tab.
+          await apiPost(`/orders/${res.id}/ready-to-bill`, {}, { token });
+          const tag = guestName.replace(/\s+/g, ' ').trim().toLowerCase();
+          bill = {
+            side: 'restaurant',
+            tab: source === 'TABLE' ? `table-${targetId}~${encodeURIComponent(tag)}` : source === 'ROOM' ? `room-booking-${guest.bookingId}` : `counter-${res.id}`,
+            label: source === 'TABLE' ? (guestName.trim() ? `${label} · ${guestName.trim()}` : label) : source === 'ROOM' ? label : `${source === 'PARCEL' ? 'Parcel' : 'Takeaway'} #${res.orderNumber}`,
+          };
+        }
+        onPlaced({ id: res.id, orderNumber: res.orderNumber, side: 'restaurant', kot: kotOf(label, 'KOT'), billNow: bill });
+        return;
+      }
       const res = await apiPost(
         '/bar/orders',
         {
@@ -130,8 +208,8 @@ export default function BarTakeOrder({ hasFood, onBack, onPlaced, editOrder = nu
         },
         { token }
       );
-      const tl = source === 'TABLE' ? targets.tables.find((t) => String(t.id) === String(targetId))?.label : null;
-      onPlaced({ ...res, kot: kotOf(source === 'TABLE' ? `Table ${tl ?? ''}` : source === 'ROOM' ? `Room ${guest?.roomNumber ?? ''}` : source === 'PARCEL' ? 'Parcel' : 'Counter', 'KOT') });
+      const pickKey = source === 'TABLE' ? `T${targetId}~${encodeURIComponent(guestName.replace(/\s+/g, ' ').trim().toLowerCase())}` : source === 'ROOM' ? `R${guest.roomId}` : `C${res.id}`;
+      onPlaced({ ...res, side: 'bar', kot: kotOf(label, 'KOT'), billNow: billNow ? { side: 'bar', pickKey } : null });
     } catch (e) {
       setError(errText(e, 'Could not place the order.'));
       setBusy(false);
@@ -200,7 +278,7 @@ export default function BarTakeOrder({ hasFood, onBack, onPlaced, editOrder = nu
       <div className="bar-tk__grid">
         <section className="bar-tk__menu" aria-label="Menu">
           <div className="bar-tk__bar">
-            {hasFood && <Seg value={kind} onChange={switchKind} options={[['drinks', 'Drinks'], ['food', 'Food']]} />}
+            {(hasFood || canRest) && canBar && <Seg value={kind} onChange={switchKind} options={[['drinks', 'Drinks'], ['food', 'Food']]} />}
             <input className="bar-input bar-tk__search" type="search" placeholder={kind === 'food' ? 'Search dishes' : 'Search drinks or brands'} aria-label="Search" value={search} onChange={(e) => setSearch(e.target.value)} />
           </div>
           {chips.length > 2 && (
@@ -286,6 +364,12 @@ export default function BarTakeOrder({ hasFood, onBack, onPlaced, editOrder = nu
             <span className="bar-tk__count">{count} item{count === 1 ? '' : 's'}</span>
           </header>
 
+          {showFlag && (
+            <div className="bar-tk__side">
+              <Seg value={side} onChange={changeSide} options={[['restaurant', 'Restaurant'], ['bar', 'Bar']]} />
+            </div>
+          )}
+
           {!editOrder && (
           <div className="bar-tk__dest">
             <label className="bar-field">
@@ -293,8 +377,8 @@ export default function BarTakeOrder({ hasFood, onBack, onPlaced, editOrder = nu
               <select value={source} onChange={(e) => { setSource(e.target.value); setTargetId(''); }}>
                 <option value="COUNTER">Counter</option>
                 <option value="PARCEL">Parcel</option>
-                <option value="TABLE">Table</option>
-                <option value="ROOM">Room</option>
+                {(!restaurant || lodge?.foodTableService) && <option value="TABLE">Table</option>}
+                {(!restaurant || lodge?.foodRoomService) && <option value="ROOM">Room</option>}
               </select>
             </label>
             {source === 'TABLE' && (
@@ -311,7 +395,7 @@ export default function BarTakeOrder({ hasFood, onBack, onPlaced, editOrder = nu
                 <span>Room</span>
                 <select value={targetId} onChange={(e) => setTargetId(e.target.value)}>
                   <option value="">Choose…</option>
-                  {targets.guests.map((g) => <option key={g.roomId} value={g.roomId}>{g.roomNumber} · {g.guestName}</option>)}
+                  {targets.guests.map((g) => <option key={g.bookingId} value={g.bookingId}>{g.roomNumber} · {g.guestName}</option>)}
                 </select>
               </label>
             )}
@@ -392,9 +476,14 @@ export default function BarTakeOrder({ hasFood, onBack, onPlaced, editOrder = nu
           <footer className="bar-tk__foot">
             {cart.length > 0 && <button type="button" className="bar-link" onClick={() => setCart([])}>Clear</button>}
             <div className="bar-tk__total"><span>Total</span><b>{formatPrice(total)}</b></div>
-            <button type="button" className="bar-btn bar-btn--primary bar-btn--block" disabled={(!cart.length && !editOrder) || busy} onClick={cart.length || !editOrder ? place : onBack}>
+            <button type="button" className="bar-btn bar-btn--primary bar-btn--block" disabled={(!cart.length && !editOrder) || busy} onClick={cart.length || !editOrder ? () => place() : onBack}>
               {busy ? (editOrder ? 'Saving…' : 'Placing order…') : editOrder ? (count ? `Add to order · ${count}` : 'Done') : `Place order${count ? ` · ${count}` : ''}`}
             </button>
+            {canBillNow && (
+              <button type="button" className="bar-btn bar-btn--block" disabled={!cart.length || busy} onClick={() => place(true)}>
+                Issue bill
+              </button>
+            )}
           </footer>
         </aside>
       </div>

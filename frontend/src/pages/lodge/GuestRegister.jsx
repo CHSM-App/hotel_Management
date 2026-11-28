@@ -4,7 +4,7 @@ import { apiGet, apiGetBlob, ApiError } from '../../lib/api';
 import { getSession } from '../../lib/auth';
 import { readCache, writeCache } from '../../lib/dataCache';
 import { useUrlState } from '../../lib/urlState';
-import { STAY_STATUS_CHIP_LABEL } from './stayFormat';
+import { STAY_STATUS_CHIP_LABEL, formatCheckOutLong } from './stayFormat';
 import { formatPrice } from './priceFormat';
 import { CountText } from './AnalyticsCharts';
 import { describeAdvance } from './paymentSplit';
@@ -1217,9 +1217,24 @@ export default function GuestRegister({ onOpenDraft, onBillStay }) {
                           {/* The register's other half: whether a scan was
                               actually taken, not just which document was named. */}
                           {b.hasIdProofDocument && (
-                            <span className="guest-register__id-tag" title={`${b.idProofType || 'ID'} on file`}>
+                            <button
+                              type="button"
+                              className="guest-register__id-tag"
+                              title={`View ${b.idProofType || 'ID'} proof`}
+                              aria-label={`View ID proof for ${b.guestName}`}
+                              style={{ cursor: 'pointer', border: 0 }}
+                              onClick={async () => {
+                                try {
+                                  const url = URL.createObjectURL(await apiGetBlob(`/bookings/${b.id}/id-proof`, { token }));
+                                  window.open(url, '_blank', 'noopener');
+                                  setTimeout(() => URL.revokeObjectURL(url), 60000);
+                                } catch (err) {
+                                  window.alert(err instanceof ApiError ? err.message : 'Could not open the ID proof.');
+                                }
+                              }}
+                            >
                               ID
-                            </span>
+                            </button>
                           )}
                         </div>
                         <div className="guest-register__cell-sub">
@@ -1724,7 +1739,7 @@ export default function GuestRegister({ onOpenDraft, onBillStay }) {
                       <dt>Dates</dt>
                       <dd>
                         {formatDateLong(detailBooking.checkInDate)} to{' '}
-                        {formatDateLong(detailBooking.checkOutDate)}
+                        {formatCheckOutLong(detailBooking.checkOutDate)}
                         <span className="guest-register__muted">
                           {' '}
                           ({nights.length} {nights.length === 1 ? 'night' : 'nights'})

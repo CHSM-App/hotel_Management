@@ -8,6 +8,7 @@ import '../../data/repositories/assets_impl.dart';
 import '../../data/repositories/auth_impl.dart';
 import '../../data/repositories/booking_impl.dart';
 import '../../data/repositories/billing_impl.dart';
+import '../../data/repositories/credit_impl.dart';
 import '../../data/repositories/customers_impl.dart';
 import '../../data/repositories/enquiries_impl.dart';
 import '../../data/repositories/events_impl.dart';
@@ -26,6 +27,7 @@ import '../../domain/repository/assets_repo.dart';
 import '../../domain/repository/auth_repo.dart';
 import '../../domain/repository/booking_repo.dart';
 import '../../domain/repository/billing_repo.dart';
+import '../../domain/repository/credit_repo.dart';
 import '../../domain/repository/customers_repo.dart';
 import '../../domain/repository/enquiries_repo.dart';
 import '../../domain/repository/events_repo.dart';
@@ -105,6 +107,10 @@ final staffRepositoryProvider = Provider<StaffRepository>(
 
 final enquiriesRepositoryProvider = Provider<EnquiriesRepository>(
   (ref) => EnquiriesImpl(ref.watch(apiServiceProvider)),
+);
+
+final creditRepositoryProvider = Provider<CreditRepository>(
+  (ref) => CreditImpl(ref.watch(apiServiceProvider)),
 );
 
 final customersRepositoryProvider = Provider<CustomersRepository>(

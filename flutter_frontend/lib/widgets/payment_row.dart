@@ -148,7 +148,7 @@ class _PaymentRowState extends State<PaymentRow> {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         softWrap: false,
-                        style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500),
+                        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w400),
                       ),
                     ],
                   ),
@@ -228,7 +228,7 @@ class _PaymentRowState extends State<PaymentRow> {
           NeuField(
             controller: _reference,
             label: 'Transaction number (optional)',
-            hint: widget.line.method == 'UPI' ? 'UPI reference / UTR' : 'Approval code',
+            hint: widget.line.method == 'UPI' ? 'UPI reference / UTR' : 'Transaction number',
             maxLength: 64,
             dense: true,
             onChanged: (v) => widget.line.reference = v,
@@ -339,7 +339,7 @@ class _PaymentRowState extends State<PaymentRow> {
             label: 'Transaction number (optional)',
             hint: widget.line.method == 'UPI'
                 ? 'UPI reference / UTR'
-                : 'Approval code',
+                : 'Transaction number',
             maxLength: 64,
             onChanged: (v) => widget.line.reference = v,
           ),
@@ -416,7 +416,7 @@ class _PaymentRowState extends State<PaymentRow> {
             label: 'Transaction number (optional)',
             hint: widget.line.method == 'UPI'
                 ? 'UPI reference / UTR'
-                : 'Approval code',
+                : 'Transaction number',
             maxLength: 64,
             onChanged: (v) => widget.line.reference = v,
           ),

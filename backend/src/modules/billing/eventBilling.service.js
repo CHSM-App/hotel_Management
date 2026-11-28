@@ -11,8 +11,11 @@ const {
   insertPaymentLines,
   getInvoice,
   findActiveEventInvoice,
+  cleanExtraCharges,
 } = require('./billing.service');
 const { paymentLinesOf } = require('../bookings/bookings.schema');
+const creditService = require('../credit/credit.service');
+const { checkCreditSplit } = require('../credit/credit.logic');
 const eventsService = require('../events/events.service');
 const { priceEvent } = require('../events/eventPricing');
 
@@ -82,7 +85,7 @@ function addonsOf(row) {
 // it was given, the guarantee as the floor — and then taxed. Pure once the
 // rates are in hand, which is what lets the target-total search below run
 // without a query per turn.
-function priceEventBill(row, { discountAmount, venueRate, foodRate }) {
+function priceEventBill(row, { discountAmount, venueRate, foodRate, extraCharges = [] }) {
   const pricing = priceEvent({
     // venue_charge is stored as the venue's settled total (per hour, per day
     // or a block — whichever rate priced it), so it is taken as is.
@@ -102,7 +105,8 @@ function priceEventBill(row, { discountAmount, venueRate, foodRate }) {
     // stay's bill does. Re-applied here so the document shows it as one line.
     discountAmount: 0,
   });
-  const venueGross = pricing.venueSubtotal;
+  // Free-text extras ("Extra hall hour") are part of the venue supply: taxed at the venue rate.
+  const venueGross = round2(pricing.venueSubtotal + extraCharges.reduce((sum, c) => sum + c.amount, 0));
   const cateringGross = pricing.cateringAmount;
   const grossSubtotal = round2(venueGross + cateringGross);
   const quotedDiscount = round2(Number(row.discount_amount) || 0);
@@ -170,8 +174,9 @@ function isoInstant(value) {
 // The document as it will print, in mapInvoice's field names so BillDocument
 // renders preview and bill alike. Kind EVENT: the document swaps its register
 // strip for the function's own facts.
-function buildEventPreviewDocument({ row, side, billingSide, pricing, discountReason }) {
+function buildEventPreviewDocument({ row, side, billingSide, pricing, discountReason, extraCharges = [] }) {
   return {
+    extraCharges,
     kind: 'EVENT',
     eventBookingId: row.id,
     eventTitle: row.title,
@@ -261,7 +266,8 @@ function assertBillable(row) {
   }
 }
 
-async function previewEventBill(lodgeId, eventBookingId, { discountAmount = 0, targetTotal = 0, discountReason = null } = {}) {
+async function previewEventBill(lodgeId, eventBookingId, { discountAmount = 0, targetTotal = 0, discountReason = null, extraCharges: rawExtras = [] } = {}) {
+  const extraCharges = cleanExtraCharges(rawExtras);
   const pool = await getPool();
   const row = await loadEventForBilling(lodgeId, eventBookingId);
   assertBillable(row);
@@ -274,7 +280,7 @@ async function previewEventBill(lodgeId, eventBookingId, { discountAmount = 0, t
   let applied = discountAmount;
   let targetAchieved = null;
   if (targetTotal > 0) {
-    const priced = (d) => priceEventBill(row, { discountAmount: d, venueRate, foodRate });
+    const priced = (d) => priceEventBill(row, { discountAmount: d, venueRate, foodRate, extraCharges });
     const sideOf = (b) => b.gst ?? b.nonGst;
     const payable = (d) => round2(sideOf(priced(d)).totalAmount - advancePaid);
     const solved = solveDiscountForTarget(targetTotal, sideOf(priced(0)).grossSubtotal, payable);
@@ -282,7 +288,7 @@ async function previewEventBill(lodgeId, eventBookingId, { discountAmount = 0, t
     targetAchieved = solved.achieved;
   }
 
-  const bill = priceEventBill(row, { discountAmount: applied, venueRate, foodRate });
+  const bill = priceEventBill(row, { discountAmount: applied, venueRate, foodRate, extraCharges });
   const billingSide = row.is_gst_registered ? 'GST' : 'NON_GST';
   const desk = round2(bill.discount - bill.quotedDiscount);
 
@@ -295,6 +301,7 @@ async function previewEventBill(lodgeId, eventBookingId, { discountAmount = 0, t
     endAt: row.end_at,
     billablePax: bill.pricing.billablePax,
     roomCharges: eventChargeLines(bill.pricing),
+    extraCharges,
     // The stay-bill fields the billing screen reads, so one modal serves both.
     nightsSubtotal: bill.gst?.subtotal ?? bill.nonGst.subtotal,
     lateCheckoutCharge: 0,
@@ -324,6 +331,7 @@ async function previewEventBill(lodgeId, eventBookingId, { discountAmount = 0, t
       side: bill.gst ?? bill.nonGst,
       billingSide,
       pricing: bill.pricing,
+      extraCharges,
       discountReason: bill.discount > 0 ? discountReason ?? row.discount_reason ?? null : null,
     }),
     alreadyInvoiced: !!active,
@@ -347,10 +355,18 @@ async function issueEventInvoice(lodgeId, userId, eventBookingId, input) {
 
     const billingSide = row.is_gst_registered ? input.billingSide || 'GST' : 'NON_GST';
     const foodRate = await getFoodRate(pool, !!row.is_specified_premises);
-    const bill = priceEventBill(row, { discountAmount: input.discountAmount ?? 0, venueRate, foodRate });
+    const extraCharges = cleanExtraCharges(input.extraCharges);
+    const bill = priceEventBill(row, { discountAmount: input.discountAmount ?? 0, venueRate, foodRate, extraCharges });
     const side = billingSide === 'GST' ? bill.gst : bill.nonGst;
     const { documentType, ...breakdown } = side;
     const advancePaid = row.advance_amount != null ? Number(row.advance_amount) : 0;
+
+    // The part of the balance not paid now goes on credit; collected + credit must make up what is due.
+    const creditAmount = checkCreditSplit({
+      owed: Math.max(0, Math.round((breakdown.totalAmount - advancePaid) * 100) / 100),
+      collected: input.collectedAmount ?? 0,
+      creditAmount: input.credit?.amount,
+    });
 
     const seriesType = billingSide;
     const seriesResult = await new sql.Request(transaction)
@@ -395,22 +411,28 @@ async function issueEventInvoice(lodgeId, userId, eventBookingId, input) {
       .input('discountAmount', sql.Decimal(10, 2), breakdown.discountAmount)
       .input('discountPercent', sql.Decimal(5, 2), breakdown.discountPercent)
       .input('discountReason', sql.NVarChar(100), breakdown.discountAmount > 0 ? input.discountReason ?? row.discount_reason ?? null : null)
+      .input('extraCharges', sql.NVarChar(sql.MAX), extraCharges.length ? JSON.stringify(extraCharges) : null)
       .input('createdBy', sql.BigInt, userId ?? null)
       .query(`
         INSERT INTO dbo.invoices
           (lodge_id, booking_id, event_booking_id, document_type, billing_side, invoice_number, room_subtotal,
            cgst_amount, sgst_amount, food_subtotal, food_cgst_amount, food_sgst_amount,
-           discount_amount, discount_percent, discount_reason, round_off, total_amount,
+           discount_amount, discount_percent, discount_reason, extra_charges, round_off, total_amount,
            advance_paid, balance_collected, balance_payment_method, balance_reference, created_by)
         OUTPUT inserted.id
         VALUES
           (@lodgeId, NULL, @eventId, @documentType, @billingSide, @invoiceNumber, @roomSubtotal,
            @cgstAmount, @sgstAmount, @foodSubtotal, @foodCgstAmount, @foodSgstAmount,
-           @discountAmount, @discountPercent, @discountReason, @roundOff, @totalAmount,
+           @discountAmount, @discountPercent, @discountReason, @extraCharges, @roundOff, @totalAmount,
            @advancePaid, @balanceCollected, @balancePaymentMethod, @balanceReference, @createdBy)
       `);
     const invoiceId = inserted.recordset[0].id;
     await insertPaymentLines(transaction, lodgeId, { invoiceId }, paymentLines);
+    if (creditAmount > 0) {
+      await creditService.applyCreditTx(transaction, {
+        lodgeId, userId, credit: { ...input.credit, amount: creditAmount }, sourceType: 'EVENT', invoiceId,
+      });
+    }
     // The bill settles the function, on the same transaction: no bill without
     // the status moving, no status moving without the bill.
     await eventsService.markSettled(transaction, lodgeId, eventBookingId);

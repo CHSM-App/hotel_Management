@@ -102,7 +102,7 @@ class _CategoryCard extends StatelessWidget {
                 const SizedBox(height: 2),
                 Text(
                   meta,
-                  style: TextStyle(color: isSet ? AppTheme.muted : color, fontSize: 12, fontWeight: isSet ? FontWeight.w500 : FontWeight.w600),
+                  style: TextStyle(color: isSet ? AppTheme.muted : color, fontSize: 12, fontWeight: isSet ? FontWeight.w400 : FontWeight.w600),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -113,7 +113,7 @@ class _CategoryCard extends StatelessWidget {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
               decoration: BoxDecoration(color: AppTheme.accent.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(999)),
-              child: Text('$rate%', style: const TextStyle(color: AppTheme.accent, fontSize: 12.5, fontWeight: FontWeight.w800)),
+              child: Text('$rate%', style: const TextStyle(color: AppTheme.accent, fontSize: 13, fontWeight: FontWeight.w700)),
             ),
             const SizedBox(width: 6),
           ],
@@ -180,7 +180,7 @@ class _DepreciationFormScreenState extends ConsumerState<DepreciationFormScreen>
               widget.category.name,
               overflow: TextOverflow.ellipsis,
               maxLines: 1,
-              style: const TextStyle(color: AppTheme.muted, fontSize: 12, fontWeight: FontWeight.w500),
+              style: const TextStyle(color: AppTheme.muted, fontSize: 12, fontWeight: FontWeight.w400),
             ),
           ],
         ),
@@ -206,7 +206,7 @@ class _DepreciationFormScreenState extends ConsumerState<DepreciationFormScreen>
                     children: [
                       const SectionLabel('Rate', number: 1, icon: Icons.percent_rounded),
                       const SizedBox(height: AppTheme.s12),
-                      const Text('IT Act block', style: TextStyle(color: AppTheme.muted, fontSize: 12.5)),
+                      const Text('IT Act block', style: TextStyle(color: AppTheme.muted, fontSize: 13)),
                       const SizedBox(height: AppTheme.s4),
                       OptionDropdown(
                         values: ['', ...kItActBlocks.keys],
@@ -222,7 +222,7 @@ class _DepreciationFormScreenState extends ConsumerState<DepreciationFormScreen>
                         }),
                       ),
                       const SizedBox(height: AppTheme.s12),
-                      const Text('Method', style: TextStyle(color: AppTheme.muted, fontSize: 12.5)),
+                      const Text('Method', style: TextStyle(color: AppTheme.muted, fontSize: 13)),
                       const SizedBox(height: AppTheme.s4),
                       OptionDropdown(
                         values: kDepreciationMethods,

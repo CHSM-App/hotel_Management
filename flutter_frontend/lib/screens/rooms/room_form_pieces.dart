@@ -113,7 +113,7 @@ class SectionLabel extends StatelessWidget {
               trailing!,
               style: const TextStyle(
                 color: AppTheme.accent,
-                fontSize: 11.5,
+                fontSize: 12,
                 fontWeight: FontWeight.w700,
               ),
             ),
@@ -193,7 +193,7 @@ class ModeToggle extends StatelessWidget {
                     entry.value,
                     style: TextStyle(
                       color: entry.key == selected ? Colors.white : AppTheme.text,
-                      fontSize: 12.5,
+                      fontSize: 13,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
@@ -310,7 +310,7 @@ class OptionDropdown extends StatelessWidget {
                           labels[v] ?? v,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(color: AppTheme.heading, fontSize: 13.5, fontWeight: FontWeight.w700),
+                          style: const TextStyle(color: AppTheme.heading, fontSize: 14, fontWeight: FontWeight.w700),
                         ),
                       ),
                     ],
@@ -361,7 +361,7 @@ class OptionDropdown extends StatelessWidget {
                             overflow: TextOverflow.ellipsis,
                             style: Theme.of(context).textTheme.titleSmall?.copyWith(
                               color: v == selected ? AppTheme.sidebarBrandInk : AppTheme.text,
-                              fontWeight: v == selected ? FontWeight.w700 : FontWeight.w500,
+                              fontWeight: v == selected ? FontWeight.w700 : FontWeight.w400,
                             ),
                           ),
                         ),
@@ -471,7 +471,7 @@ class _ToggleSegment extends StatelessWidget {
                 style: TextStyle(
                   color: selected ? Colors.white : AppTheme.text,
                   fontSize: 13,
-                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w400,
                 ),
               ),
               if (selected) ...[
@@ -578,7 +578,7 @@ class CategoryDropdown extends StatelessWidget {
             elevation: 3,
             hint: const Text(
               'Choose a category',
-              style: TextStyle(color: AppTheme.muted, fontSize: 13.5),
+              style: TextStyle(color: AppTheme.muted, fontSize: 14),
             ),
             icon: const Icon(Icons.keyboard_arrow_down_rounded, color: AppTheme.muted),
             items: [
@@ -681,7 +681,7 @@ class RoomChoiceChip extends StatelessWidget {
       label,
       style: TextStyle(
         color: selected ? AppTheme.accent : AppTheme.text,
-        fontWeight: selected ? FontWeight.w500 : FontWeight.w400,
+        fontWeight: selected ? FontWeight.w400 : FontWeight.w400,
         fontSize: 13,
       ),
     );
@@ -846,7 +846,7 @@ class DormitoryBedCountField extends StatelessWidget {
                     bed.bedLabel,
                     style: TextStyle(
                       color: bed.isActive ? AppTheme.accent : AppTheme.muted,
-                      fontSize: 11.5,
+                      fontSize: 12,
                       fontWeight: FontWeight.w600,
                     ),
                   ),

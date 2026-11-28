@@ -26,7 +26,7 @@ AppBar billAppBar({
           style: const TextStyle(
             color: AppTheme.heading,
             fontSize: 16,
-            fontWeight: FontWeight.w800,
+            fontWeight: FontWeight.w700,
             letterSpacing: -0.2,
           ),
         ),
@@ -37,7 +37,7 @@ AppBar billAppBar({
             style: const TextStyle(
               color: AppTheme.muted,
               fontSize: 12,
-              fontWeight: FontWeight.w500,
+              fontWeight: FontWeight.w400,
             ),
           ),
       ],
@@ -115,8 +115,8 @@ class BillHero extends StatelessWidget {
                   label.toUpperCase(),
                   style: const TextStyle(
                     color: AppTheme.muted,
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w800,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
                     letterSpacing: 0.8,
                   ),
                   overflow: TextOverflow.ellipsis,
@@ -180,7 +180,7 @@ class BillHero extends StatelessWidget {
                     'GRAND TOTAL',
                     style: TextStyle(
                       color: AppTheme.muted,
-                      fontSize: 9.5,
+                      fontSize: 10,
                       fontWeight: FontWeight.w700,
                       letterSpacing: 0.6,
                     ),
@@ -190,7 +190,7 @@ class BillHero extends StatelessWidget {
                     style: const TextStyle(
                       color: AppTheme.heading,
                       fontSize: 20,
-                      fontWeight: FontWeight.w800,
+                      fontWeight: FontWeight.w700,
                       letterSpacing: -0.4,
                     ),
                   ),
@@ -218,7 +218,7 @@ class BillSectionLabel extends StatelessWidget {
         style: const TextStyle(
           color: AppTheme.muted,
           fontSize: 10,
-          fontWeight: FontWeight.w800,
+          fontWeight: FontWeight.w700,
           letterSpacing: 0.7,
         ),
       ),
@@ -270,7 +270,7 @@ class BillItemRow extends StatelessWidget {
                     detail,
                     style: const TextStyle(
                       color: AppTheme.muted,
-                      fontSize: 11.5,
+                      fontSize: 12,
                     ),
                   ),
               ],
@@ -334,7 +334,7 @@ class BillRowLine extends StatelessWidget {
             style: TextStyle(
               color: colour,
               fontSize: strong ? 15 : (muted ? 12 : 13),
-              fontWeight: strong ? FontWeight.w800 : FontWeight.w500,
+              fontWeight: strong ? FontWeight.w700 : FontWeight.w400,
               fontFeatures: const [FontFeature.tabularFigures()],
             ),
           ),
@@ -369,7 +369,7 @@ class BillBalanceBox extends StatelessWidget {
             style: TextStyle(
               color: AppTheme.sidebarBrandInk,
               fontSize: 11,
-              fontWeight: FontWeight.w800,
+              fontWeight: FontWeight.w700,
               letterSpacing: 0.6,
             ),
           ),
@@ -378,7 +378,7 @@ class BillBalanceBox extends StatelessWidget {
             formatPrice(balance),
             style: const TextStyle(
               color: AppTheme.sidebarBrandInk,
-              fontWeight: FontWeight.w800,
+              fontWeight: FontWeight.w700,
               fontSize: 17,
               letterSpacing: -0.3,
             ),
@@ -435,7 +435,7 @@ class BillPaymentHeader extends StatelessWidget {
               nothingDue ? 'Nothing due' : '${formatPrice(balanceDue)} due',
               style: TextStyle(
                 color: nothingDue ? AppTheme.vacant : AppTheme.accent,
-                fontSize: 12.5,
+                fontSize: 13,
                 fontWeight: FontWeight.w700,
               ),
             ),
@@ -448,7 +448,7 @@ class BillPaymentHeader extends StatelessWidget {
             nothingDue
                 ? 'Nothing is left to collect — issue it as it stands.'
                 : 'Choose the payment type for each amount taken.',
-            style: const TextStyle(color: AppTheme.muted, fontSize: 11.5),
+            style: const TextStyle(color: AppTheme.muted, fontSize: 12),
           ),
         ),
       ],

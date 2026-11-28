@@ -1276,7 +1276,7 @@ class _Dropdown<T> extends StatelessWidget {
                           style: TextStyle(
                             color: e.key == picked ? AppTheme.accent : AppTheme.text,
                             fontWeight: e.key == picked ? FontWeight.w700 : FontWeight.w400,
-                            fontSize: 13.5,
+                            fontSize: 14,
                           ),
                         ),
                       ),

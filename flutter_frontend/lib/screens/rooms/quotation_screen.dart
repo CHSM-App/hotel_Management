@@ -106,7 +106,7 @@ class _QuotationsBodyState extends ConsumerState<QuotationsBody> {
                 label: const Text('Quotations'),
                 style: TextButton.styleFrom(foregroundColor: AppTheme.accent, minimumSize: const Size(44, 44)),
               ),
-              const Text('New quotation', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: AppTheme.heading)),
+              const Text('New quotation', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16, color: AppTheme.heading)),
             ],
           ),
         ),

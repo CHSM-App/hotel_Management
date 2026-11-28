@@ -37,12 +37,12 @@ class _BarScreenState extends ConsumerState<BarScreen> {
     return Column(
       children: [
         Padding(
-          padding: EdgeInsets.fromLTRB(AppTheme.gutter(context), AppTheme.s8, AppTheme.gutter(context), 0),
+          padding: PillTabs.stripPadding(context, top: AppTheme.s8, bottom: 0),
           child: Align(
             alignment: Alignment.centerLeft,
             child: ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: AppTheme.isDesktop(context) ? 640 : double.infinity),
-              child: PillTabs(tabs: tabs, selected: current, onSelect: (k) => setState(() => _tab = k)),
+              constraints: BoxConstraints(maxWidth: double.infinity),
+              child: PillTabs(inset: AppTheme.gutter(context), tabs: tabs, selected: current, onSelect: (k) => setState(() => _tab = k)),
             ),
           ),
         ),

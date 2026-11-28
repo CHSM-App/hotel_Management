@@ -1,13 +1,13 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hotel_manager/domain/models/charge_selections.dart';
-import 'package:hotel_manager/domain/models/draft.dart';
-import 'package:hotel_manager/domain/models/extra_room.dart';
-import 'package:hotel_manager/domain/models/multi_room_logic.dart';
-import 'package:hotel_manager/domain/models/quote.dart';
-import 'package:hotel_manager/domain/models/room.dart';
-import 'package:hotel_manager/domain/repository/booking_repo.dart';
-import 'package:hotel_manager/domain/usecase/booking_usecase.dart';
-import 'package:hotel_manager/presentation/view_models/booking_viewmodel.dart';
+import 'package:checkin_karo/domain/models/charge_selections.dart';
+import 'package:checkin_karo/domain/models/draft.dart';
+import 'package:checkin_karo/domain/models/extra_room.dart';
+import 'package:checkin_karo/domain/models/multi_room_logic.dart';
+import 'package:checkin_karo/domain/models/quote.dart';
+import 'package:checkin_karo/domain/models/room.dart';
+import 'package:checkin_karo/domain/repository/booking_repo.dart';
+import 'package:checkin_karo/domain/usecase/booking_usecase.dart';
+import 'package:checkin_karo/presentation/view_models/booking_viewmodel.dart';
 
 /// The rules behind the booking form, and the wire formats it has to hit.
 ///

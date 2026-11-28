@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { apiGet, apiPost, apiPatch } from '../../lib/api';
 import PageLoader from '../../components/PageLoader';
 import Quotations from './Quotations';
@@ -6,6 +7,8 @@ import BarBilling from './BarBilling';
 import BarTakeOrder from './BarTakeOrder';
 import BarHistory from './BarHistory';
 import BarAddToRoom from './BarAddToRoom';
+import BarOrdersSheet from './BarOrdersSheet';
+import { ViewToggle } from './OrdersPanel';
 import { Note } from './BarBits';
 import { barToken, errText, stockText, printKot } from './barFormat';
 import { formatPrice } from './priceFormat';
@@ -13,54 +16,53 @@ import './Events.css';
 import './forms.css';
 import './Bar.css';
 
-// Bar orders & billing. Home is Open orders; "+ Take order" opens the Take order
-// page and returns here with the new order showing. Menu & Stock is its own
-// sidebar entry; the report lives under Reports > Bar. Billing is also on the
-// shared Billing screen's Restaurant | Bar toggle.
-export default function BarSection({ lodge, permissions = [], onViewReport = null }) {
+// The Bar side of Orders & Billing. OrdersBilling.jsx draws the one tab strip and the
+// "+ Take order" button (one take-order form serves both sides) and says which tab is open
+// (open | history | bills | quotation); this fills it in. Editing an open order still opens
+// the take-order form here. Menu & stock is Bar Setup; the report lives under Reports > Bar.
+
+// The tabs this login has on the bar side.
+export function barTabs(permissions = []) {
   const canTake = permissions.includes('bar.take');
   const canBill = permissions.includes('bar.bill');
-  const tabs = [(canTake || canBill) && ['orders', 'Open orders'], canBill && ['billing', 'Billing'], canBill && ['bills', 'Bills'], (canTake || canBill) && ['history', 'Order history'], (canTake || canBill) && ['quotation', 'Quotation']].filter(Boolean);
-  const [tab, setTab] = useState(tabs[0]?.[0]);
-  const [taking, setTaking] = useState(false);
-  const [editing, setEditing] = useState(null); // an open order being edited
-  const [placed, setPlaced] = useState(null); // { id, orderNumber } just placed
-  const [pickKey, setPickKey] = useState(null); // tab to open in Bill
-  if (!tabs.length) return null;
+  const any = canTake || canBill;
+  return { canTake, canBill, open: any, history: any, bills: canBill, quotation: any, openLabel: 'Open orders' };
+}
 
-  const onPlaced = (order) => {
-    setPlaced(order);
-    setTaking(false);
-    setTab('orders');
-  };
+export default function BarSection({ lodge, permissions = [], tab = 'open', toolsHost = null, placed = null, onViewReport = null, listView: listViewProp = null, startPick = null }) {
+  const { canTake, canBill, open } = barTabs(permissions);
+  const [editing, setEditing] = useState(null); // an open order being edited
+  const [editPlaced, setEditPlaced] = useState(null); // { id, orderNumber } just edited
+  const [pickKey, setPickKey] = useState(startPick); // order group being billed, inline in Open orders
+  const [ownListView, setListView] = useState('sheet'); // spreadsheet (like the kitchen queue) or cards
+  const listView = listViewProp ?? ownListView;
+  if (!open) return null;
+
   // "Issue bill" on an order card: jump to Bill with that order's tab selected.
   const issueBill = (o) => {
     setPickKey(o.source === 'TABLE' ? `T${o.tableId}~${encodeURIComponent(String(o.customerTag ?? '').replace(/\s+/g, ' ').trim().toLowerCase())}` : o.source === 'ROOM' ? `R${o.roomId}` : `C${o.id}`);
-    setTab('billing');
   };
 
-  if (taking || editing) return <BarTakeOrder key={editing?.id ?? 'new'} hasFood={Boolean(lodge?.servesFood)} editOrder={editing} onBack={() => { setTaking(false); setEditing(null); }} onPlaced={(o) => { setEditing(null); onPlaced(o); }} />;
+  if (editing) return <BarTakeOrder key={editing.id} lodge={lodge} permissions={permissions} hasFood={Boolean(lodge?.servesFood)} editOrder={editing} onBack={() => setEditing(null)} onPlaced={(o) => { setEditing(null); setEditPlaced(o); }} />;
+
+  const tools = (
+    <>
+      {listViewProp == null && tab === 'open' && !pickKey && <ViewToggle view={listView} onChange={setListView} />}
+      {onViewReport && (tab === 'bills' || tab === 'history') && <button type="button" className="bar-btn" onClick={onViewReport}>Bar report →</button>}
+    </>
+  );
 
   return (
     <div className="bar">
-      <div className="subtabs">
-        {tabs.map(([key, label]) => (
-          <button key={key} type="button" className="subtabs__item" aria-current={tab === key ? 'page' : undefined} onClick={() => setTab(key)}>
-            {label}
-          </button>
-        ))}
-        <div className="subtabs__tools">
-          {onViewReport && (tab === 'bills' || tab === 'history') && (
-            <button type="button" className="bar-btn" onClick={onViewReport}>Bar report →</button>
-          )}
-          {canTake && tab === 'orders' && (
-            <button type="button" className="bar-btn bar-btn--primary" onClick={() => { setPlaced(null); setTaking(true); }}>+ Take order</button>
-          )}
-        </div>
-      </div>
-      {tab === 'orders' && <OpenOrders lodgeName={lodge?.name || ""} placed={placed} canTake={canTake} canRoom={canTake || canBill} onIssueBill={canBill ? issueBill : null} onEdit={canTake ? setEditing : null} />}
-      {tab === 'billing' && <BarBilling lodge={lodge} pickKey={pickKey} />}
-      {tab === 'bills' && <BarHistory key="bills" mode="bills" lodge={lodge} canBill={canBill} />}
+      {tools && (toolsHost ? createPortal(tools, toolsHost) : tools)}
+      {tab === 'open' && pickKey && (
+        <>
+          <button type="button" className="bar-btn bar-btn--sm" onClick={() => setPickKey(null)}>← Back to open orders</button>
+          <BarBilling lodge={lodge} pickKey={pickKey} embedded />
+        </>
+      )}
+      {tab === 'open' && !pickKey && <OpenOrders listView={listView} lodgeName={lodge?.name || ""} placed={editPlaced || placed} canTake={canTake} canRoom={canTake || canBill} onIssueBill={canBill ? issueBill : null} onEdit={canTake ? setEditing : null} />}
+      {tab === 'bills' && canBill && <BarHistory key="bills" mode="bills" lodge={lodge} canBill={canBill} />}
       {tab === 'history' && <BarHistory key="orders" mode="orders" lodge={lodge} canBill={canBill} />}
       {tab === 'quotation' && <Quotations kind="BAR" />}
     </div>
@@ -72,7 +74,7 @@ const sourceLabel = (o) =>
 
 const KITCHEN_LABEL = { QUEUED: 'In kitchen queue', PREPARING: 'Cooking', READY: 'Ready', DELIVERED: 'Delivered' };
 
-function OpenOrders({ lodgeName, placed, canTake, canRoom, onIssueBill, onEdit }) {
+function OpenOrders({ listView = 'cards', lodgeName, placed, canTake, canRoom, onIssueBill, onEdit }) {
   const token = barToken();
   const [orders, setOrders] = useState(null);
   const [error, setError] = useState('');
@@ -171,6 +173,24 @@ function OpenOrders({ lodgeName, placed, canTake, canRoom, onIssueBill, onEdit }
 
       {orders.length === 0 ? (
         <div className="bar-card"><div className="bar-empty">No open bar orders.{canTake ? ' Tap “+ Take order” to start one.' : ''}</div></div>
+      ) : listView === 'sheet' ? (
+        <BarOrdersSheet
+          orders={orders}
+          highlight={highlight}
+          canTake={canTake}
+          canRoom={canRoom}
+          onIssueBill={onIssueBill}
+          onEdit={onEdit}
+          act={act}
+          cancel={cancel}
+          confirm={confirm}
+          setConfirm={setConfirm}
+          busy={busy}
+          roomFor={roomFor}
+          setRoomFor={setRoomFor}
+          moveCustomer={moveCustomer}
+          onRoomDone={(o, msg) => { setRoomFor(null); setNotice(`Order #${o.orderNumber}: ${msg}`); reload(); }}
+        />
       ) : (
         <div className="bar-oc__grid">
           {orders.map((o) => {

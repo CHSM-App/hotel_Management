@@ -48,6 +48,16 @@ function parseDiscount(raw) {
   return Number.isFinite(value) && value > 0 ? value : 0;
 }
 
+// ?extraCharges=[{label,amount}] as JSON; junk reads as none, the service cleans the rest.
+function parseExtraCharges(raw) {
+  try {
+    const v = JSON.parse(String(raw ?? '[]'));
+    return Array.isArray(v) ? v : [];
+  } catch {
+    return [];
+  }
+}
+
 async function previewBillHandler(req, res, next) {
   try {
     const preview = await billingService.previewBill(req.user.lodgeId, Number(req.params.bookingId), {
@@ -56,6 +66,7 @@ async function previewBillHandler(req, res, next) {
       // checkout", so only the explicit string turns it off.
       includeLateCheckout: req.query.includeLateCheckout !== 'false',
       discountAmount: parseDiscount(req.query.discountAmount),
+      extraCharges: parseExtraCharges(req.query.extraCharges),
       discountReason: typeof req.query.discountReason === 'string' ? req.query.discountReason.slice(0, 100) : null,
       // What the desk wants the guest to hand over. When set it wins: the
       // service solves for the discount that lands there and ignores any
@@ -152,6 +163,7 @@ async function previewEventBillHandler(req, res, next) {
       discountAmount: parseDiscount(req.query.discountAmount),
       discountReason: typeof req.query.discountReason === 'string' ? req.query.discountReason.slice(0, 100) : null,
       targetTotal: parseDiscount(req.query.targetTotal),
+      extraCharges: parseExtraCharges(req.query.extraCharges),
     });
     res.json(preview);
   } catch (err) {
@@ -235,6 +247,14 @@ async function listOpenFoodTabsHandler(req, res, next) {
   }
 }
 
+async function extraChargeSuggestionsHandler(req, res, next) {
+  try {
+    res.json({ suggestions: await billingService.listExtraChargeSuggestions(req.user.lodgeId) });
+  } catch (err) {
+    next(err);
+  }
+}
+
 async function listInHouseGuestsHandler(req, res, next) {
   try {
     res.json({ guests: await billingService.listInHouseGuests(req.user.lodgeId) });
@@ -264,6 +284,7 @@ async function previewFoodBillHandler(req, res, next) {
   try {
     const preview = await billingService.previewFoodBill(req.user.lodgeId, req.params.tab, {
       discountAmount: parseDiscount(req.query.discountAmount),
+      extraCharges: parseExtraCharges(req.query.extraCharges),
       targetTotal: parseDiscount(req.query.targetTotal),
     });
     res.json(preview);
@@ -414,6 +435,19 @@ async function issueAdvanceReceiptHandler(req, res, next) {
   }
 }
 
+async function issueHeldAdvanceReceiptHandler(req, res, next) {
+  try {
+    const receipt = await advanceReceiptsService.issueReceiptForHeldAdvance(
+      req.user.lodgeId,
+      req.user.sub,
+      Number(req.params.bookingId)
+    );
+    res.status(201).json({ receipt });
+  } catch (err) {
+    next(err);
+  }
+}
+
 // Every receipt this property has written, for the bills list — which shows
 // advance receipts and final bills together, because both are money taken.
 async function listAllAdvanceReceiptsHandler(req, res, next) {
@@ -555,6 +589,7 @@ module.exports = {
   listEventAdvanceReceiptsHandler,
   listOpenFoodTabsHandler,
   listInHouseGuestsHandler,
+  extraChargeSuggestionsHandler,
   addTabToRoomBillHandler,
   previewFoodBillHandler,
   issueFoodInvoiceHandler,
@@ -568,6 +603,7 @@ module.exports = {
   voidInvoiceHandler,
   previewAdvanceReceiptHandler,
   issueAdvanceReceiptHandler,
+  issueHeldAdvanceReceiptHandler,
   listAllAdvanceReceiptsHandler,
   listAdvanceReceiptsHandler,
   getAdvanceReceiptHandler,

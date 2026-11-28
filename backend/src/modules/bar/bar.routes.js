@@ -81,6 +81,7 @@ router.post('/food-orders/:id/items/:itemId/deliver', ...take, h((req) => svc.de
 router.get('/food-menu', ...take, h((req) => menuService.getMenu(lodge(req)).then((sections) => ({ sections }))));
 
 router.get('/tabs', ...bill, h((req) => svc.listTabs(lodge(req)).then((tabs) => ({ tabs }))));
+router.get('/extra-charge-suggestions', ...bill, h(async (req) => ({ suggestions: await require('../billing/billing.service').listExtraChargeSuggestions(lodge(req)) })));
 router.post('/bills', ...bill, h((req) => svc.issueBill(lodge(req), parse(s.billSchema, req.body), user(req)), 201));
 router.get('/bills/:id', ...bill, h((req) => svc.getBill(lodge(req), id(req))));
 

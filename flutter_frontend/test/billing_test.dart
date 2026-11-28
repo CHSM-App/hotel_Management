@@ -1,8 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hotel_manager/domain/models/booking.dart';
-import 'package:hotel_manager/domain/models/draft.dart';
-import 'package:hotel_manager/domain/models/invoice.dart';
-import 'package:hotel_manager/presentation/view_models/billing_viewmodel.dart';
+import 'package:checkin_karo/domain/models/booking.dart';
+import 'package:checkin_karo/domain/models/draft.dart';
+import 'package:checkin_karo/domain/models/invoice.dart';
+import 'package:checkin_karo/presentation/view_models/billing_viewmodel.dart';
 
 /// The rules the bill has to hold to.
 ///

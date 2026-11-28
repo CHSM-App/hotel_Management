@@ -401,8 +401,8 @@ class EventReadyToBillTable extends StatelessWidget {
                             textAlign: c.$3 ? TextAlign.right : TextAlign.left,
                             style: const TextStyle(
                               color: Colors.black,
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w800,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
                               letterSpacing: 0.3,
                             ),
                           ),
@@ -465,7 +465,7 @@ class _EventReadyToBillRow extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
                   color: AppTheme.heading,
-                  fontSize: 12.5,
+                  fontSize: 13,
                   fontWeight: FontWeight.w700,
                 ),
               ),
@@ -534,7 +534,7 @@ class _EventReadyToBillRow extends StatelessWidget {
                 formatIsoDate(event.startAt),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: AppTheme.text, fontSize: 11.5),
+                style: const TextStyle(color: AppTheme.text, fontSize: 12),
               ),
             ),
           ),
@@ -557,7 +557,7 @@ class _EventReadyToBillRow extends StatelessWidget {
             formatPrice(event.balanceDue),
             bold: true,
             color: AppTheme.accent,
-            fontSize: 13.5,
+            fontSize: 14,
           ),
           SizedBox(
             width: EventReadyToBillTable._actionWidth,
@@ -593,7 +593,7 @@ class _EventReadyToBillRow extends StatelessWidget {
           style: TextStyle(
             color: color,
             fontSize: fontSize,
-            fontWeight: bold ? FontWeight.w800 : FontWeight.w600,
+            fontWeight: bold ? FontWeight.w700 : FontWeight.w600,
           ),
         ),
       ),
@@ -671,7 +671,7 @@ class _EventReadyToBillFooter extends StatelessWidget {
           style: TextStyle(
             color: AppTheme.heading,
             fontSize: strong ? 13 : 12,
-            fontWeight: strong ? FontWeight.w800 : FontWeight.w600,
+            fontWeight: strong ? FontWeight.w700 : FontWeight.w600,
           ),
         ),
       ),
@@ -698,7 +698,7 @@ class _EventReadyToBillFooter extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
                   color: AppTheme.heading,
-                  fontSize: 11.5,
+                  fontSize: 12,
                   fontWeight: FontWeight.w600,
                 ),
               ),
@@ -784,7 +784,7 @@ class EventReadyToBillCard extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
                           color: AppTheme.heading,
-                          fontSize: 13.5,
+                          fontSize: 14,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
@@ -801,7 +801,7 @@ class EventReadyToBillCard extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
                           color: AppTheme.muted,
-                          fontSize: 11.5,
+                          fontSize: 12,
                         ),
                       ),
                     ],
@@ -830,7 +830,7 @@ class EventReadyToBillCard extends StatelessWidget {
                         style: const TextStyle(
                           color: AppTheme.accent,
                           fontSize: 15,
-                          fontWeight: FontWeight.w800,
+                          fontWeight: FontWeight.w700,
                         ),
                       ),
                     ],

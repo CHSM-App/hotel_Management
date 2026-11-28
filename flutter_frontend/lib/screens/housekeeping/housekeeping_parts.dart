@@ -65,7 +65,7 @@ class StatusPill extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
       decoration: BoxDecoration(color: color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(999)),
-      child: Text(label, softWrap: true, style: TextStyle(color: color, fontSize: 10.5, fontWeight: FontWeight.w700)),
+      child: Text(label, softWrap: true, style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w700)),
     );
   }
 }
@@ -365,7 +365,7 @@ class HkTableHeaderCell extends StatelessWidget {
       child: Text(
         label.toUpperCase(),
         softWrap: true,
-        style: const TextStyle(color: Colors.black, fontSize: 10, fontWeight: FontWeight.w800, letterSpacing: 0.3),
+        style: const TextStyle(color: Colors.black, fontSize: 10, fontWeight: FontWeight.w700, letterSpacing: 0.3),
       ),
     );
   }
@@ -401,7 +401,7 @@ class CompactActionButton extends StatelessWidget {
           padding: EdgeInsets.symmetric(horizontal: expand ? 0 : 14),
           alignment: Alignment.center,
           decoration: BoxDecoration(color: primary ? color : (fillColor ?? color.withValues(alpha: 0.10)), borderRadius: BorderRadius.circular(AppTheme.rSmall)),
-          child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: primary ? Colors.white : color, fontSize: 12.5, fontWeight: FontWeight.w700)),
+          child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: primary ? Colors.white : color, fontSize: 13, fontWeight: FontWeight.w700)),
         ),
       ),
     );

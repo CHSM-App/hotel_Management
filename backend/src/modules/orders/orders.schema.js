@@ -32,8 +32,22 @@ const counterOrderSchema = z
     customerTag: z.string().trim().max(60).optional().nullable(),
     // Counter order packed to go; ignored for a room or table.
     isParcel: z.boolean().optional().default(false),
-    items: orderItemsSchema,
+    // May be empty when the order is drinks only (see drinkItems).
+    items: orderItemsSchema.min(0),
+    // Bar drinks ordered on this restaurant order: they are billed on its bill and
+    // reported under Restaurant. Needs the bar (and bar.take).
+    drinkItems: z
+      .array(
+        z.object({
+          menuItemId: z.coerce.number().int().positive('Invalid drink.'),
+          quantity: z.coerce.number().int().min(1, 'Quantity must be at least 1.').max(100, 'Quantity is too large.'),
+        })
+      )
+      .max(50, 'That’s too many drinks for one order — split it.')
+      .optional()
+      .default([]),
   })
+  .refine((data) => data.items.length + data.drinkItems.length > 0, { message: 'Add at least one item to the order.' })
   // Guest name and phone are optional on a counter order, same as the bar.
   .refine((data) => !(data.tableId && data.roomId), {
     message: 'An order goes to a room or a table, not both.',

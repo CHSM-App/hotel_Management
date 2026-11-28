@@ -1,8 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hotel_manager/domain/models/invoice.dart';
-import 'package:hotel_manager/domain/repository/billing_repo.dart';
-import 'package:hotel_manager/domain/usecase/billing_usecase.dart';
-import 'package:hotel_manager/presentation/view_models/billing_viewmodel.dart';
+import 'package:checkin_karo/domain/models/invoice.dart';
+import 'package:checkin_karo/domain/repository/billing_repo.dart';
+import 'package:checkin_karo/domain/usecase/billing_usecase.dart';
+import 'package:checkin_karo/presentation/view_models/billing_viewmodel.dart';
 
 /// Only what a stay settlement touches; anything else is a test mistake.
 class _Repo implements BillingRepository {
@@ -19,6 +19,7 @@ class _Repo implements BillingRepository {
     num discountAmount = 0,
     String? discountReason,
     BillSettle? settle,
+    List<Map<String, dynamic>> extraCharges = const [],
   }) async {
     previewedWith = settle;
     return BillPreview.fromJson({

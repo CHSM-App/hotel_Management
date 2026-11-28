@@ -10,6 +10,7 @@ import '../../widgets/payment_row.dart';
 import '../rooms/room_form_pieces.dart';
 import '../theme.dart';
 import 'bill_receipt_screen.dart';
+import 'bill_credit_section.dart';
 import 'bill_ui.dart';
 
 /// The service side of billing: one or more completed laundry/pool/gaming
@@ -163,7 +164,7 @@ class _Body extends ConsumerWidget {
                               'cash receipt.',
                     style: const TextStyle(
                       color: AppTheme.muted,
-                      fontSize: 11.5,
+                      fontSize: 12,
                     ),
                   ),
                 ],
@@ -172,13 +173,16 @@ class _Body extends ConsumerWidget {
           ],
         ),
 
+        // Pay later is decided before the payment rows: what goes on credit sets what is left to collect.
+        BillCreditSection(state: state),
+
         // ── How it was paid ─────────────────────────────────────────────────
         const SizedBox(height: AppTheme.s16),
         BillPaymentHeader(
           nothingDue: state.nothingDue,
           balanceDue: state.balanceDue,
         ),
-        if (!state.nothingDue) ...[
+        if (!state.nothingToPay) ...[
           const SizedBox(height: AppTheme.s8),
           BillPanel(child: _PaymentRows(state: state)),
         ],
@@ -309,7 +313,7 @@ class _Body extends ConsumerWidget {
                     color: Colors.white,
                   ),
                 )
-              : const Text('Issue bill'),
+              : Text(state.actionLabel()),
         ),
       ],
     );

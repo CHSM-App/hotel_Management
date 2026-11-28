@@ -2,8 +2,8 @@ import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hotel_manager/core/offline/offline_interceptor.dart';
-import 'package:hotel_manager/data/db/app_database.dart';
+import 'package:checkin_karo/core/offline/offline_interceptor.dart';
+import 'package:checkin_karo/data/db/app_database.dart';
 
 /// Answers from a script; throws like a dead network when [up] is false.
 class _Net implements HttpClientAdapter {

@@ -6,6 +6,11 @@ import 'print_error.dart';
 
 bool get tcpSupported => false;
 bool get bluetoothSupported => false;
+bool get usbSupported => false;
+
+Future<List<BtDevice>> usbPrinters() async => throw _no;
+
+Future<void> sendUsb(String id, Uint8List bytes) async => throw _no;
 
 const _no = ThermalPrintException('Direct thermal printing is not available in the browser. Use Print instead.');
 

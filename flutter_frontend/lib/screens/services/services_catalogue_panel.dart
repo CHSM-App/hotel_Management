@@ -247,7 +247,7 @@ class _ServiceCard extends StatelessWidget {
                     ],
                   ),
                   const SizedBox(height: 5),
-                  Text('${formatPrice(service.price)} per ${service.unitLabel} · GST ${service.gstRatePercent}% included', style: const TextStyle(color: AppTheme.muted, fontSize: 11.5), maxLines: 1, overflow: TextOverflow.ellipsis),
+                  Text('${formatPrice(service.price)} per ${service.unitLabel} · GST ${service.gstRatePercent}% included', style: const TextStyle(color: AppTheme.muted, fontSize: 12), maxLines: 1, overflow: TextOverflow.ellipsis),
                 ],
               ),
             ),

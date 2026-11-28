@@ -198,7 +198,7 @@ class _LinenTabState extends ConsumerState<LinenTab> {
             ),
             if (state.board.managedInAssets) ...[
               const SizedBox(height: 2),
-              const Text('From Asset Inventory → Bedsheets & Towels. Add items or change a count there.', style: TextStyle(color: AppTheme.muted, fontSize: 11.5)),
+              const Text('From Asset Inventory → Bedsheets & Towels. Add items or change a count there.', style: TextStyle(color: AppTheme.muted, fontSize: 12)),
             ],
             const SizedBox(height: AppTheme.s8),
             if (_spreadsheet)
@@ -219,7 +219,7 @@ class _LinenTabState extends ConsumerState<LinenTab> {
               ),
             if (!state.board.managedInAssets && hidden.isNotEmpty) ...[
               const SizedBox(height: AppTheme.s8),
-              Text('${hidden.length} hidden. Bring back from Add item.', style: const TextStyle(color: AppTheme.muted, fontSize: 11.5)),
+              Text('${hidden.length} hidden. Bring back from Add item.', style: const TextStyle(color: AppTheme.muted, fontSize: 12)),
             ],
             const SizedBox(height: AppTheme.s16),
             _LinenHistory(movements: state.board.movements),
@@ -490,7 +490,7 @@ class _HeaderCell extends StatelessWidget {
           textAlign: alignStart ? TextAlign.left : TextAlign.center,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: const TextStyle(color: Colors.black, fontSize: 10.5, fontWeight: FontWeight.w800, letterSpacing: 0.3),
+          style: const TextStyle(color: Colors.black, fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 0.3),
         ),
       ),
     );
@@ -541,7 +541,7 @@ class _SpreadsheetRow extends StatelessWidget {
           cell(
             '${item.owned}',
             _LinenSpreadsheet._ownedW,
-            style: TextStyle(color: item.short ? AppTheme.danger : AppTheme.muted, fontWeight: FontWeight.w600, fontSize: 12.5),
+            style: TextStyle(color: item.short ? AppTheme.danger : AppTheme.muted, fontWeight: FontWeight.w600, fontSize: 13),
           ),
           cell(item.withHousekeeping.toString(), _LinenSpreadsheet._statW, style: zeroStyle(item.withHousekeeping).copyWith(fontSize: 13)),
           cell(item.dirty.toString(), _LinenSpreadsheet._statW, style: zeroStyle(item.dirty).copyWith(fontSize: 13)),
@@ -631,7 +631,7 @@ class _LinenCard extends StatelessWidget {
               children: [
                 Icon(icon, size: 11, color: n == 0 ? AppTheme.muted : tone),
                 const SizedBox(width: 3),
-                Text('$n', style: TextStyle(color: n == 0 ? AppTheme.muted : AppTheme.heading, fontWeight: FontWeight.w800, fontSize: 14)),
+                Text('$n', style: TextStyle(color: n == 0 ? AppTheme.muted : AppTheme.heading, fontWeight: FontWeight.w700, fontSize: 14)),
               ],
             ),
             const SizedBox(height: 1),
@@ -673,7 +673,7 @@ class _LinenCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(item.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppTheme.heading, fontWeight: FontWeight.w700, fontSize: 13.5)),
+                    Text(item.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppTheme.heading, fontWeight: FontWeight.w700, fontSize: 14)),
                     Row(
                       children: [
                         if (item.short) ...[
@@ -684,7 +684,7 @@ class _LinenCard extends StatelessWidget {
                           child: Text(
                             item.short ? 'More is out than you own' : '${item.owned} owned',
                             overflow: TextOverflow.ellipsis,
-                            style: TextStyle(color: item.short ? AppTheme.danger : AppTheme.muted, fontSize: 10.5, fontWeight: item.short ? FontWeight.w700 : FontWeight.w400),
+                            style: TextStyle(color: item.short ? AppTheme.danger : AppTheme.muted, fontSize: 11, fontWeight: item.short ? FontWeight.w700 : FontWeight.w400),
                           ),
                         ),
                       ],
@@ -836,7 +836,7 @@ class _LinenHistoryState extends State<_LinenHistory> {
             if (filtered.isEmpty)
               Text(
                 widget.movements.isEmpty ? 'Nothing yet. When linen is changed in a room or venue, sent out or received, it shows here.' : 'Nothing of this kind yet.',
-                style: const TextStyle(color: AppTheme.muted, fontSize: 12.5),
+                style: const TextStyle(color: AppTheme.muted, fontSize: 13),
               )
             else
               _HistoryTable(movements: filtered),
@@ -864,7 +864,7 @@ class _FilterChip extends StatelessWidget {
           borderRadius: BorderRadius.circular(999),
           border: Border.all(color: selected ? AppTheme.accent : AppTheme.border),
         ),
-        child: Text(label, style: TextStyle(color: selected ? Colors.white : AppTheme.text, fontSize: 11.5, fontWeight: FontWeight.w600)),
+        child: Text(label, style: TextStyle(color: selected ? Colors.white : AppTheme.text, fontSize: 12, fontWeight: FontWeight.w600)),
       ),
     );
   }
@@ -1016,8 +1016,8 @@ class _SortableHeaderCell extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: sortDir != null ? AppTheme.accent : Colors.black,
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w800,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
                     letterSpacing: 0.3,
                   ),
                 ),

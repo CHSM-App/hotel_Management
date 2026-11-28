@@ -49,6 +49,7 @@ class BarBillPdf {
             if (b.discountAmount > 0) row('Discount', '- ${_rs(b.discountAmount)}'),
             row('Total', _rs(b.total), bold: true),
             pw.SizedBox(height: 6),
+            if (b.creditAmount > 0) row('On credit${(b.creditPartyName ?? '').isEmpty ? '' : ' (${b.creditPartyName})'}', _rs(b.creditAmount)),
             for (final p in b.payments) row('Paid by ${_pay[p.method] ?? p.method}${(p.reference ?? '').isEmpty ? '' : ' (${p.reference})'}', _rs(p.amount)),
             pw.Spacer(),
             pw.Center(child: pw.Text('Thank you. Please visit again.', style: const pw.TextStyle(fontSize: 8))),

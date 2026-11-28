@@ -88,6 +88,7 @@ class _Loaded extends StatelessWidget {
                     ReportTableColumn('Status', width: 90),
                     ReportTableColumn('Advance', width: 84, align: TextAlign.right),
                     ReportTableColumn('Total', width: 90, align: TextAlign.right),
+                    ReportTableColumn('On credit', width: 96, align: TextAlign.right),
                     ReportTableColumn('Balance due', width: 90, align: TextAlign.right),
                   ],
                   rows: [for (final ev in report.events) _eventRow(ev)],
@@ -96,6 +97,7 @@ class _Loaded extends StatelessWidget {
                     '${s.totalEvents}',
                     formatPrice(s.totals.advanceAmount),
                     formatPrice(s.totals.totalAmount),
+                    formatPrice(s.totals.creditAmount),
                     formatPrice(s.totals.balanceDue),
                   ],
                 ),
@@ -114,6 +116,9 @@ class _Loaded extends StatelessWidget {
     kEventStatusLabel[ev.status] ?? ev.status,
     ev.advanceAmount > 0 ? formatPrice(ev.advanceAmount) : '—',
     formatPrice(ev.totalAmount),
+    ev.creditAmount > 0
+        ? '${formatPrice(ev.creditAmount)}${(ev.creditParty ?? '').isEmpty ? '' : ' · ${ev.creditParty}'}'
+        : '—',
     ev.balanceDue > 0 ? formatPrice(ev.balanceDue) : '—',
   ];
 

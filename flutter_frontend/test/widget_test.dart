@@ -1,10 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hotel_manager/domain/models/booking.dart';
-import 'package:hotel_manager/domain/models/me.dart';
-import 'package:hotel_manager/domain/models/quote.dart';
-import 'package:hotel_manager/domain/models/room.dart';
-import 'package:hotel_manager/domain/models/session.dart';
-import 'package:hotel_manager/screens/shell/feature.dart';
+import 'package:checkin_karo/domain/models/booking.dart';
+import 'package:checkin_karo/domain/models/me.dart';
+import 'package:checkin_karo/domain/models/quote.dart';
+import 'package:checkin_karo/domain/models/room.dart';
+import 'package:checkin_karo/domain/models/session.dart';
+import 'package:checkin_karo/screens/shell/feature.dart';
 
 /// The rules the phone shares with the web front desk. Tested here because
 /// getting either wrong is silent: a tab that should not be there, or an

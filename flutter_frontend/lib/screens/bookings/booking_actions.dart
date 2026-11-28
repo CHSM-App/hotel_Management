@@ -323,7 +323,7 @@ class _LateCheckoutDialogState extends State<_LateCheckoutDialog> {
               const SizedBox(height: 10),
               RichText(
                 text: TextSpan(
-                  style: const TextStyle(fontSize: 14.5, height: 1.5, color: AppTheme.text),
+                  style: const TextStyle(fontSize: 15, height: 1.5, color: AppTheme.text),
                   children: [
                     const TextSpan(text: 'This stay was due out at '),
                     if (dueAt != null)
@@ -360,7 +360,7 @@ class _LateCheckoutDialogState extends State<_LateCheckoutDialog> {
                     Text(
                       'suggests ${formatPrice(late.suggestedCharge)}',
                       style: const TextStyle(
-                        fontSize: 14.5,
+                        fontSize: 15,
                         fontWeight: FontWeight.w700,
                         color: AppTheme.heading,
                       ),
@@ -378,7 +378,7 @@ class _LateCheckoutDialogState extends State<_LateCheckoutDialog> {
                 padding: EdgeInsets.only(top: 6),
                 child: Text(
                   'Goes on the bill as its own line, taxed with the room. Set it to 0 to waive it.',
-                  style: TextStyle(fontSize: 12.5, height: 1.4, color: AppTheme.muted),
+                  style: TextStyle(fontSize: 13, height: 1.4, color: AppTheme.muted),
                 ),
               ),
               const SizedBox(height: 20),
@@ -469,7 +469,7 @@ class _LateCheckoutPrimaryButtonState extends State<_LateCheckoutPrimaryButton> 
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
                 color: Colors.white,
-                fontSize: 15.5,
+                fontSize: 16,
                 fontWeight: FontWeight.w600,
               ),
             ),
@@ -528,7 +528,7 @@ class _LateCheckoutGhostButtonState extends State<_LateCheckoutGhostButton> {
             maxLines: 2,
             style: const TextStyle(
               color: AppTheme.heading,
-              fontSize: 13.5,
+              fontSize: 14,
               fontWeight: FontWeight.w600,
               height: 1.2,
             ),

@@ -73,7 +73,7 @@ class _BarReportPanelState extends ConsumerState<BarReportPanel> {
         children: [
           Text(label, style: const TextStyle(color: AppTheme.muted, fontSize: 12)),
           const SizedBox(height: 2),
-          Text(value, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16, color: AppTheme.heading)),
+          Text(value, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16, color: AppTheme.heading)),
         ],
       ),
     ),
@@ -138,10 +138,10 @@ class _BarReportPanelState extends ConsumerState<BarReportPanel> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(children: [Expanded(child: Text(p.name, style: const TextStyle(fontWeight: FontWeight.w800))), if (p.isLow) const BarChip('Low', color: AppTheme.danger)]),
+              Row(children: [Expanded(child: Text(p.name, style: const TextStyle(fontWeight: FontWeight.w700))), if (p.isLow) const BarChip('Low', color: AppTheme.danger)]),
               const SizedBox(height: 4),
-              Text('Opening ${p.opening.text} · In ${p.purchased.text} · Sold ${p.sold.text}', style: const TextStyle(fontSize: 12.5, color: AppTheme.text)),
-              Text('Wastage ${p.wastage.text} · Closing ${p.closing.text} · Now ${p.current.text}', style: const TextStyle(fontSize: 12.5, color: AppTheme.text)),
+              Text('Opening ${p.opening.text} · In ${p.purchased.text} · Sold ${p.sold.text}', style: const TextStyle(fontSize: 13, color: AppTheme.text)),
+              Text('Wastage ${p.wastage.text} · Closing ${p.closing.text} · Now ${p.current.text}', style: const TextStyle(fontSize: 13, color: AppTheme.text)),
             ],
           ),
         ),
@@ -157,7 +157,7 @@ class _BarReportPanelState extends ConsumerState<BarReportPanel> {
           child: Row(
             children: [
               Expanded(child: Text('Bill ${b.billNumber} · ${formatIsoDate((b.billDate ?? '').split('T').first)}${(b.customerName ?? '').isEmpty ? '' : ' · ${b.customerName}'}')),
-              Text(formatPrice(b.total), style: const TextStyle(fontWeight: FontWeight.w800)),
+              Text(formatPrice(b.total), style: const TextStyle(fontWeight: FontWeight.w700)),
             ],
           ),
         ),

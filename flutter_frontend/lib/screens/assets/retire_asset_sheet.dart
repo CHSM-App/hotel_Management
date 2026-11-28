@@ -127,7 +127,7 @@ class _RetireAssetSheetState extends ConsumerState<RetireAssetSheet> {
               [widget.asset.name, widget.asset.assetTag].whereType<String>().where((s) => s.isNotEmpty).join(' · '),
               overflow: TextOverflow.ellipsis,
               maxLines: 1,
-              style: const TextStyle(color: AppTheme.muted, fontSize: 12, fontWeight: FontWeight.w500),
+              style: const TextStyle(color: AppTheme.muted, fontSize: 12, fontWeight: FontWeight.w400),
             ),
           ],
         ),
@@ -151,7 +151,7 @@ class _RetireAssetSheetState extends ConsumerState<RetireAssetSheet> {
                         Expanded(
                           child: Text(
                             'This moves the asset out of the active register and into Dead Stock.',
-                            style: const TextStyle(color: AppTheme.danger, fontSize: 12.5, fontWeight: FontWeight.w600),
+                            style: const TextStyle(color: AppTheme.danger, fontSize: 13, fontWeight: FontWeight.w600),
                           ),
                         ),
                       ],

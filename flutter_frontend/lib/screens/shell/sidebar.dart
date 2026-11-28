@@ -166,6 +166,7 @@ class _SidebarNav extends StatefulWidget {
     'Housekeeping',
     'Finance & Management',
     'Customers',
+    'Accounts',
     'Reports & Analytics',
     'Setup',
   ];
@@ -245,7 +246,7 @@ class _SidebarNavState extends State<_SidebarNav> {
 
     // A SingleChildScrollView + Column rather than a lazy ListView: every row
     // must exist for [_scrollToActive] to find its context, and a group far
-    // down (Reports & Analytics) is never built by a ListView until scrolled to.
+    // down (Accounts) is never built by a ListView until scrolled to.
     return SingleChildScrollView(
       padding: EdgeInsets.symmetric(
         vertical: AppTheme.s16 + 2,
@@ -499,8 +500,8 @@ class _SidebarHeader extends StatelessWidget {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w500,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w400,
                             color: AppTheme.sidebarTextMuted,
                             height: 1.3,
                           ),
@@ -592,7 +593,7 @@ class _SidebarFooter extends StatelessWidget {
                 Text(
                   'Sign out',
                   style: TextStyle(
-                    fontSize: 13.5,
+                    fontSize: 14,
                     fontWeight: FontWeight.w600,
                     color: AppTheme.danger,
                   ),
@@ -698,8 +699,8 @@ class _SidebarItem extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                    fontSize: 14,
+                    fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
                     color: selected ? selFg : AppTheme.sidebarText,
                   ),
                 ),
@@ -867,7 +868,7 @@ class _SettingsNavRowState extends State<_SettingsNavRow> {
                         'Profile',
                         style: TextStyle(
                           fontSize: 14,
-                          fontWeight: FontWeight.w500,
+                          fontWeight: FontWeight.w400,
                           color: AppTheme.sidebarText,
                         ),
                       ),
@@ -921,7 +922,7 @@ class _GroupHeader extends StatelessWidget {
                   title.toUpperCase(),
                   style: TextStyle(
                     fontSize: 11,
-                    fontWeight: AppTheme.isDesktop(context) ? FontWeight.w800 : FontWeight.w700,
+                    fontWeight: AppTheme.isDesktop(context) ? FontWeight.w700 : FontWeight.w700,
                     // Web group labels are brand navy, not muted grey.
                     color: AppTheme.isDesktop(context)
                         ? AppTheme.sidebarBrand

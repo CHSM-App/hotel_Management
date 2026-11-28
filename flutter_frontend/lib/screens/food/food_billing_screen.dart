@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../presentation/providers/view_model_provider.dart';
 import '../../presentation/view_models/orders_viewmodel.dart';
 import '../billing/billing_screen.dart';
+import '../rooms/quotation_screen.dart';
 import '../../widgets/pill_tabs.dart';
 import '../theme.dart';
 import 'orders_screen.dart';
@@ -27,6 +28,7 @@ class FoodBillingScreen extends ConsumerStatefulWidget {
 
 class _FoodBillingScreenState extends ConsumerState<FoodBillingScreen> {
   bool _showBills = false;
+  bool _showQuotation = false;
 
   @override
   Widget build(BuildContext context) {
@@ -36,6 +38,9 @@ class _FoodBillingScreenState extends ConsumerState<FoodBillingScreen> {
         permissions.contains('orders.manage') ||
         permissions.contains('orders.take');
     final canBill = permissions.contains('billing.manage');
+    // Same permission that gates taking an order — the old floating Quotation
+    // button on this screen used it too.
+    final canQuote = permissions.contains('orders.take');
     // Same gate as the backend's GET /billing/invoices.
     final canSeeBills = canBill || permissions.contains('reports.view');
 
@@ -50,25 +55,40 @@ class _FoodBillingScreenState extends ConsumerState<FoodBillingScreen> {
           label: ordersState.needsAccepting > 0
               ? 'Kitchen (${ordersState.needsAccepting} new)'
               : 'Kitchen queue',
-          selected: !_showBills && ordersState.tab == OrdersTab.queue,
+          selected: !_showBills && !_showQuotation && ordersState.tab == OrdersTab.queue,
           onTap: () {
-            setState(() => _showBills = false);
+            setState(() {
+              _showBills = false;
+              _showQuotation = false;
+            });
             ordersVm.setTab(OrdersTab.queue);
           },
         ),
         _Segment(
           label: 'History',
-          selected: !_showBills && ordersState.tab == OrdersTab.history,
+          selected: !_showBills && !_showQuotation && ordersState.tab == OrdersTab.history,
           onTap: () {
-            setState(() => _showBills = false);
+            setState(() {
+              _showBills = false;
+              _showQuotation = false;
+            });
             ordersVm.setTab(OrdersTab.history);
           },
         ),
         if (canSeeBills)
           _Segment(
             label: 'Bills',
-            selected: _showBills,
-            onTap: () => setState(() => _showBills = true),
+            selected: _showBills && !_showQuotation,
+            onTap: () => setState(() {
+              _showBills = true;
+              _showQuotation = false;
+            }),
+          ),
+        if (canQuote)
+          _Segment(
+            label: 'Quotation',
+            selected: _showQuotation,
+            onTap: () => setState(() => _showQuotation = true),
           ),
       ] else if (canBill)
         _Segment(label: 'Billing', selected: true, onTap: () {}),
@@ -78,24 +98,20 @@ class _FoodBillingScreenState extends ConsumerState<FoodBillingScreen> {
       children: [
         if (segments.length > 1)
           Padding(
-            padding: EdgeInsets.fromLTRB(
-              AppTheme.gutter(context),
-              AppTheme.s8,
-              AppTheme.gutter(context),
-              0,
-            ),
-            // Desktop: a compact strip at the left, not stretched across the window.
+            padding: PillTabs.stripPadding(context, top: AppTheme.s8),
             child: Align(
               alignment: Alignment.centerLeft,
               child: ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: AppTheme.isDesktop(context) ? 440 : double.infinity),
+                constraints: BoxConstraints(maxWidth: double.infinity),
                 child: _TabStrip(segments: segments),
               ),
             ),
           ),
         Expanded(
           child: canOrders
-              ? (_showBills && canSeeBills
+              ? (_showQuotation && canQuote
+                    ? const QuotationsBody(kind: 'FOOD')
+                    : _showBills && canSeeBills
                     ? const BillingScreen(restaurantOnly: true, issuedOnly: true)
                     : const OrdersScreen(hideTabs: true))
               : const BillingScreen(restaurantOnly: true),
@@ -121,6 +137,7 @@ class _TabStrip extends StatelessWidget {
   static IconData _iconFor(String label) {
     if (label.startsWith('Kitchen')) return Icons.soup_kitchen_rounded;
     if (label == 'History') return Icons.history_rounded;
+    if (label == 'Quotation') return Icons.request_quote_outlined;
     return Icons.receipt_long_rounded;
   }
 
@@ -128,6 +145,7 @@ class _TabStrip extends StatelessWidget {
   Widget build(BuildContext context) {
     final selected = segments.indexWhere((s) => s.selected).clamp(0, segments.length - 1);
     return PillTabs(
+      inset: AppTheme.gutter(context),
       selected: '$selected',
       onSelect: (k) => segments[int.parse(k)].onTap(),
       tabs: [

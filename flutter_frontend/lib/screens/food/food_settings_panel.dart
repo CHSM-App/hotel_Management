@@ -76,7 +76,7 @@ class _FoodSettingsPanelState extends ConsumerState<FoodSettingsPanel> {
             'ORDER CHANNELS',
             style: TextStyle(
               color: AppTheme.muted,
-              fontSize: 10.5,
+              fontSize: 11,
               fontWeight: FontWeight.w700,
               letterSpacing: 0.6,
             ),
@@ -305,7 +305,7 @@ class _InfoDisclosure extends StatelessWidget {
                       'How room PINs and table orders work',
                       style: TextStyle(
                         color: AppTheme.accent,
-                        fontSize: 12.5,
+                        fontSize: 13,
                         fontWeight: FontWeight.w600,
                       ),
                     ),

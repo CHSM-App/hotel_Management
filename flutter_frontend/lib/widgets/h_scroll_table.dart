@@ -252,10 +252,15 @@ class StickyHeaderTable extends StatelessWidget {
   final Widget header;
   final List<Widget> rows;
 
+  /// A row pinned under the scrolling rows (a totals line), so it stays in
+  /// view like the header does.
+  final Widget? footer;
+
   const StickyHeaderTable({
     super.key,
     required this.header,
     required this.rows,
+    this.footer,
   });
 
   @override
@@ -290,6 +295,7 @@ class StickyHeaderTable extends StatelessWidget {
                 ),
                 child: body,
               ),
+            if (footer != null) footer!,
           ],
         );
       },

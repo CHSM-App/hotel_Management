@@ -2195,11 +2195,14 @@
    a document view leaving a blank/loading tab behind it every time it's
    opened is worse than a modal over the booking it was opened from. */
 .id-proof-preview__frame {
-  width: 100%;
-  height: 60vh;
+  /* An explicit size: the panel shrinks to its content, so 100% collapsed to a
+     narrow strip and the scan came up cropped with scrollbars. */
+  width: min(92vw, 900px);
+  height: 78vh;
   min-height: 360px;
   border: 0;
   border-top: 1px solid var(--border);
+  background: #fff;
 }
 
 /* ---- Multi-room bookings ------------------------------------------------ */
@@ -3173,4 +3176,15 @@
 }
 .booking-form__date-time > input[type='time'] {
   flex: 0 0 130px;
+}
+
+/* Compact header buttons for the ID proof viewer, kept together at the right. */
+.modal-form__head-row .id-proof-preview__btn {
+  padding: 6px 16px;
+  min-height: 34px;
+  font-size: 13px;
+  line-height: 1.2;
+}
+.modal-form__head-row .id-proof-preview__btn + .id-proof-preview__btn {
+  margin-left: 0;
 }

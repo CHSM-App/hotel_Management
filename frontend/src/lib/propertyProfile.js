@@ -125,6 +125,14 @@ export const FEATURES = [
     group: 'Customers',
   },
   {
+    key: 'credit',
+    title: 'Credit accounts',
+    description: 'Bills left to pay later — who owes what, ageing, and payments received.',
+    permission: 'credit.manage',
+    icon: 'receipt',
+    group: 'Customers',
+  },
+  {
     key: 'enquiries',
     title: 'Enquiries',
     description: 'Enquiries guests send from your public page — follow up and convert them.',
@@ -135,30 +143,13 @@ export const FEATURES = [
   },
   {
     key: 'food',
-    title: 'Food orders & Billing',
-    description: 'The live kitchen queue, taking orders, and table and takeaway bills.',
-    permission: ['orders.manage', 'orders.take', 'billing.manage'],
-    capability: 'servesFood',
+    title: 'Orders & Billing',
+    description: 'Take orders, the live kitchen queue and bar orders, and bill tables, takeaways and bar tabs — Restaurant and Bar in one place.',
+    permission: ['orders.manage', 'orders.take', 'billing.manage', 'bar.take', 'bar.bill'],
+    // Either side earns the section; the Restaurant | Bar switch inside shows only what the property has.
+    capability: ['servesFood', 'hasBar'],
     icon: 'coffee',
     group: 'Restaurant',
-  },
-  {
-    key: 'bar',
-    title: 'Bar orders & Billing',
-    description: 'Take bar orders (drinks and restaurant food), mark them delivered, and bill them (also from the Billing screen’s Restaurant | Bar toggle).',
-    permission: ['bar.take', 'bar.bill'],
-    capability: 'hasBar',
-    icon: 'wine',
-    group: 'Bar',
-  },
-  {
-    key: 'barMenu',
-    title: 'Bar menu & Stock',
-    description: 'The bar menu, stock in ml and bottles, low-stock alerts and bar tax.',
-    permission: 'bar.manage',
-    capability: 'hasBar',
-    icon: 'layers',
-    group: 'Bar',
   },
   {
     key: 'events',
@@ -248,11 +239,20 @@ export const FEATURES = [
   },
   {
     key: 'menu',
-    title: 'Menu & QR codes',
+    title: 'Restaurant Setup',
     description: 'The food menu, dining tables, and the QR codes guests scan to order.',
     permission: 'food.manage',
     capability: 'servesFood',
     icon: 'qrcode',
+    group: 'Restaurant',
+  },
+  {
+    key: 'barMenu',
+    title: 'Bar Setup',
+    description: 'The bar menu, stock in ml and bottles, low-stock alerts and bar tax.',
+    permission: 'bar.manage',
+    capability: 'hasBar',
+    icon: 'layers',
     group: 'Restaurant',
   },
   {
@@ -349,7 +349,15 @@ export const FEATURES = [
   },
 ];
 
-export const SIDEBAR_GROUP_ORDER = ['Rooms', 'Restaurant', 'Bar', 'Events', 'Housekeeping', 'Finance & Management', 'Customers', 'Reports & Analytics', 'Setup'];
+export const SIDEBAR_GROUP_ORDER = ['Rooms', 'Restaurant', 'Events', 'Housekeeping', 'Finance & Management', 'Customers', 'Reports & Analytics', 'Setup'];
+
+// The 'Restaurant' group is shown under the name of what the property really has:
+// Restaurant, Bar, or Restaurant & Bar. Only the heading changes; keys stay put.
+export function sidebarGroupLabel(group, capabilities) {
+  if (group !== 'Restaurant' || !capabilities) return group;
+  if (capabilities.hasBar && capabilities.servesFood) return 'Restaurant & Bar';
+  return capabilities.hasBar ? 'Bar' : 'Restaurant';
+}
 
 // A section exists for a property if the property has the capability it needs
 // — any one of them, when a feature (like Reports) is earned by more than

@@ -212,18 +212,18 @@ class LinenCompactCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(title, style: const TextStyle(color: AppTheme.heading, fontWeight: FontWeight.w700, fontSize: 12.5)),
+                    Text(title, style: const TextStyle(color: AppTheme.heading, fontWeight: FontWeight.w700, fontSize: 13)),
                     Text(detail, style: const TextStyle(color: AppTheme.muted, fontSize: 11), maxLines: 1, overflow: TextOverflow.ellipsis),
                   ],
                 ),
               ),
               const SizedBox(width: AppTheme.s8),
-              Text('$total', style: TextStyle(color: total == 0 ? AppTheme.muted : AppTheme.heading, fontWeight: FontWeight.w800, fontSize: 19)),
+              Text('$total', style: TextStyle(color: total == 0 ? AppTheme.muted : AppTheme.heading, fontWeight: FontWeight.w700, fontSize: 19)),
             ],
           ),
           if (note != null) ...[
             const SizedBox(height: 4),
-            Text(note!, style: const TextStyle(color: AppTheme.muted, fontSize: 10.5)),
+            Text(note!, style: const TextStyle(color: AppTheme.muted, fontSize: 11)),
           ],
           if (action != null) ...[
             const SizedBox(height: AppTheme.s8),
@@ -235,7 +235,7 @@ class LinenCompactCard extends StatelessWidget {
                 expand: true,
                 onPressed: disabled || busy ? null : onAction,
                 padding: const EdgeInsets.symmetric(vertical: 6),
-                child: Text(action!, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700), maxLines: 1, overflow: TextOverflow.ellipsis),
+                child: Text(action!, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700), maxLines: 1, overflow: TextOverflow.ellipsis),
               ),
             ),
           ],

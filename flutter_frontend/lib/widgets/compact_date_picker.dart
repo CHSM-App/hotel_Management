@@ -348,7 +348,7 @@ class _CompactDatePickerDialogState extends State<_CompactDatePickerDialog> {
                               fontSize: 13,
                               fontWeight: isSelected
                                   ? FontWeight.w700
-                                  : FontWeight.w500,
+                                  : FontWeight.w400,
                             ),
                           ),
                         ),
@@ -593,7 +593,7 @@ class _RangeDayCell extends StatelessWidget {
                       fontSize: 13,
                       fontWeight: isEndpoint || today
                           ? FontWeight.w700
-                          : FontWeight.w500,
+                          : FontWeight.w400,
                     ),
                   ),
                 ),
@@ -646,7 +646,7 @@ class _DayCell extends StatelessWidget {
                 fontSize: 13,
                 fontWeight: selected || today
                     ? FontWeight.w700
-                    : FontWeight.w500,
+                    : FontWeight.w400,
               ),
             ),
           ),

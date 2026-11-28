@@ -457,7 +457,7 @@ class _SettleRow extends StatelessWidget {
           style: TextStyle(
             color: AppTheme.heading,
             fontSize: 13,
-            fontWeight: strong ? FontWeight.w700 : FontWeight.w500,
+            fontWeight: strong ? FontWeight.w700 : FontWeight.w400,
           ),
         ),
       ],

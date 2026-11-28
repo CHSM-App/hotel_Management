@@ -510,7 +510,7 @@ class KpiRow extends StatelessWidget {
           Text(
             item.sub,
             style: TextStyle(
-              fontSize: 10.5,
+              fontSize: 11,
               color: item.primary ? Colors.white70 : AppTheme.muted,
             ),
             overflow: TextOverflow.ellipsis,
@@ -828,8 +828,8 @@ class _DateFilterField extends StatelessWidget {
                 parsed == null ? label : '${parsed.day} ${_monthShort(parsed.month)} ${parsed.year}',
                 style: TextStyle(
                   color: parsed == null ? AppTheme.muted : AppTheme.heading,
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w500,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w400,
                 ),
                 overflow: TextOverflow.ellipsis,
               ),
@@ -1326,14 +1326,14 @@ class ReportDataTable extends StatelessWidget {
                   style: header
                       ? Theme.of(context).textTheme.labelSmall?.copyWith(
                           color: Colors.black,
-                          fontWeight: FontWeight.w800,
+                          fontWeight: FontWeight.w700,
                           letterSpacing: 0.4,
-                          fontSize: 11.5,
+                          fontSize: 12,
                         )
                       : Theme.of(context).textTheme.bodySmall?.copyWith(
                           color: bold ? AppTheme.heading : AppTheme.text,
                           fontWeight: bold ? FontWeight.w700 : FontWeight.w400,
-                          fontSize: 12.5,
+                          fontSize: 13,
                         ),
                 ),
               ),

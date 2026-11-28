@@ -384,7 +384,7 @@ class _PriceSimulatorPanelState extends ConsumerState<PriceSimulatorPanel> {
                             ),
                             Text(
                               'Price a stay line by line and download a quotation',
-                              style: TextStyle(color: AppTheme.muted, fontSize: 10.5),
+                              style: TextStyle(color: AppTheme.muted, fontSize: 11),
                             ),
                           ],
                         ),
@@ -555,7 +555,7 @@ class _PriceSimulatorPanelState extends ConsumerState<PriceSimulatorPanel> {
 
         if (activeCharges.isNotEmpty) ...[
           const SectionDivider(),
-          const Text('Extras', style: TextStyle(color: AppTheme.heading, fontWeight: FontWeight.w600, fontSize: 12.5)),
+          const Text('Extras', style: TextStyle(color: AppTheme.heading, fontWeight: FontWeight.w600, fontSize: 13)),
           const SizedBox(height: AppTheme.s8),
           Wrap(
             spacing: AppTheme.s8,
@@ -598,7 +598,7 @@ class _PriceSimulatorPanelState extends ConsumerState<PriceSimulatorPanel> {
             const SizedBox(width: 6),
             Text(
               '${charge.name} (${formatPrice(charge.chargePerNight)}/night)',
-              style: TextStyle(color: selected ? AppTheme.accent : AppTheme.text, fontSize: 12.5, fontWeight: selected ? FontWeight.w600 : FontWeight.w500),
+              style: TextStyle(color: selected ? AppTheme.accent : AppTheme.text, fontSize: 13, fontWeight: selected ? FontWeight.w600 : FontWeight.w400),
             ),
             if (selected && charge.isCounter) ...[
               const SizedBox(width: 8),
@@ -630,8 +630,8 @@ class _PriceSimulatorPanelState extends ConsumerState<PriceSimulatorPanel> {
     child: Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        SizedBox(width: 90, child: Text(name, style: const TextStyle(color: AppTheme.muted, fontSize: 11.5))),
-        Expanded(child: Text(value, style: const TextStyle(color: AppTheme.text, fontSize: 11.5))),
+        SizedBox(width: 90, child: Text(name, style: const TextStyle(color: AppTheme.muted, fontSize: 12))),
+        Expanded(child: Text(value, style: const TextStyle(color: AppTheme.text, fontSize: 12))),
       ],
     ),
   );
@@ -649,7 +649,7 @@ class _PriceSimulatorPanelState extends ConsumerState<PriceSimulatorPanel> {
               : sim.loading
                   ? 'Working out the price…'
                   : 'Pick a from and a to date to see the price.',
-          style: const TextStyle(color: AppTheme.muted, fontSize: 12.5),
+          style: const TextStyle(color: AppTheme.muted, fontSize: 13),
         ),
       );
     }
@@ -672,10 +672,10 @@ class _PriceSimulatorPanelState extends ConsumerState<PriceSimulatorPanel> {
             Expanded(
               child: Text(
                 many ? 'Total · ${priced.length} room${priced.length == 1 ? '' : 's'}' : 'Total · ${priced.first.result!.nightCount} night${priced.first.result!.nightCount == 1 ? '' : 's'}',
-                style: const TextStyle(color: AppTheme.heading, fontWeight: FontWeight.w700, fontSize: 13.5),
+                style: const TextStyle(color: AppTheme.heading, fontWeight: FontWeight.w700, fontSize: 14),
               ),
             ),
-            Text(formatPrice(grandTotal), style: const TextStyle(color: AppTheme.accent, fontWeight: FontWeight.w800, fontSize: 16)),
+            Text(formatPrice(grandTotal), style: const TextStyle(color: AppTheme.accent, fontWeight: FontWeight.w700, fontSize: 16)),
           ],
         ),
       ),
@@ -705,7 +705,7 @@ class _PriceSimulatorPanelState extends ConsumerState<PriceSimulatorPanel> {
                 child: const Icon(Icons.description_rounded, size: 16, color: AppTheme.accent),
               ),
               const SizedBox(width: AppTheme.s8),
-              const Text('Quotation for', style: TextStyle(color: AppTheme.heading, fontWeight: FontWeight.w700, fontSize: 13.5)),
+              const Text('Quotation for', style: TextStyle(color: AppTheme.heading, fontWeight: FontWeight.w700, fontSize: 14)),
               const SizedBox(width: 6),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
@@ -713,7 +713,7 @@ class _PriceSimulatorPanelState extends ConsumerState<PriceSimulatorPanel> {
                   color: AppTheme.muted.withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(999),
                 ),
-                child: const Text('optional', style: TextStyle(color: AppTheme.muted, fontSize: 9.5, fontWeight: FontWeight.w600)),
+                child: const Text('optional', style: TextStyle(color: AppTheme.muted, fontSize: 10, fontWeight: FontWeight.w600)),
               ),
             ],
           ),
@@ -904,7 +904,7 @@ class _DateField extends StatelessWidget {
                       label,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(color: AppTheme.muted, fontSize: 9.5, fontWeight: FontWeight.w600, height: 1.2),
+                      style: const TextStyle(color: AppTheme.muted, fontSize: 10, fontWeight: FontWeight.w600, height: 1.2),
                     ),
                     const SizedBox(height: 1),
                     FittedBox(
@@ -913,7 +913,7 @@ class _DateField extends StatelessWidget {
                       child: Text(
                         parsed == null ? value : '${parsed.day} ${_months[parsed.month]} ${parsed.year}',
                         maxLines: 1,
-                        style: const TextStyle(color: AppTheme.heading, fontSize: 12.5, fontWeight: FontWeight.w700, height: 1.2),
+                        style: const TextStyle(color: AppTheme.heading, fontSize: 13, fontWeight: FontWeight.w700, height: 1.2),
                       ),
                     ),
                   ],
@@ -962,7 +962,7 @@ class _AddRoomButton extends StatelessWidget {
                 SizedBox(width: 5),
                 Text(
                   'Add another room',
-                  style: TextStyle(color: AppTheme.accent, fontSize: 12.5, fontWeight: FontWeight.w700),
+                  style: TextStyle(color: AppTheme.accent, fontSize: 13, fontWeight: FontWeight.w700),
                 ),
               ],
             ),
@@ -1007,7 +1007,7 @@ class _QtyStepper extends StatelessWidget {
         button(Icons.remove_rounded, value > min ? () => onChanged(value - 1) : null),
         SizedBox(
           width: 26,
-          child: Text('$value', textAlign: TextAlign.center, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
+          child: Text('$value', textAlign: TextAlign.center, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
         ),
         button(Icons.add_rounded, () => onChanged(value + 1)),
       ],
@@ -1043,7 +1043,7 @@ class _ResultCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             if (roomLabel != null) ...[
-              Text(roomLabel!, style: TextStyle(color: color ?? AppTheme.heading, fontWeight: FontWeight.w700, fontSize: 12.5)),
+              Text(roomLabel!, style: TextStyle(color: color ?? AppTheme.heading, fontWeight: FontWeight.w700, fontSize: 13)),
               const SizedBox(height: AppTheme.s8),
             ],
             for (final line in result.lines)
@@ -1054,10 +1054,10 @@ class _ResultCard extends StatelessWidget {
                     Expanded(
                       child: Text(
                         result.nightCount > 1 ? '${line.label}  ×${line.nights ?? result.nightCount} night${(line.nights ?? result.nightCount) == 1 ? '' : 's'}' : line.label,
-                        style: const TextStyle(color: AppTheme.text, fontSize: 12.5),
+                        style: const TextStyle(color: AppTheme.text, fontSize: 13),
                       ),
                     ),
-                    Text(formatPrice(line.amount), style: const TextStyle(color: AppTheme.heading, fontSize: 12.5, fontWeight: FontWeight.w600)),
+                    Text(formatPrice(line.amount), style: const TextStyle(color: AppTheme.heading, fontSize: 13, fontWeight: FontWeight.w600)),
                   ],
                 ),
               ),
@@ -1067,15 +1067,15 @@ class _ResultCard extends StatelessWidget {
                 Expanded(
                   child: Text(
                     'Total · ${result.nightCount} night${result.nightCount == 1 ? '' : 's'}',
-                    style: const TextStyle(color: AppTheme.heading, fontWeight: FontWeight.w700, fontSize: 13.5),
+                    style: const TextStyle(color: AppTheme.heading, fontWeight: FontWeight.w700, fontSize: 14),
                   ),
                 ),
-                Text(formatPrice(result.total), style: const TextStyle(color: AppTheme.accent, fontWeight: FontWeight.w800, fontSize: 15)),
+                Text(formatPrice(result.total), style: const TextStyle(color: AppTheme.accent, fontWeight: FontWeight.w700, fontSize: 15)),
               ],
             ),
             if (result.nightCount > 1) ...[
               const SizedBox(height: AppTheme.s12),
-              const Text('Night by night', style: TextStyle(color: AppTheme.muted, fontWeight: FontWeight.w600, fontSize: 11.5)),
+              const Text('Night by night', style: TextStyle(color: AppTheme.muted, fontWeight: FontWeight.w600, fontSize: 12)),
               const SizedBox(height: AppTheme.s8),
               for (final night in result.nights)
                 Padding(
@@ -1085,10 +1085,10 @@ class _ResultCard extends StatelessWidget {
                       Expanded(
                         child: Text(
                           _formatDay(DateTime.tryParse(night.date) ?? DateTime.now()),
-                          style: const TextStyle(color: AppTheme.text, fontSize: 11.5),
+                          style: const TextStyle(color: AppTheme.text, fontSize: 12),
                         ),
                       ),
-                      Text(formatPrice(night.total), style: const TextStyle(color: AppTheme.text, fontSize: 11.5)),
+                      Text(formatPrice(night.total), style: const TextStyle(color: AppTheme.text, fontSize: 12)),
                     ],
                   ),
                 ),

@@ -298,12 +298,12 @@ class _EventQuotePanelState extends ConsumerState<EventQuotePanel> {
                   if (q?.overCapacity != null)
                     Padding(
                       padding: const EdgeInsets.only(bottom: AppTheme.s8),
-                      child: Text(q!.overCapacity!, style: const TextStyle(color: AppTheme.danger, fontSize: 12.5)),
+                      child: Text(q!.overCapacity!, style: const TextStyle(color: AppTheme.danger, fontSize: 13)),
                     ),
                   if (p == null)
                     const Text(
                       'Choose a venue, a date and the number of guests to see the price.',
-                      style: TextStyle(color: AppTheme.muted, fontSize: 12.5),
+                      style: TextStyle(color: AppTheme.muted, fontSize: 13),
                     )
                   else ...[
                     for (final l in p.lines)
@@ -316,13 +316,13 @@ class _EventQuotePanelState extends ConsumerState<EventQuotePanel> {
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text(l.label, style: const TextStyle(fontSize: 13.5, color: AppTheme.text)),
+                                  Text(l.label, style: const TextStyle(fontSize: 14, color: AppTheme.text)),
                                   if (l.displayNote(formatPrice) != null)
-                                    Text(l.displayNote(formatPrice)!, style: const TextStyle(fontSize: 11.5, color: AppTheme.muted)),
+                                    Text(l.displayNote(formatPrice)!, style: const TextStyle(fontSize: 12, color: AppTheme.muted)),
                                 ],
                               ),
                             ),
-                            Text(formatPrice(l.amount), style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5)),
+                            Text(formatPrice(l.amount), style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
                           ],
                         ),
                       ),
@@ -331,16 +331,16 @@ class _EventQuotePanelState extends ConsumerState<EventQuotePanel> {
                         padding: const EdgeInsets.symmetric(vertical: 3),
                         child: Row(
                           children: [
-                            const Expanded(child: Text('Concession', style: TextStyle(fontSize: 13.5, color: AppTheme.text))),
-                            Text('− ${formatPrice(p.discountAmount)}', style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
+                            const Expanded(child: Text('Concession', style: TextStyle(fontSize: 14, color: AppTheme.text))),
+                            Text('− ${formatPrice(p.discountAmount)}', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
                           ],
                         ),
                       ),
                     const Divider(height: AppTheme.s24, color: AppTheme.sidebarBorder),
                     Row(
                       children: [
-                        const Expanded(child: Text('Total', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: AppTheme.heading))),
-                        Text(formatPrice(p.totalAmount), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 20, color: AppTheme.sidebarBrand)),
+                        const Expanded(child: Text('Total', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15, color: AppTheme.heading))),
+                        Text(formatPrice(p.totalAmount), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 20, color: AppTheme.sidebarBrand)),
                       ],
                     ),
                   ],
@@ -348,7 +348,7 @@ class _EventQuotePanelState extends ConsumerState<EventQuotePanel> {
               ),
               if (_error != null) ...[
                 const SizedBox(height: AppTheme.s8),
-                Text(_error!, style: const TextStyle(color: AppTheme.danger, fontSize: 12.5)),
+                Text(_error!, style: const TextStyle(color: AppTheme.danger, fontSize: 13)),
               ],
               const SizedBox(height: AppTheme.s16),
               QuoteSaveButton(saving: _saving, onPressed: p == null || q?.overCapacity != null ? null : _save),

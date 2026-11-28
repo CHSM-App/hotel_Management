@@ -470,7 +470,7 @@ class _StatusFilterButton extends StatelessWidget {
                   child: const Text(
                     '1',
                     textAlign: TextAlign.center,
-                    style: TextStyle(color: AppTheme.accent, fontSize: 9, fontWeight: FontWeight.w800),
+                    style: TextStyle(color: AppTheme.accent, fontSize: 9, fontWeight: FontWeight.w700),
                   ),
                 ),
               ),
@@ -595,7 +595,7 @@ class _EventCard extends StatelessWidget {
                       Expanded(
                         child: Text(
                           event.title,
-                          style: Theme.of(context).textTheme.titleSmall?.copyWith(fontSize: 13.5),
+                          style: Theme.of(context).textTheme.titleSmall?.copyWith(fontSize: 14),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -606,7 +606,7 @@ class _EventCard extends StatelessWidget {
                         decoration: BoxDecoration(color: _statusColor.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(999)),
                         child: Text(
                           kEventStatusLabel[event.status] ?? event.status,
-                          style: TextStyle(color: _statusColor, fontSize: 9.5, fontWeight: FontWeight.w700),
+                          style: TextStyle(color: _statusColor, fontSize: 10, fontWeight: FontWeight.w700),
                         ),
                       ),
                     ],

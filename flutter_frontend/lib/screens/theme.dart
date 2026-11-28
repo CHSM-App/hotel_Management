@@ -111,7 +111,9 @@ class AppTheme {
   // ── Text ──────────────────────────────────────────────────────────────────
   static const Color text = Color(0xFF48566A);
   static const Color heading = Color(0xFF16212E);
-  static const Color muted = Color(0xFF78859A);
+  // Readable secondary text on white (about 4.7:1). The old pale #78859A fell
+  // below the 4.5:1 a small caption needs.
+  static const Color muted = Color(0xFF66748A);
 
   /// The label above a form field — dark and bold so it reads clearly.
   static TextStyle? fieldLabel(BuildContext context) =>
@@ -379,7 +381,7 @@ class AppTheme {
         ),
         headlineSmall: TextStyle(
           color: heading,
-          fontWeight: FontWeight.w500,
+          fontWeight: FontWeight.w600,
           fontSize: 22,
         ),
         titleLarge: TextStyle(
@@ -389,7 +391,7 @@ class AppTheme {
         ),
         titleMedium: TextStyle(
           color: heading,
-          fontWeight: FontWeight.w500,
+          fontWeight: FontWeight.w600,
           fontSize: 16,
         ),
         titleSmall: TextStyle(
@@ -419,12 +421,12 @@ class AppTheme {
         ),
         labelMedium: TextStyle(
           color: text,
-          fontWeight: FontWeight.w500,
+          fontWeight: FontWeight.w600,
           fontSize: 12,
         ),
         labelSmall: TextStyle(
           color: muted,
-          fontWeight: FontWeight.w500,
+          fontWeight: FontWeight.w600,
           fontSize: 11,
         ),
       ),

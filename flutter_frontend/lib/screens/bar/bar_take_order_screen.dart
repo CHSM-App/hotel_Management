@@ -341,7 +341,7 @@ class _BarTakeOrderScreenState extends ConsumerState<BarTakeOrderScreen> {
             title,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(color: AppTheme.heading, fontWeight: FontWeight.w800, fontSize: 15),
+            style: const TextStyle(color: AppTheme.heading, fontWeight: FontWeight.w700, fontSize: 15),
           ),
         ),
         if (badge != null) badge,
@@ -373,7 +373,7 @@ class _BarTakeOrderScreenState extends ConsumerState<BarTakeOrderScreen> {
             note ?? formatPrice(price),
             style: TextStyle(
               color: onChanged == null ? AppTheme.muted : (on ? AppTheme.accent : AppTheme.heading),
-              fontWeight: FontWeight.w800,
+              fontWeight: FontWeight.w700,
               fontSize: note == null ? 14 : 12,
             ),
           ),
@@ -492,7 +492,7 @@ class _BarTakeOrderScreenState extends ConsumerState<BarTakeOrderScreen> {
                                   '$_lines item${_lines == 1 ? '' : 's'} · ${formatPrice(total)}',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
+                                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
                                 ),
                                 const Text('Tap to review order', style: TextStyle(color: AppTheme.accent, fontSize: 12, fontWeight: FontWeight.w700)),
                               ],
@@ -505,7 +505,7 @@ class _BarTakeOrderScreenState extends ConsumerState<BarTakeOrderScreen> {
                     ),
                   ),
           ),
-          if (wide) Text(formatPrice(total), style: const TextStyle(color: AppTheme.accent, fontWeight: FontWeight.w900, fontSize: 26)),
+          if (wide) Text(formatPrice(total), style: const TextStyle(color: AppTheme.accent, fontWeight: FontWeight.w700, fontSize: 26)),
           if (!wide)
             NeuButton(
               primary: true,
@@ -546,7 +546,7 @@ class _BarTakeOrderScreenState extends ConsumerState<BarTakeOrderScreen> {
           BarQty(compact: true, value: qty, onChanged: set),
           SizedBox(
             width: 72,
-            child: Text(formatPrice(price * qty), textAlign: TextAlign.right, style: const TextStyle(color: AppTheme.heading, fontWeight: FontWeight.w800)),
+            child: Text(formatPrice(price * qty), textAlign: TextAlign.right, style: const TextStyle(color: AppTheme.heading, fontWeight: FontWeight.w700)),
           ),
         ],
       ),
@@ -602,7 +602,7 @@ class _BarTakeOrderScreenState extends ConsumerState<BarTakeOrderScreen> {
                         const Icon(Icons.receipt_long_rounded, color: AppTheme.accent, size: 20),
                         const SizedBox(width: AppTheme.s8),
                         const Expanded(
-                          child: Text('Review order', style: TextStyle(color: AppTheme.heading, fontWeight: FontWeight.w800, fontSize: 17)),
+                          child: Text('Review order', style: TextStyle(color: AppTheme.heading, fontWeight: FontWeight.w700, fontSize: 17)),
                         ),
                         Text('$_lines item${_lines == 1 ? '' : 's'}', style: const TextStyle(color: AppTheme.muted, fontWeight: FontWeight.w700)),
                       ],
@@ -637,7 +637,7 @@ class _BarTakeOrderScreenState extends ConsumerState<BarTakeOrderScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               const Text('Total', style: TextStyle(color: AppTheme.muted, fontWeight: FontWeight.w700)),
-                              Text(formatPrice(total), style: const TextStyle(color: AppTheme.accent, fontWeight: FontWeight.w900, fontSize: 22)),
+                              Text(formatPrice(total), style: const TextStyle(color: AppTheme.accent, fontWeight: FontWeight.w700, fontSize: 22)),
                             ],
                           ),
                         ),
@@ -727,7 +727,7 @@ class _BarTakeOrderScreenState extends ConsumerState<BarTakeOrderScreen> {
                     Expanded(
                       child: Text(
                         _adding ? 'Add to order' : 'Current order',
-                        style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 16),
+                        style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 16),
                       ),
                     ),
                     Container(
@@ -735,7 +735,7 @@ class _BarTakeOrderScreenState extends ConsumerState<BarTakeOrderScreen> {
                       decoration: BoxDecoration(color: PillTab.countBg, borderRadius: BorderRadius.circular(20)),
                       child: Text(
                         '$_lines item${_lines == 1 ? '' : 's'}',
-                        style: const TextStyle(color: PillTab.countInk, fontSize: 12, fontWeight: FontWeight.w800),
+                        style: const TextStyle(color: PillTab.countInk, fontSize: 12, fontWeight: FontWeight.w700),
                       ),
                     ),
                   ],
@@ -842,7 +842,7 @@ class _LowStock extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
     decoration: BoxDecoration(color: AppTheme.warningWash, borderRadius: BorderRadius.circular(20)),
-    child: const Text('Low stock', style: TextStyle(color: AppTheme.warningInk, fontSize: 11, fontWeight: FontWeight.w800)),
+    child: const Text('Low stock', style: TextStyle(color: AppTheme.warningInk, fontSize: 11, fontWeight: FontWeight.w700)),
   );
 }
 
@@ -891,7 +891,7 @@ class _Seg<T> extends StatelessWidget {
                           label,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(color: v == value ? Colors.white : AppTheme.text, fontWeight: FontWeight.w700, fontSize: 13.5),
+                          style: TextStyle(color: v == value ? Colors.white : AppTheme.text, fontWeight: FontWeight.w700, fontSize: 14),
                         ),
                       ),
                     ],

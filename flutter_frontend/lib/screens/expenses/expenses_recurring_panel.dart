@@ -138,7 +138,7 @@ class _TemplateCard extends ConsumerWidget {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
                 decoration: BoxDecoration(color: dueColor.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(999)),
-                child: Text(dueLabel, style: TextStyle(color: dueColor, fontSize: 10.5, fontWeight: FontWeight.w700)),
+                child: Text(dueLabel, style: TextStyle(color: dueColor, fontSize: 11, fontWeight: FontWeight.w700)),
               ),
             ],
           ),

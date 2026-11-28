@@ -328,7 +328,7 @@ class _RoomCard extends StatelessWidget {
                   // category line below.
                   child: room.isVenue
                       ? Icon(Icons.celebration_rounded, color: tone, size: 16)
-                      : Text(room.roomNumber, style: TextStyle(color: tone, fontWeight: FontWeight.w800, fontSize: 12.5)),
+                      : Text(room.roomNumber, style: TextStyle(color: tone, fontWeight: FontWeight.w700, fontSize: 13)),
                 ),
                 const SizedBox(width: AppTheme.s8),
                 Expanded(
@@ -338,14 +338,14 @@ class _RoomCard extends StatelessWidget {
                       if (room.isVenue)
                         Padding(
                           padding: const EdgeInsets.only(bottom: 2),
-                          child: Text(room.roomNumber, style: const TextStyle(color: AppTheme.heading, fontWeight: FontWeight.w700, fontSize: 12.5), maxLines: 1, overflow: TextOverflow.ellipsis),
+                          child: Text(room.roomNumber, style: const TextStyle(color: AppTheme.heading, fontWeight: FontWeight.w700, fontSize: 13), maxLines: 1, overflow: TextOverflow.ellipsis),
                         ),
                       Row(
                         children: [
                           Expanded(
                             child: Text(
                               [room.categoryName, floorLabel(room.floor)].where((s) => s.isNotEmpty).join(' · '),
-                              style: const TextStyle(color: AppTheme.text, fontSize: 12.5, fontWeight: FontWeight.w600),
+                              style: const TextStyle(color: AppTheme.text, fontSize: 13, fontWeight: FontWeight.w600),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),
@@ -369,7 +369,7 @@ class _RoomCard extends StatelessWidget {
                         const SizedBox(height: 3),
                         Text(
                           [detail, extra].where((s) => s.isNotEmpty).join(' · '),
-                          style: const TextStyle(color: AppTheme.muted, fontSize: 11.5),
+                          style: const TextStyle(color: AppTheme.muted, fontSize: 12),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -539,7 +539,7 @@ class _RoomTableRow extends StatelessWidget {
 
     Widget cell(double width, Widget child) => TableCol(width: width, child: Padding(padding: const EdgeInsets.symmetric(horizontal: AppTheme.s8, vertical: 10), child: child));
     Widget text(String s, {Color color = AppTheme.text, FontWeight weight = FontWeight.w400}) =>
-        Text(s.isEmpty ? '—' : s, softWrap: true, style: TextStyle(color: s.isEmpty ? AppTheme.muted : color, fontSize: 12.5, fontWeight: weight));
+        Text(s.isEmpty ? '—' : s, softWrap: true, style: TextStyle(color: s.isEmpty ? AppTheme.muted : color, fontSize: 13, fontWeight: weight));
 
     return Container(
       decoration: BoxDecoration(

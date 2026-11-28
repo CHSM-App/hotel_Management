@@ -1,7 +1,7 @@
 import 'dart:convert';
 
 /// How the receipt printer is reached.
-enum PrinterTransport { none, windows, network, bluetooth }
+enum PrinterTransport { none, windows, network, bluetooth, usb }
 
 /// How a bill is laid out on the roll.
 ///

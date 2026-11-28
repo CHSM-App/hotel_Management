@@ -106,7 +106,13 @@ const _kReportSections = <String, List<String>>{
   'sales': ['bookings', 'events', 'food', 'bar', 'services', 'laundry'],
   'finance': ['bills', 'profitLoss', 'expenses', 'income', 'gst'],
   'assets': ['assets'],
+  // Own sidebar pages under Accounts, one tab each.
+  'gst': ['gst'],
+  'profitLoss': ['profitLoss'],
 };
+
+/// Tabs with a page of their own (under Accounts), so every other Reports page leaves them out.
+const _kOwnPageTabs = {'gst', 'profitLoss'};
 
 const _kAllReportTabs = <_ReportTab>[
   _ReportTab(key: 'overview', label: 'Overview'),
@@ -189,6 +195,8 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
     final section = widget.only == null ? null : _kReportSections[widget.only];
     return _kAllReportTabs
         .where((t) => t.availableTo(me) && (section == null || section.contains(t.key)))
+        // Tax & GST and Profit & Loss open only from their own sidebar pages.
+        .where((t) => !_kOwnPageTabs.contains(t.key) || widget.only == t.key)
         .toList();
   }
 
@@ -662,7 +670,7 @@ class _DateField extends StatelessWidget {
                 style: TextStyle(
                   color: parsed == null ? AppTheme.muted : AppTheme.heading,
                   fontSize: 13,
-                  fontWeight: FontWeight.w500,
+                  fontWeight: FontWeight.w400,
                 ),
                 overflow: TextOverflow.ellipsis,
               ),

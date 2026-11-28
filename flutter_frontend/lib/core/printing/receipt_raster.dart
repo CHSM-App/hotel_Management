@@ -76,7 +76,7 @@ class ReceiptRaster {
             color: _ink,
             fontSize: size,
             fontFamily: fontFamily,
-            fontWeight: bold ? FontWeight.w700 : FontWeight.w500,
+            fontWeight: bold ? FontWeight.w700 : FontWeight.w400,
             height: 1.25,
             fontFamilyFallback: const [regionalFont],
           ),

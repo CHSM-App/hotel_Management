@@ -348,7 +348,7 @@ class _GuestLaundryFormScreenState
                       const SizedBox(height: 2),
                       const Text(
                         'Price per piece, GST included',
-                        style: TextStyle(color: AppTheme.muted, fontSize: 11.5),
+                        style: TextStyle(color: AppTheme.muted, fontSize: 12),
                       ),
                       const SizedBox(height: AppTheme.s12),
                       Wrap(
@@ -364,7 +364,7 @@ class _GuestLaundryFormScreenState
                       if (_lines.isEmpty)
                         const Text(
                           'Tap a garment above, or choose Other to type its name.',
-                          style: TextStyle(color: AppTheme.muted, fontSize: 12.5),
+                          style: TextStyle(color: AppTheme.muted, fontSize: 13),
                         )
                       else
                         for (final l in _lines)
@@ -399,7 +399,7 @@ class _GuestLaundryFormScreenState
                           'The vendor’s price is what the lodge pays, and can be filled in when the clothes come back. The guest pays ${formatPrice(_total)}.',
                           style: const TextStyle(
                             color: AppTheme.muted,
-                            fontSize: 11.5,
+                            fontSize: 12,
                           ),
                         ),
                       ],
@@ -442,7 +442,7 @@ class _GuestLaundryFormScreenState
                               style: const TextStyle(
                                 color: AppTheme.heading,
                                 fontSize: 17,
-                                fontWeight: FontWeight.w800,
+                                fontWeight: FontWeight.w700,
                               ),
                             ),
                           ],

@@ -220,6 +220,10 @@ class ReceiptDocs {
       ],
       RRow('TOTAL:', _rs(b.total), bold: true, big: true),
       ..._payments([for (final p in b.payments) (method: p.method, amount: p.amount, reference: p.reference)], b.total),
+      if (b.creditAmount > 0) ...[
+        RRow('ON CREDIT:', _rs(b.creditAmount), bold: true),
+        if ((b.creditPartyName ?? '').isNotEmpty) RNote('Due from ${b.creditPartyName}'),
+      ],
       ..._footer,
     ]);
   }
@@ -239,6 +243,7 @@ class ReceiptDocs {
       for (final f in inv.foodItems) [f.name, _qty(f.quantity), _n(f.unitPrice), _n(f.lineTotal)],
       for (final s in inv.serviceItems) [s.name, _qty(s.quantity), _n(s.unitPrice), _n(s.lineTotal)],
       if (inv.lateCheckoutCharge > 0) ['Late check-out', '', '', _n(inv.lateCheckoutCharge)],
+      for (final c in inv.extraCharges) [c.label, '', '', _n(c.amount)],
     ];
     return ReceiptDoc([
       ..._header(
@@ -272,6 +277,10 @@ class ReceiptDocs {
       RRow('TOTAL:', _rs(inv.totalAmount), bold: true, big: true),
       if (inv.advancePaid > 0) RRow('Advance paid:', _rs(inv.advancePaid)),
       ..._payments([for (final p in inv.paymentLines) (method: p.method, amount: p.amount, reference: p.reference)], inv.totalAmount),
+      if (inv.creditAmount > 0) ...[
+        RRow('ON CREDIT:', _rs(inv.creditAmount), bold: true),
+        if ((inv.creditPartyName ?? '').isNotEmpty) RNote('Due from ${inv.creditPartyName}'),
+      ],
       ..._footer,
     ]);
   }

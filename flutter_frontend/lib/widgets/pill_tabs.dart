@@ -27,7 +27,19 @@ class PillTabs extends StatelessWidget {
   final String selected;
   final ValueChanged<String> onSelect;
 
-  const PillTabs({super.key, required this.tabs, required this.selected, required this.onSelect});
+  /// Desktop underline bar only: left padding before the first tab, so a
+  /// screen can let the hairline run edge to edge while tabs keep its gutter.
+  final double inset;
+
+  const PillTabs({super.key, required this.tabs, required this.selected, required this.onSelect, this.inset = 0});
+
+  /// Padding for the strip that hosts a [PillTabs]: the usual 16px sides on a
+  /// phone; on desktop none at all, so the underline runs edge to edge (pass
+  /// `inset: AppTheme.gutter(context)` to the bar to keep the tabs' margin).
+  static EdgeInsets stripPadding(BuildContext context, {double top = 0, double bottom = 0}) =>
+      AppTheme.isDesktop(context)
+          ? EdgeInsets.only(top: top, bottom: bottom)
+          : EdgeInsets.fromLTRB(AppTheme.s16, top, AppTheme.s16, bottom);
 
   static const double _height = 44;
 
@@ -36,7 +48,7 @@ class PillTabs extends StatelessWidget {
     // Desktop: the web's underline `.subtabs` — content-width, left-aligned,
     // never a full-width segmented bar.
     if (AppTheme.isDesktop(context)) {
-      return _UnderlineTabs(tabs: tabs, selected: selected, onSelect: onSelect);
+      return _UnderlineTabs(tabs: tabs, selected: selected, onSelect: onSelect, inset: inset);
     }
     if (tabs.length > 2) return _ScrollTabs(tabs: tabs, selected: selected, onSelect: onSelect);
     final selectedIndex = tabs.indexWhere((t) => t.key == selected).clamp(0, tabs.length - 1);
@@ -84,7 +96,7 @@ class PillTabs extends StatelessWidget {
                       style: TextStyle(
                         color: tab.countColor != null ? Colors.white : PillTab.countInk,
                         fontSize: 11,
-                        fontWeight: FontWeight.w800,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                   ),
@@ -148,76 +160,124 @@ class _UnderlineTabs extends StatelessWidget {
   final String selected;
   final ValueChanged<String> onSelect;
 
-  const _UnderlineTabs({required this.tabs, required this.selected, required this.onSelect});
+  final double inset;
+
+  const _UnderlineTabs({required this.tabs, required this.selected, required this.onSelect, this.inset = 0});
 
   @override
   Widget build(BuildContext context) {
+    // Full width (even under a Column that would centre a shrink-wrapped
+    // child): tabs start at the left, the hairline runs end to end.
     return Container(
+      width: double.infinity,
       decoration: const BoxDecoration(
         border: Border(bottom: BorderSide(color: AppTheme.border)),
       ),
       child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
+        padding: EdgeInsets.only(left: inset),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            for (final tab in tabs)
-              InkWell(
-                onTap: () => onSelect(tab.key),
-                hoverColor: const Color(0x0A000000),
-                child: Container(
-                  height: 42,
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  decoration: BoxDecoration(
-                    border: Border(
-                      bottom: BorderSide(
-                        color: tab.key == selected ? AppTheme.sidebarBrand : Colors.transparent,
-                        width: 2,
+            for (final tab in tabs) _UnderlineTab(tab: tab, selected: tab.key == selected, onTap: () => onSelect(tab.key)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// One underline tab: icon + label, a soft brand wash behind the active one,
+/// and a 3px rounded indicator that grows in from the middle. Hover tints
+/// idle tabs; the whole tab (not just the text) is the tap target.
+class _UnderlineTab extends StatelessWidget {
+  final PillTab tab;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _UnderlineTab({required this.tab, required this.selected, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final ink = selected ? AppTheme.sidebarBrand : AppTheme.muted;
+    return Padding(
+      padding: const EdgeInsets.only(right: 4),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(AppTheme.rSmall)),
+        hoverColor: AppTheme.sidebarBrandWash.withValues(alpha: 0.6),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOut,
+          height: 44,
+          padding: const EdgeInsets.symmetric(horizontal: 18),
+          decoration: BoxDecoration(
+            color: selected ? AppTheme.sidebarBrandWash.withValues(alpha: 0.55) : Colors.transparent,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(AppTheme.rSmall)),
+          ),
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(tab.icon, size: 17, color: ink),
+                  const SizedBox(width: 8),
+                  Text(
+                    tab.label,
+                    maxLines: 1,
+                    softWrap: false,
+                    style: TextStyle(
+                      color: ink,
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                      fontSize: 14,
+                      letterSpacing: 0.1,
+                    ),
+                  ),
+                  if (tab.count != null) ...[
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                      decoration: BoxDecoration(
+                        color: tab.countColor ?? PillTab.countBg,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        '${tab.count}',
+                        style: TextStyle(
+                          color: tab.countColor != null ? Colors.white : PillTab.countInk,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                child: TweenAnimationBuilder<double>(
+                  tween: Tween(end: selected ? 1.0 : 0.0),
+                  duration: const Duration(milliseconds: 220),
+                  curve: Curves.easeOutCubic,
+                  builder: (context, t, _) => FractionallySizedBox(
+                    widthFactor: t,
+                    child: const SizedBox(
+                      height: 3,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: AppTheme.sidebarBrand,
+                          borderRadius: BorderRadius.vertical(top: Radius.circular(3)),
+                        ),
                       ),
                     ),
                   ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        tab.icon,
-                        size: 16,
-                        color: tab.key == selected ? AppTheme.sidebarBrand : AppTheme.muted,
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        tab.label,
-                        maxLines: 1,
-                        softWrap: false,
-                        style: TextStyle(
-                          color: tab.key == selected ? AppTheme.sidebarBrand : AppTheme.muted,
-                          fontWeight: FontWeight.w600,
-                          fontSize: 13.5,
-                        ),
-                      ),
-                      if (tab.count != null) ...[
-                        const SizedBox(width: 6),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                          decoration: BoxDecoration(
-                            color: tab.countColor ?? PillTab.countBg,
-                            borderRadius: BorderRadius.circular(999),
-                          ),
-                          child: Text(
-                            '${tab.count}',
-                            style: TextStyle(
-                              color: tab.countColor != null ? Colors.white : PillTab.countInk,
-                              fontSize: 11,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
                 ),
               ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -381,7 +441,7 @@ class _ScrollTabsState extends State<_ScrollTabs> {
                     style: TextStyle(
                       color: tab.countColor != null ? Colors.white : PillTab.countInk,
                       fontSize: 11,
-                      fontWeight: FontWeight.w800,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
                 ),

@@ -107,7 +107,11 @@ class _Loaded extends StatelessWidget {
                 label: 'Cancellation charges kept',
                 value: formatPrice(s.cancellationChargesKept),
               ),
-            StatItem(label: 'Total received', value: formatPrice(s.totalCollected), accent: true),
+            if (s.creditRecovered > 0)
+              StatItem(label: 'Credit recovered', value: formatPrice(s.creditRecovered)),
+            StatItem(label: 'Total received', value: formatPrice(s.totalCashReceived), accent: true),
+            if (s.creditGiven > 0)
+              StatItem(label: 'Billed on credit (not received)', value: formatPrice(s.creditGiven)),
           ],
         ),
         const SizedBox(height: AppTheme.s16),

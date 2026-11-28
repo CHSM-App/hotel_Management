@@ -193,13 +193,13 @@ class _InventoryPanelState extends ConsumerState<InventoryPanel> {
                               onChanged: (v) => setState(() => _query = v),
                               style: const TextStyle(
                                 color: AppTheme.heading,
-                                fontSize: 13.5,
+                                fontSize: 14,
                               ),
                               decoration: const InputDecoration(
                                 hintText: 'Search materials',
                                 hintStyle: TextStyle(
                                   color: AppTheme.muted,
-                                  fontSize: 13.5,
+                                  fontSize: 14,
                                 ),
                                 border: InputBorder.none,
                                 isDense: true,
@@ -478,7 +478,7 @@ class _RetiredToggle extends StatelessWidget {
             Text(
               'Retired',
               style: TextStyle(
-                fontSize: 12.5,
+                fontSize: 13,
                 fontWeight: FontWeight.w600,
                 color: value ? AppTheme.accent : AppTheme.text,
               ),
@@ -641,7 +641,7 @@ class _MaterialCard extends ConsumerWidget {
                         style: const TextStyle(
                           color: AppTheme.heading,
                           fontWeight: FontWeight.w700,
-                          fontSize: 13.5,
+                          fontSize: 14,
                         ),
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -700,7 +700,7 @@ class _MaterialCard extends ConsumerWidget {
               onPressed: () => showAdjustStockSheet(context, ref, material),
               child: const Text(
                 'Stock',
-                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
               ),
             ),
           ),
@@ -1128,7 +1128,7 @@ class _AdjustStockSheetState extends ConsumerState<_AdjustStockSheet> {
                           style: const TextStyle(
                             color: AppTheme.heading,
                             fontSize: 16,
-                            fontWeight: FontWeight.w800,
+                            fontWeight: FontWeight.w700,
                             letterSpacing: -0.2,
                           ),
                           maxLines: 2,

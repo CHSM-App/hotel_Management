@@ -2,11 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:hotel_manager/domain/models/housekeeping.dart';
-import 'package:hotel_manager/domain/repository/housekeeping_repo.dart';
-import 'package:hotel_manager/domain/usecase/housekeeping_usecase.dart';
-import 'package:hotel_manager/presentation/providers/usecase_provider.dart';
-import 'package:hotel_manager/screens/housekeeping/rooms_tab.dart';
+import 'package:checkin_karo/domain/models/housekeeping.dart';
+import 'package:checkin_karo/domain/repository/housekeeping_repo.dart';
+import 'package:checkin_karo/domain/usecase/housekeeping_usecase.dart';
+import 'package:checkin_karo/presentation/providers/usecase_provider.dart';
+import 'package:checkin_karo/screens/housekeeping/rooms_tab.dart';
 
 class FakeHkRepo implements HousekeepingRepository {
   @override

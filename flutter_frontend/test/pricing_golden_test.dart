@@ -2,9 +2,9 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hotel_manager/domain/pricing/bill_pricing.dart';
-import 'package:hotel_manager/domain/pricing/late_checkout_calc.dart';
-import 'package:hotel_manager/domain/pricing/stay_pricing.dart';
+import 'package:checkin_karo/domain/pricing/bill_pricing.dart';
+import 'package:checkin_karo/domain/pricing/late_checkout_calc.dart';
+import 'package:checkin_karo/domain/pricing/stay_pricing.dart';
 
 /// The device prices a stay with no network, so it must agree with the server
 /// to the paisa. pricing_golden.json is produced by running the server's own

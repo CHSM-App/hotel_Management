@@ -199,14 +199,14 @@ class _RecurringTemplateFormScreenState extends ConsumerState<RecurringTemplateF
                       if (_categoryError == null)
                         const Padding(
                           padding: EdgeInsets.only(top: 4),
-                          child: Text("Pick from the list or type a new one — it's added the first time it's used.", style: TextStyle(color: AppTheme.muted, fontSize: 11.5)),
+                          child: Text("Pick from the list or type a new one — it's added the first time it's used.", style: TextStyle(color: AppTheme.muted, fontSize: 12)),
                         ),
                       const SectionDivider(),
                       const SectionLabel('Schedule', number: 2, icon: Icons.calendar_today_rounded),
                       const SizedBox(height: AppTheme.s12),
                       const Text(
                         "How much and who gets paid are entered each time — \"Log this month\" records that occurrence once it's actually due.",
-                        style: TextStyle(color: AppTheme.muted, fontSize: 11.5),
+                        style: TextStyle(color: AppTheme.muted, fontSize: 12),
                       ),
                       const SizedBox(height: AppTheme.s12),
                       const RequiredLabel('Repeats'),

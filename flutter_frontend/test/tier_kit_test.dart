@@ -1,11 +1,11 @@
 import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hotel_manager/screens/theme.dart';
-import 'package:hotel_manager/widgets/app_dialog.dart';
-import 'package:hotel_manager/widgets/desk_table.dart';
-import 'package:hotel_manager/screens/reports/report_widgets.dart';
-import 'package:hotel_manager/widgets/page_kit.dart';
+import 'package:checkin_karo/screens/theme.dart';
+import 'package:checkin_karo/widgets/app_dialog.dart';
+import 'package:checkin_karo/widgets/desk_table.dart';
+import 'package:checkin_karo/screens/reports/report_widgets.dart';
+import 'package:checkin_karo/widgets/page_kit.dart';
 
 Future<void> _pump(WidgetTester t, Size size, Widget child) async {
   t.view.physicalSize = size;

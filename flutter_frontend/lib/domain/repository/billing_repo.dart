@@ -16,6 +16,7 @@ abstract class BillingRepository {
     num discountAmount,
     String? discountReason,
     BillSettle? settle,
+    List<Map<String, dynamic>> extraCharges,
   });
 
   Future<Invoice> issue(int bookingId, Map<String, dynamic> body);
@@ -30,7 +31,11 @@ abstract class BillingRepository {
   /// Tables, rooms, and takeaways holding delivered food nobody has paid for.
   Future<List<FoodTab>> foodTabs();
 
-  Future<FoodBillPreview> previewFoodBill(String tab, {num discountAmount = 0});
+  Future<FoodBillPreview> previewFoodBill(
+    String tab, {
+    num discountAmount = 0,
+    List<Map<String, dynamic>> extraCharges,
+  });
 
   Future<Invoice> issueFoodInvoice(String tab, Map<String, dynamic> body);
 
@@ -74,6 +79,7 @@ abstract class BillingRepository {
     int eventId, {
     num discountAmount,
     String? discountReason,
+    List<Map<String, dynamic>> extraCharges,
   });
 
   /// Cut the bill for a function.

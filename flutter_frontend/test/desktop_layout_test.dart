@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hotel_manager/widgets/adaptive_grid.dart';
-import 'package:hotel_manager/widgets/h_scroll_table.dart';
-import 'package:hotel_manager/widgets/id_proof_fields.dart';
-import 'package:hotel_manager/widgets/neu.dart';
+import 'package:checkin_karo/widgets/adaptive_grid.dart';
+import 'package:checkin_karo/widgets/h_scroll_table.dart';
+import 'package:checkin_karo/widgets/id_proof_fields.dart';
+import 'package:checkin_karo/widgets/neu.dart';
 
 /// The two building blocks of the wide-window layouts: a table that grows its
 /// columns to fill the window (and stays exactly as it was on a phone), and a

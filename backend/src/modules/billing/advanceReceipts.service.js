@@ -118,7 +118,7 @@ async function loadBookingForReceipt(request, lodgeId, bookingId) {
         .request()
         .input('bookingId', sql.BigInt, bookingId)
         .query(`
-          SELECT id, booking_id, room_id, check_in_date, base_price_override
+          SELECT id, booking_id, room_id, check_in_date, base_price_override, rate_snapshot
           FROM dbo.booking_rooms WHERE booking_id = @bookingId AND check_out_date IS NULL AND status <> 'CANCELLED'
         `)
     ).recordset;
@@ -457,7 +457,11 @@ function buildReceiptPreview(booking, slabs, input, { alreadyOnBooking = false }
   // document handed to a guest.
   const alreadyHeld = heldBefore(booking, amount, alreadyOnBooking);
   // No cap on an open-ended stay: its total is only known at check-out.
-  if (!openEnded && round2(alreadyHeld + amount) > stayTotal) {
+  // The booking itself accepts an advance up to the unrounded total (₹111.11 on
+  // a ₹111 bill), so the receipt must too — else a stay paid in full at booking
+  // is left holding money with no receipt.
+  const cap = Math.max(stayTotal, round2(Number(booking.total_price)));
+  if (!openEnded && round2(alreadyHeld + amount) > cap) {
     throw new ApiError(
       alreadyHeld > 0
         ? `That would take the advance past the ${noun} total of ₹${stayTotal} — ₹${alreadyHeld} is already held.`
@@ -758,7 +762,32 @@ async function voidAdvanceReceipt(lodgeId, receiptId, reason) {
   return getAdvanceReceipt(lodgeId, receiptId);
 }
 
+// A stay can hold an advance with no receipt behind it (taken before receipts
+// were automatic, or refused at the time). This raises the receipt for the money
+// already on the booking, without adding it again. Only when no live receipt
+// covers it — a second one would be a duplicate for the same money.
+async function issueReceiptForHeldAdvance(lodgeId, userId, bookingId) {
+  const pool = await getPool();
+  const booking = await loadBookingForReceipt(pool.request(), lodgeId, bookingId);
+  const held = round2(Number(booking.advance_amount) || 0);
+  if (!(held > 0)) throw new ApiError('No advance is held against this stay.', 409);
+  const live = (await listAdvanceReceiptsForBooking(lodgeId, bookingId)).filter((r) => r.status !== 'VOID');
+  if (live.length > 0) throw new ApiError('This advance already has a receipt.', 409);
+  return issueAdvanceReceipt(
+    lodgeId,
+    userId,
+    bookingId,
+    {
+      amountReceived: held,
+      paymentMethod: booking.advance_payment_method || 'CASH',
+      paymentReference: booking.advance_reference ?? undefined,
+    },
+    { alreadyOnBooking: true }
+  );
+}
+
 module.exports = {
+  issueReceiptForHeldAdvance,
   previewAdvanceReceipt,
   issueAdvanceReceipt,
   previewEventAdvanceReceipt,

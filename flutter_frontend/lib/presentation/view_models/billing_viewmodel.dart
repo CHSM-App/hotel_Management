@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../domain/models/credit.dart';
 import '../../domain/models/draft.dart';
 import '../../domain/models/event_booking.dart';
 import '../../domain/models/invoice.dart';
@@ -60,8 +61,17 @@ class BillingState {
   /// bill is the one who can still take it back off.
   final bool includeLateCheckout;
 
+  /// Free-text extras the desk added to this stay bill: {label, amount}. Sent
+  /// with the preview and the issue; the server taxes them as part of the room.
+  final List<Map<String, dynamic>> extraCharges;
+
   /// How the balance is being tendered. One row is the ordinary case.
   final List<PaymentDraft> payment;
+
+  /// Part or all of the balance left to be paid later; see CreditSection.
+  /// Edited in place by that widget, replaced with a fresh draft whenever a
+  /// bill is opened.
+  final CreditDraft? credit;
 
   /// Whether the desk has actually edited a payment row — chosen a method,
   /// typed an amount, added or removed a row. Until then the single row
@@ -108,7 +118,9 @@ class BillingState {
     this.previewing = false,
     this.error,
     this.includeLateCheckout = true,
+    this.extraCharges = const [],
     this.payment = const [],
+    this.credit,
     this.paymentTouched = false,
     this.issuing = false,
     this.discountInput = '',
@@ -145,7 +157,9 @@ class BillingState {
     String? error,
     bool clearError = false,
     bool? includeLateCheckout,
+    List<Map<String, dynamic>>? extraCharges,
     List<PaymentDraft>? payment,
+    CreditDraft? credit,
     bool? paymentTouched,
     bool? issuing,
     String? discountInput,
@@ -173,7 +187,9 @@ class BillingState {
     previewing: previewing ?? this.previewing,
     error: clearError ? null : (error ?? this.error),
     includeLateCheckout: includeLateCheckout ?? this.includeLateCheckout,
+    extraCharges: extraCharges ?? this.extraCharges,
     payment: payment ?? this.payment,
+    credit: credit ?? this.credit,
     paymentTouched: paymentTouched ?? this.paymentTouched,
     issuing: issuing ?? this.issuing,
     discountInput: discountInput ?? this.discountInput,
@@ -211,15 +227,53 @@ class BillingState {
   /// payment is asked for: no rows, no method.
   bool get nothingDue => (balanceDue * 100).round() <= 0;
 
+  /// What goes on credit, and so what the payment rows must add up to. With
+  /// no credit the rows target the whole balance exactly as before.
+  num get creditAmount => credit?.amountOf(balanceDue < 0 ? 0 : balanceDue) ?? 0;
+
+  /// The balance still to be collected now, after credit.
+  num get payDue => ((balanceDue - creditAmount) * 100).round() / 100;
+
+  /// All of the balance is on credit (or nothing was due): no payment rows.
+  bool get nothingToPay => (payDue * 100).round() <= 0;
+
+  /// What the balance would be to collect for [balance] given the current credit —
+  /// used to seed the single untouched payment row from a fresh preview.
+  num payDueFor(num balance) =>
+      ((balance - (credit?.amountOf(balance < 0 ? 0 : balance) ?? 0)) * 100).round() / 100;
+
+  /// The wording of the primary button, from what the bill will actually do:
+  /// nothing to collect, all of it on credit, part collected and part credit,
+  /// or a plain collection. [checkout] is a guest leaving on this bill; [base]
+  /// is the plain word for a bill with no stay behind it.
+  String actionLabel({bool checkout = false, String base = 'Issue bill'}) {
+    if (nothingDue) return checkout ? 'Check out' : base;
+    if (creditAmount > 0 && nothingToPay) {
+      return checkout ? 'Add to credit & check out' : 'Add to credit & issue bill';
+    }
+    if (creditAmount > 0) {
+      return checkout ? 'Collect, credit & check out' : 'Collect & add to credit';
+    }
+    return checkout ? 'Collect & check out' : base;
+  }
+
+  /// The `credit` object for the request, or null when nothing is on credit.
+  Map<String, dynamic>? get creditJson => credit?.toJson(balanceDue < 0 ? 0 : balanceDue);
+
+  /// The rows that actually carry money — none when it is all on credit, so a
+  /// stale row typed before credit was chosen is never posted.
+  List<PaymentDraft> get payingRows =>
+      nothingToPay ? <PaymentDraft>[] : payment.where((p) => p.value > 0).toList();
+
   /// What the rows add up to.
-  num get collected => sumPayments(payment.where((p) => p.value > 0).toList());
+  num get collected => sumPayments(payingRows);
 
   /// Whether the money entered matches what is owed.
   ///
   /// Compared in paise rather than as floats: 600 + 900.10 is
   /// 1500.0999999999999 in binary floating point, and a settlement refused for
   /// a rounding artefact is worse than one that adds up.
-  bool get settles => (collected * 100).round() == (balanceDue * 100).round();
+  bool get settles => (collected * 100).round() == (payDue * 100).round();
 
   /// The message to show, or null when the bill may be issued.
   ///
@@ -239,6 +293,9 @@ class BillingState {
     // Nothing to reconcile against when the advance already covers the bill
     // — there is no payment to enter, so there is nothing to be wrong.
     if (nothingDue) return null;
+    final creditProblem = credit?.error(balanceDue < 0 ? 0 : balanceDue);
+    if (creditProblem != null) return creditProblem;
+    if (nothingToPay) return null;
     final rows = payment.where((p) => p.value > 0).toList();
     if (rows.isNotEmpty) {
       // Worded the way the web screen's own rows are — one row missing its
@@ -253,13 +310,13 @@ class BillingState {
       if (problem != null) return problem;
     }
     if (settles) return null;
-    final short = ((balanceDue - collected) * 100).round() / 100;
+    final short = ((payDue - collected) * 100).round() / 100;
     // Through the money formatter, not interpolated. A num that happens to be
     // a double renders as "500.0", and "₹500.0 of the balance is still
     // unaccounted for" is not a sentence anyone should be shown.
     return short > 0
         ? '${formatPrice(short)} of the balance is still unaccounted for.'
-        : 'That is ${formatPrice(-short)} more than the balance due.';
+        : 'That is ${formatPrice(-short)} more than ${creditAmount > 0 ? 'is due now' : 'the balance due'}.';
   }
 }
 
@@ -316,10 +373,12 @@ class BillingViewModel extends StateNotifier<BillingState> {
       clearPreview: true,
       clearError: true,
       includeLateCheckout: true,
+      extraCharges: const [],
       // Pre-filled with the balance due, so an ordinary bill is one dropdown
       // and nothing else. The desk collects exactly what is owed on almost
       // every bill.
       payment: [PaymentDraft()],
+      credit: CreditDraft(),
       paymentTouched: false,
       discountInput: '',
       discountReason: '',
@@ -332,6 +391,7 @@ class BillingViewModel extends StateNotifier<BillingState> {
     clearSettle: true,
     clearPreview: true,
     clearError: true,
+    extraCharges: const [],
     payment: const [],
     paymentTouched: false,
     discountInput: '',
@@ -343,17 +403,20 @@ class BillingViewModel extends StateNotifier<BillingState> {
   Future<void> openFood(FoodTab tab) async {
     state = state.copyWith(
       foodTarget: tab,
+      extraCharges: const [],
       discountInput: '',
       discountReason: '',
       clearFoodPreview: true,
       clearError: true,
       payment: [PaymentDraft()],
+      credit: CreditDraft(),
       paymentTouched: false,
     );
     await refreshFoodPreview();
   }
 
   void closeFood() => state = state.copyWith(
+    extraCharges: const [],
     clearFoodTarget: true,
     clearFoodPreview: true,
     discountInput: '',
@@ -369,13 +432,17 @@ class BillingViewModel extends StateNotifier<BillingState> {
 
     state = state.copyWith(previewing: true, clearError: true);
     try {
-      final preview = await usecase.previewFoodBill(tab.tab, discountAmount: state.cycleDiscount);
+      final preview = await usecase.previewFoodBill(
+        tab.tab,
+        discountAmount: state.cycleDiscount,
+        extraCharges: state.extraCharges,
+      );
       final rows = state.payment.isEmpty
           ? <PaymentDraft>[PaymentDraft()]
           : state.payment;
       if (rows.length == 1 && !state.paymentTouched) {
-        rows.first.amount = preview.balanceDue > 0
-            ? '${preview.balanceDue}'
+        rows.first.amount = state.payDueFor(preview.balanceDue) > 0
+            ? '${state.payDueFor(preview.balanceDue)}'
             : '';
       }
       state = state.copyWith(
@@ -407,6 +474,7 @@ class BillingViewModel extends StateNotifier<BillingState> {
         discountAmount: state.cycleDiscount,
         discountReason: state.discountReason,
         settle: state.settle,
+        extraCharges: state.extraCharges,
       );
       final rows = state.payment.isEmpty
           ? <PaymentDraft>[PaymentDraft()]
@@ -416,8 +484,8 @@ class BillingViewModel extends StateNotifier<BillingState> {
       // row was first seeded must still move it, the same way the web
       // screen's own row stays derived from the balance until touched.
       if (rows.length == 1 && !state.paymentTouched) {
-        rows.first.amount = preview.balanceDue > 0
-            ? '${preview.balanceDue}'
+        rows.first.amount = state.payDueFor(preview.balanceDue) > 0
+            ? '${state.payDueFor(preview.balanceDue)}'
             : '';
       }
       state = state.copyWith(
@@ -431,6 +499,13 @@ class BillingViewModel extends StateNotifier<BillingState> {
         error: BookingViewModel.messageFor(e),
       );
     }
+  }
+
+  /// Replace the free-text extras ("Extra 1 hour", 500) and re-price: they
+  /// are taxed as part of the room, so the server re-derives the document.
+  Future<void> setExtraCharges(List<Map<String, dynamic>> charges) async {
+    state = state.copyWith(extraCharges: charges);
+    await _refreshOpenPreview();
   }
 
   Future<void> setLateCheckout(bool include) async {
@@ -474,6 +549,18 @@ class BillingViewModel extends StateNotifier<BillingState> {
     state = state.copyWith(payment: next, paymentTouched: true);
   }
 
+  /// The credit widget edited its draft in place: a single payment row follows
+  /// the new target, and listeners are told. A split is left for the desk — the
+  /// message under it says what is off.
+  void creditChanged() {
+    final rows = List.of(state.payment);
+    if (rows.length == 1) {
+      final due = state.payDue;
+      rows.first.amount = due > 0 ? '$due' : '';
+    }
+    state = state.copyWith(payment: rows);
+  }
+
   /// Nudge listeners after a row is edited in place — a method chosen, an
   /// amount typed. Marks the row as the desk's own from here on, so a
   /// discount added afterwards no longer overwrites what was typed.
@@ -500,7 +587,7 @@ class BillingViewModel extends StateNotifier<BillingState> {
 
     state = state.copyWith(issuing: true, clearError: true);
     try {
-      final rows = state.payment.where((p) => p.value > 0).toList();
+      final rows = state.payingRows;
       final settle = state.settle;
       final body = <String, dynamic>{
         'billingSide': preview.billingSide,
@@ -510,7 +597,9 @@ class BillingViewModel extends StateNotifier<BillingState> {
         if (state.cycleDiscount > 0 && state.discountReason.trim().isNotEmpty)
           'discountReason': state.discountReason.trim(),
         'includeLateCheckout': state.includeLateCheckout,
+        if (state.extraCharges.isNotEmpty) 'extraCharges': state.extraCharges,
         'collectedAmount': state.collected,
+        if (state.creditJson != null) 'credit': state.creditJson,
         if (rows.isNotEmpty) ...{
           'paymentMethod': rows.first.method,
           if (needsPaymentReference(rows.first.method) &&
@@ -578,11 +667,13 @@ class BillingViewModel extends StateNotifier<BillingState> {
 
     state = state.copyWith(issuing: true, clearError: true);
     try {
-      final rows = state.payment.where((p) => p.value > 0).toList();
+      final rows = state.payingRows;
       final invoice = await usecase.issueFoodInvoice(tab.tab, {
         'billingSide': preview.billingSide,
         'discountAmount': preview.amounts?.discountAmount ?? 0,
+        if (state.extraCharges.isNotEmpty) 'extraCharges': state.extraCharges,
         'collectedAmount': state.collected,
+        if (state.creditJson != null) 'credit': state.creditJson,
         if (rows.isNotEmpty) ...{
           'paymentMethod': rows.first.method,
           if (needsPaymentReference(rows.first.method) &&
@@ -608,15 +699,18 @@ class BillingViewModel extends StateNotifier<BillingState> {
   Future<void> openEvent(EventBooking event) async {
     state = state.copyWith(
       eventTarget: event,
+      extraCharges: const [],
       clearEventPreview: true,
       clearError: true,
       payment: [PaymentDraft()],
+      credit: CreditDraft(),
       paymentTouched: false,
     );
     await refreshEventPreview();
   }
 
   void closeEvent() => state = state.copyWith(
+    extraCharges: const [],
     clearEventTarget: true,
     clearEventPreview: true,
     clearError: true,
@@ -634,13 +728,14 @@ class BillingViewModel extends StateNotifier<BillingState> {
         event.id,
         discountAmount: state.cycleDiscount,
         discountReason: state.discountReason,
+        extraCharges: state.extraCharges,
       );
       final rows = state.payment.isEmpty
           ? <PaymentDraft>[PaymentDraft()]
           : state.payment;
       if (rows.length == 1 && !state.paymentTouched) {
-        rows.first.amount = preview.balanceDue > 0
-            ? '${preview.balanceDue}'
+        rows.first.amount = state.payDueFor(preview.balanceDue) > 0
+            ? '${state.payDueFor(preview.balanceDue)}'
             : '';
       }
       state = state.copyWith(
@@ -672,13 +767,15 @@ class BillingViewModel extends StateNotifier<BillingState> {
 
     state = state.copyWith(issuing: true, clearError: true);
     try {
-      final rows = state.payment.where((p) => p.value > 0).toList();
+      final rows = state.payingRows;
       final invoice = await usecase.issueEventInvoice(event.id, {
         'billingSide': preview.billingSide,
         'discountAmount': preview.amounts?.discountAmount ?? 0,
+        if (state.extraCharges.isNotEmpty) 'extraCharges': state.extraCharges,
         if (state.cycleDiscount > 0 && state.discountReason.trim().isNotEmpty)
           'discountReason': state.discountReason.trim(),
         'collectedAmount': state.collected,
+        if (state.creditJson != null) 'credit': state.creditJson,
         if (rows.isNotEmpty) ...{
           'paymentMethod': rows.first.method,
           if (needsPaymentReference(rows.first.method) &&
@@ -718,6 +815,7 @@ class BillingViewModel extends StateNotifier<BillingState> {
       clearServicePreview: true,
       clearError: true,
       payment: [PaymentDraft()],
+      credit: CreditDraft(),
       paymentTouched: false,
     );
     await refreshServicePreview();
@@ -744,8 +842,8 @@ class BillingViewModel extends StateNotifier<BillingState> {
           ? <PaymentDraft>[PaymentDraft()]
           : state.payment;
       if (rows.length == 1 && !state.paymentTouched) {
-        rows.first.amount = preview.balanceDue > 0
-            ? '${preview.balanceDue}'
+        rows.first.amount = state.payDueFor(preview.balanceDue) > 0
+            ? '${state.payDueFor(preview.balanceDue)}'
             : '';
       }
       state = state.copyWith(
@@ -779,13 +877,14 @@ class BillingViewModel extends StateNotifier<BillingState> {
 
     state = state.copyWith(issuing: true, clearError: true);
     try {
-      final rows = state.payment.where((p) => p.value > 0).toList();
+      final rows = state.payingRows;
       final invoice = await usecase.issueServiceInvoice(
         usages.map((u) => u.id).toList(),
         {
           'billingSide': preview.billingSide,
           'discountAmount': preview.amounts?.discountAmount ?? 0,
           'collectedAmount': state.collected,
+        if (state.creditJson != null) 'credit': state.creditJson,
           if (rows.isNotEmpty) ...{
             'paymentMethod': rows.first.method,
             if (needsPaymentReference(rows.first.method) &&

@@ -32,6 +32,7 @@ class _PrinterSettingsScreenState extends ConsumerState<PrinterSettingsScreen> {
 
   List<Printer>? _windowsPrinters;
   List<BtDevice>? _bluetooth;
+  List<BtDevice>? _usb;
   bool _scanning = false;
   String? _scanError;
 
@@ -166,10 +167,10 @@ class _PrinterSettingsScreenState extends ConsumerState<PrinterSettingsScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(title, style: const TextStyle(color: AppTheme.heading, fontWeight: FontWeight.w800, fontSize: 15)),
+          Text(title, style: const TextStyle(color: AppTheme.heading, fontWeight: FontWeight.w700, fontSize: 15)),
           if (hint != null) ...[
             const SizedBox(height: 2),
-            Text(hint, style: const TextStyle(color: AppTheme.muted, fontSize: 12.5)),
+            Text(hint, style: const TextStyle(color: AppTheme.muted, fontSize: 13)),
           ],
           const SizedBox(height: AppTheme.s12),
           child,
@@ -182,6 +183,7 @@ class _PrinterSettingsScreenState extends ConsumerState<PrinterSettingsScreen> {
     final available = ThermalPrinterService.available;
     const meta = {
       PrinterTransport.windows: ('windows', 'Windows', Icons.desktop_windows_rounded),
+      PrinterTransport.usb: ('usb', 'USB', Icons.usb_rounded),
       PrinterTransport.network: ('network', 'Network', Icons.wifi_rounded),
       PrinterTransport.bluetooth: ('bluetooth', 'Bluetooth', Icons.bluetooth_rounded),
     };
@@ -202,6 +204,7 @@ class _PrinterSettingsScreenState extends ConsumerState<PrinterSettingsScreen> {
     PrinterTransport.windows => _windows(),
     PrinterTransport.network => _network(),
     PrinterTransport.bluetooth => _bluetoothPicker(),
+    PrinterTransport.usb => _usbPicker(),
     PrinterTransport.none => const SizedBox.shrink(),
   };
 
@@ -264,7 +267,7 @@ class _PrinterSettingsScreenState extends ConsumerState<PrinterSettingsScreen> {
       const SizedBox(height: AppTheme.s8),
       const Text(
         'Print the printer\'s self-test page to see its IP. Most thermal printers listen on port 9100.',
-        style: TextStyle(color: AppTheme.muted, fontSize: 12.5),
+        style: TextStyle(color: AppTheme.muted, fontSize: 13),
       ),
     ],
   );
@@ -279,7 +282,7 @@ class _PrinterSettingsScreenState extends ConsumerState<PrinterSettingsScreen> {
               ? 'Switch the printer on and keep it close, then scan. It must not be connected to a phone. '
                   'If it never appears it is probably classic Bluetooth only: pair it in Windows settings and use the Windows connection instead.'
               : 'Pair the printer in the phone\'s Bluetooth settings first, then find it here.',
-          style: const TextStyle(color: AppTheme.muted, fontSize: 12.5),
+          style: const TextStyle(color: AppTheme.muted, fontSize: 13),
         ),
         const SizedBox(height: AppTheme.s8),
         _scanButton(list == null ? (defaultTargetPlatform == TargetPlatform.windows ? 'Scan for printers' : 'Find paired printers') : 'Search again', _scanBluetooth),
@@ -295,6 +298,55 @@ class _PrinterSettingsScreenState extends ConsumerState<PrinterSettingsScreen> {
               padding: const EdgeInsets.only(top: AppTheme.s8),
               child: _DeviceTile(
                 name: d.name.isEmpty ? d.mac : d.name,
+                sub: d.mac,
+                selected: _c.address == d.mac,
+                onTap: () => setState(() => _c = _c.copyWith(address: d.mac, name: d.name)),
+              ),
+            ),
+      ],
+    );
+  }
+
+  Future<void> _scanUsb() async {
+    setState(() {
+      _scanning = true;
+      _scanError = null;
+    });
+    try {
+      final list = await ThermalPrinterService.usbDevices();
+      if (mounted) setState(() => _usb = list);
+    } catch (e) {
+      if (mounted) setState(() => _scanError = 'Could not look for USB printers: $e');
+    } finally {
+      if (mounted) setState(() => _scanning = false);
+    }
+  }
+
+  Widget _usbPicker() {
+    final list = _usb;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          defaultTargetPlatform == TargetPlatform.windows
+              ? 'Install the printer\'s driver, plug it in and pick it below. Receipts are sent straight to the printer (RAW), which is faster than the Windows tab.'
+              : 'Plug the printer into the phone with a USB (OTG) cable, switch it on, then find it. Android asks for USB permission on the first print.',
+          style: const TextStyle(color: AppTheme.muted, fontSize: 13),
+        ),
+        const SizedBox(height: AppTheme.s8),
+        _scanButton(list == null ? 'Find USB printers' : 'Search again', _scanUsb),
+        if (_scanError != null) _error(_scanError!),
+        if (list != null && list.isEmpty && _scanError == null)
+          const Padding(
+            padding: EdgeInsets.only(top: AppTheme.s8),
+            child: Text('No USB printer found. Check the cable and that the printer is on.', style: TextStyle(color: AppTheme.muted)),
+          ),
+        if (list != null)
+          for (final d in list)
+            Padding(
+              padding: const EdgeInsets.only(top: AppTheme.s8),
+              child: _DeviceTile(
+                name: d.name,
                 sub: d.mac,
                 selected: _c.address == d.mac,
                 onTap: () => setState(() => _c = _c.copyWith(address: d.mac, name: d.name)),
@@ -375,7 +427,7 @@ class _PrinterSettingsScreenState extends ConsumerState<PrinterSettingsScreen> {
         _c.style == ReceiptStyle.boxed
             ? 'A bordered receipt with a ruled Item / Qty / Price / Total table. Sent as a picture, so it takes a little longer.'
             : 'Simple lines of text the printer prints itself. Fastest and smallest, but no borders.',
-        style: const TextStyle(color: AppTheme.muted, fontSize: 12.5),
+        style: const TextStyle(color: AppTheme.muted, fontSize: 13),
       ),
     ],
   );
@@ -435,7 +487,7 @@ class _PrinterSettingsScreenState extends ConsumerState<PrinterSettingsScreen> {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text('Receipt preview · ${_c.paper.label}', style: const TextStyle(color: AppTheme.heading, fontWeight: FontWeight.w800)),
+        Text('Receipt preview · ${_c.paper.label}', style: const TextStyle(color: AppTheme.heading, fontWeight: FontWeight.w700)),
         const SizedBox(height: AppTheme.s8),
         Expanded(
           child: FutureBuilder<Uint8List>(

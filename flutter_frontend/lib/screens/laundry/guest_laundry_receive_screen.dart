@@ -154,7 +154,7 @@ class _GuestLaundryReceiveScreenState extends ConsumerState<GuestLaundryReceiveS
                             ),
                           ),
                           const SizedBox(width: AppTheme.s8),
-                          SizedBox(width: 70, child: Text(formatPrice(_amountOf(item)), textAlign: TextAlign.right, style: const TextStyle(color: AppTheme.heading, fontWeight: FontWeight.w700, fontSize: 12.5))),
+                          SizedBox(width: 70, child: Text(formatPrice(_amountOf(item)), textAlign: TextAlign.right, style: const TextStyle(color: AppTheme.heading, fontWeight: FontWeight.w700, fontSize: 13))),
                         ],
                       ),
                     ),
@@ -162,7 +162,7 @@ class _GuestLaundryReceiveScreenState extends ConsumerState<GuestLaundryReceiveS
                   Row(
                     children: [
                       const Expanded(child: Text('Guest pays', style: TextStyle(color: AppTheme.heading, fontWeight: FontWeight.w700, fontSize: 13))),
-                      Text(formatPrice(_total), style: const TextStyle(color: AppTheme.heading, fontWeight: FontWeight.w800, fontSize: 15)),
+                      Text(formatPrice(_total), style: const TextStyle(color: AppTheme.heading, fontWeight: FontWeight.w700, fontSize: 15)),
                     ],
                   ),
                 ],

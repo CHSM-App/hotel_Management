@@ -472,7 +472,7 @@ class _EditRoomPageState extends ConsumerState<EditRoomPage> {
                                         'Add another bed',
                                         style: TextStyle(
                                           color: AppTheme.accent,
-                                          fontSize: 12.5,
+                                          fontSize: 13,
                                           fontWeight: FontWeight.w600,
                                         ),
                                       ),

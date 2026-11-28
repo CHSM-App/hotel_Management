@@ -681,7 +681,7 @@ class _AdvanceReceiptScreenState extends ConsumerState<AdvanceReceiptScreen> {
                           'ADVANCE RECEIVED NOW',
                           style: const TextStyle(
                             color: AppTheme.heading,
-                            fontSize: 13.5,
+                            fontSize: 14,
                             fontWeight: FontWeight.w700,
                             letterSpacing: 0.4,
                           ),
@@ -724,7 +724,7 @@ class _AdvanceReceiptScreenState extends ConsumerState<AdvanceReceiptScreen> {
                               SizedBox(width: 4),
                               Text(
                                 'Add another payment',
-                                style: TextStyle(color: AppTheme.accent, fontSize: 12.5, fontWeight: FontWeight.w600),
+                                style: TextStyle(color: AppTheme.accent, fontSize: 13, fontWeight: FontWeight.w600),
                               ),
                             ],
                           ),
@@ -743,12 +743,12 @@ class _AdvanceReceiptScreenState extends ConsumerState<AdvanceReceiptScreen> {
                         children: [
                           const Text(
                             'Amount',
-                            style: TextStyle(color: AppTheme.muted, fontSize: 11.5, fontWeight: FontWeight.w500),
+                            style: TextStyle(color: AppTheme.muted, fontSize: 12, fontWeight: FontWeight.w400),
                           ),
                           const Spacer(),
                           Text(
                             formatPrice(_amount),
-                            style: const TextStyle(color: AppTheme.accent, fontWeight: FontWeight.w800, fontSize: 17),
+                            style: const TextStyle(color: AppTheme.accent, fontWeight: FontWeight.w700, fontSize: 17),
                           ),
                         ],
                       ),

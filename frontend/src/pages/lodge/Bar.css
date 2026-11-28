@@ -461,3 +461,15 @@
 .bar-oc__more { display: flex; flex-wrap: wrap; gap: 8px; }
 .bar-oc__more .bar-btn { flex: 1 1 auto; min-width: 0; padding-left: 8px; padding-right: 8px; white-space: nowrap; justify-content: center; text-align: center; }
 .bar-oc__more .bar-oc__cancel { margin-left: 0; }
+
+/* Restaurant | Bar flag at the top of the New order panel. */
+.bar-tk__side {
+  padding: 10px 14px 0;
+}
+.bar-tk__side .bar-seg {
+  display: flex;
+  width: 100%;
+}
+.bar-tk__side .bar-seg button {
+  flex: 1;
+}

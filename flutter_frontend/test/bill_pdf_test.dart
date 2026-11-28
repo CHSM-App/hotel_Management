@@ -1,8 +1,8 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hotel_manager/domain/models/invoice.dart';
-import 'package:hotel_manager/screens/billing/bill_pdf.dart';
+import 'package:checkin_karo/domain/models/invoice.dart';
+import 'package:checkin_karo/screens/billing/bill_pdf.dart';
 
 /// The bill as a document.
 ///

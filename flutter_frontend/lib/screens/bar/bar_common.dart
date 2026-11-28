@@ -59,7 +59,7 @@ class BarChip extends StatelessWidget {
       color: color.withValues(alpha: 0.12),
       borderRadius: BorderRadius.circular(20),
     ),
-    child: Text(label, style: TextStyle(color: color, fontSize: 11.5, fontWeight: FontWeight.w700)),
+    child: Text(label, style: TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.w700)),
   );
 }
 
@@ -121,7 +121,7 @@ class _BarQtyState extends State<BarQty> {
           controller: _c,
           textAlign: TextAlign.center,
           keyboardType: TextInputType.number,
-          style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: AppTheme.heading),
+          style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: AppTheme.heading),
           inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(3)],
           decoration: InputDecoration(
             isDense: true,
@@ -192,7 +192,7 @@ Future<BarGuest?> pickBarRoom(BuildContext context, List<BarGuest> guests) {
                 children: [
                   const Padding(
                     padding: EdgeInsets.fromLTRB(16, 16, 16, 4),
-                    child: Text('Add to which room?', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+                    child: Text('Add to which room?', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
                   ),
                   for (final g in guests)
                     ListTile(
@@ -248,7 +248,7 @@ class BarSection extends StatelessWidget {
       children: [
         Row(
           children: [
-            Expanded(child: Text(title, style: const TextStyle(fontWeight: FontWeight.w800, color: AppTheme.heading))),
+            Expanded(child: Text(title, style: const TextStyle(fontWeight: FontWeight.w700, color: AppTheme.heading))),
             if (trailing != null) trailing!,
           ],
         ),

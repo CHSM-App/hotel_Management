@@ -840,8 +840,8 @@ class BillingRowCard extends StatelessWidget {
                                 'Room $roomLabel',
                                 style: const TextStyle(
                                   color: AppTheme.sidebarBrandInk,
-                                  fontSize: 10.5,
-                                  fontWeight: FontWeight.w800,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
                                 ),
                               ),
                             ),
@@ -885,7 +885,7 @@ class BillingRowCard extends StatelessWidget {
                             amountLabel!,
                             style: const TextStyle(
                               color: AppTheme.muted,
-                              fontSize: 11.5,
+                              fontSize: 12,
                               fontWeight: FontWeight.w600,
                             ),
                           ),
@@ -895,7 +895,7 @@ class BillingRowCard extends StatelessWidget {
                           formatPrice(amount),
                           style: const TextStyle(
                             color: AppTheme.heading,
-                            fontWeight: FontWeight.w800,
+                            fontWeight: FontWeight.w700,
                             fontSize: 16,
                             letterSpacing: -0.3,
                           ),
@@ -1160,8 +1160,8 @@ class _ServiceQueueTable extends StatelessWidget {
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
                               color: Colors.black,
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w800,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
                               letterSpacing: 0.3,
                             ),
                           ),
@@ -1234,7 +1234,7 @@ class _ServiceTableRow extends StatelessWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
-                  fontSize: 12.5,
+                  fontSize: 13,
                   fontWeight: FontWeight.w600,
                   color: AppTheme.heading,
                 ),
@@ -1266,7 +1266,7 @@ class _ServiceTableRow extends StatelessWidget {
               child: Text(
                 formatPrice(usage.lineTotal),
                 style: const TextStyle(
-                  fontSize: 12.5,
+                  fontSize: 13,
                   fontWeight: FontWeight.w700,
                   color: AppTheme.heading,
                 ),
@@ -1549,8 +1549,8 @@ class _InvoiceTile extends StatelessWidget {
                                   overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(
                                     color: AppTheme.heading,
-                                    fontSize: 14.5,
-                                    fontWeight: FontWeight.w800,
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w700,
                                     letterSpacing: -0.1,
                                   ),
                                 ),
@@ -1563,7 +1563,7 @@ class _InvoiceTile extends StatelessWidget {
                                     style: const TextStyle(
                                       color: AppTheme.text,
                                       fontSize: 12,
-                                      fontWeight: FontWeight.w500,
+                                      fontWeight: FontWeight.w400,
                                     ),
                                   ),
                                 ],
@@ -1579,7 +1579,7 @@ class _InvoiceTile extends StatelessWidget {
                                 formatIsoDate(inv.createdAt),
                                 style: const TextStyle(
                                   color: AppTheme.muted,
-                                  fontSize: 11.5,
+                                  fontSize: 12,
                                   fontWeight: FontWeight.w600,
                                 ),
                               ),
@@ -1652,7 +1652,7 @@ class _InvoiceTile extends StatelessWidget {
                                 'Voided: ${inv.voidReason}',
                                 style: const TextStyle(
                                   color: AppTheme.danger,
-                                  fontSize: 11.5,
+                                  fontSize: 12,
                                 ),
                               ),
                           ],
@@ -1700,7 +1700,7 @@ class _PlaceTile extends StatelessWidget {
             style: const TextStyle(
               color: AppTheme.accent,
               fontSize: 8.5,
-              fontWeight: FontWeight.w800,
+              fontWeight: FontWeight.w700,
               letterSpacing: 0.8,
             ),
           ),
@@ -1711,7 +1711,7 @@ class _PlaceTile extends StatelessWidget {
             style: const TextStyle(
               color: AppTheme.sidebarBrandInk,
               fontSize: 16,
-              fontWeight: FontWeight.w800,
+              fontWeight: FontWeight.w700,
               height: 1.1,
             ),
           ),
@@ -1739,8 +1739,8 @@ class _TilePill extends StatelessWidget {
         text,
         style: TextStyle(
           color: color,
-          fontSize: 10.5,
-          fontWeight: FontWeight.w800,
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
         ),
       ),
     );
@@ -1772,7 +1772,7 @@ class _TileFigure extends StatelessWidget {
           label.toUpperCase(),
           style: const TextStyle(
             color: AppTheme.muted,
-            fontSize: 9.5,
+            fontSize: 10,
             fontWeight: FontWeight.w700,
             letterSpacing: 0.6,
           ),
@@ -1783,7 +1783,7 @@ class _TileFigure extends StatelessWidget {
           style: TextStyle(
             color: color ?? AppTheme.heading,
             fontSize: strong ? 17 : 14,
-            fontWeight: strong ? FontWeight.w800 : FontWeight.w600,
+            fontWeight: strong ? FontWeight.w700 : FontWeight.w600,
             letterSpacing: -0.2,
             decoration: strike ? TextDecoration.lineThrough : null,
             fontFeatures: const [FontFeature.tabularFigures()],
@@ -1858,7 +1858,7 @@ class _AdvanceReceiptCard extends StatelessWidget {
                                     receipt.guestName!,
                                     style: const TextStyle(
                                       color: AppTheme.text,
-                                      fontSize: 11.5,
+                                      fontSize: 12,
                                       fontWeight: FontWeight.w600,
                                     ),
                                     overflow: TextOverflow.ellipsis,
@@ -1888,7 +1888,7 @@ class _AdvanceReceiptCard extends StatelessWidget {
                                       style: const TextStyle(
                                         color: AppTheme.sidebarBrandInk,
                                         fontSize: 10,
-                                        fontWeight: FontWeight.w800,
+                                        fontWeight: FontWeight.w700,
                                       ),
                                       overflow: TextOverflow.ellipsis,
                                     ),
@@ -1900,7 +1900,7 @@ class _AdvanceReceiptCard extends StatelessWidget {
                                 formatIsoDate(receipt.createdAt),
                                 style: const TextStyle(
                                   color: AppTheme.muted,
-                                  fontSize: 10.5,
+                                  fontSize: 11,
                                 ),
                               ),
                             ],
@@ -1964,7 +1964,7 @@ class _AdvanceReceiptCard extends StatelessWidget {
                             'Covers it in full',
                             style: TextStyle(
                               color: AppTheme.vacant,
-                              fontWeight: FontWeight.w800,
+                              fontWeight: FontWeight.w700,
                               fontSize: 13,
                             ),
                           ),
@@ -2016,7 +2016,7 @@ class _Figure extends StatelessWidget {
           label,
           style: const TextStyle(
             color: AppTheme.muted,
-            fontSize: 10.5,
+            fontSize: 11,
             fontWeight: FontWeight.w600,
           ),
           overflow: TextOverflow.ellipsis,
@@ -2027,7 +2027,7 @@ class _Figure extends StatelessWidget {
           style: strong
               ? TextStyle(
                   color: color ?? AppTheme.heading,
-                  fontWeight: FontWeight.w800,
+                  fontWeight: FontWeight.w700,
                   fontSize: 15,
                   letterSpacing: -0.2,
                 )
@@ -2750,8 +2750,8 @@ class BillingQueueTable extends StatelessWidget {
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
                               color: Colors.black,
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w800,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
                               letterSpacing: 0.3,
                             ),
                           ),
@@ -2810,7 +2810,7 @@ class _QueueTableFooter extends StatelessWidget {
                 '${rows.length} waiting',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: AppTheme.muted, fontSize: 11.5),
+                style: const TextStyle(color: AppTheme.muted, fontSize: 12),
               ),
             ),
           ),
@@ -2828,7 +2828,7 @@ class _QueueTableFooter extends StatelessWidget {
                 textAlign: TextAlign.right,
                 style: const TextStyle(
                   color: AppTheme.heading,
-                  fontSize: 12.5,
+                  fontSize: 13,
                   fontWeight: FontWeight.w700,
                 ),
               ),
@@ -2880,7 +2880,7 @@ class _QueueTableRow extends StatelessWidget {
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
                                 color: AppTheme.accent,
-                                fontSize: 12.5,
+                                fontSize: 13,
                                 fontWeight: FontWeight.w700,
                               ),
                             )
@@ -2901,7 +2901,7 @@ class _QueueTableRow extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                         color: AppTheme.heading,
-                        fontSize: 12.5,
+                        fontSize: 13,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -3022,8 +3022,8 @@ class ReadyToBillTable extends StatelessWidget {
                             textAlign: c.$3 ? TextAlign.right : TextAlign.left,
                             style: const TextStyle(
                               color: Colors.black,
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w800,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
                               letterSpacing: 0.3,
                             ),
                           ),
@@ -3078,8 +3078,8 @@ class _StayCard extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
                   color: AppTheme.muted,
-                  fontSize: 9.5,
-                  fontWeight: FontWeight.w800,
+                  fontSize: 10,
+                  fontWeight: FontWeight.w700,
                   letterSpacing: 0.4,
                 ),
               ),
@@ -3091,7 +3091,7 @@ class _StayCard extends StatelessWidget {
                 style: TextStyle(
                   color: color ?? AppTheme.text,
                   fontSize: 13,
-                  fontWeight: bold ? FontWeight.w800 : FontWeight.w600,
+                  fontWeight: bold ? FontWeight.w700 : FontWeight.w600,
                 ),
               ),
             ],
@@ -3132,7 +3132,7 @@ class _StayCard extends StatelessWidget {
                         style: TextStyle(
                           color: AppTheme.sidebarBrandInk,
                           fontSize: 8,
-                          fontWeight: FontWeight.w800,
+                          fontWeight: FontWeight.w700,
                         ),
                       ),
                       Text(
@@ -3142,7 +3142,7 @@ class _StayCard extends StatelessWidget {
                         style: const TextStyle(
                           color: AppTheme.sidebarBrandInk,
                           fontSize: 15,
-                          fontWeight: FontWeight.w800,
+                          fontWeight: FontWeight.w700,
                         ),
                       ),
                     ],
@@ -3187,7 +3187,7 @@ class _StayCard extends StatelessWidget {
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
                                 color: AppTheme.text,
-                                fontSize: 11.5,
+                                fontSize: 12,
                               ),
                             ),
                           ),
@@ -3282,7 +3282,7 @@ class _ReadyToBillRow extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                       color: AppTheme.heading,
-                      fontSize: 12.5,
+                      fontSize: 13,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
@@ -3327,8 +3327,8 @@ class _ReadyToBillRow extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                         color: AppTheme.sidebarBrandInk,
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w800,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                   ),
@@ -3365,7 +3365,7 @@ class _ReadyToBillRow extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                       color: AppTheme.text,
-                      fontSize: 11.5,
+                      fontSize: 12,
                     ),
                   ),
                   Text(
@@ -3399,7 +3399,7 @@ class _ReadyToBillRow extends StatelessWidget {
             formatPrice(stay.balanceDue),
             bold: true,
             color: const Color(0xFFB8741A),
-            fontSize: 13.5,
+            fontSize: 14,
           ),
           TableCol(
             width: ReadyToBillTable._actionWidth,
@@ -3444,7 +3444,7 @@ class _ReadyToBillRow extends StatelessWidget {
           style: TextStyle(
             color: color,
             fontSize: fontSize,
-            fontWeight: bold ? FontWeight.w800 : FontWeight.w600,
+            fontWeight: bold ? FontWeight.w700 : FontWeight.w600,
           ),
         ),
       ),
@@ -3575,7 +3575,7 @@ class _ReadyToBillFooter extends StatelessWidget {
           style: TextStyle(
             color: color,
             fontSize: strong ? 13 : 12,
-            fontWeight: strong ? FontWeight.w800 : FontWeight.w600,
+            fontWeight: strong ? FontWeight.w700 : FontWeight.w600,
           ),
         ),
       ),
@@ -3605,7 +3605,7 @@ class _ReadyToBillFooter extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
                   color: AppTheme.heading,
-                  fontSize: 11.5,
+                  fontSize: 12,
                   fontWeight: FontWeight.w600,
                 ),
               ),
@@ -3762,8 +3762,8 @@ class BillingInvoiceTable extends StatelessWidget {
                                 : TextAlign.left,
                             style: const TextStyle(
                               color: Colors.black,
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w800,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
                               letterSpacing: 0.3,
                             ),
                           ),
@@ -3826,7 +3826,7 @@ class _InvoiceTableFooter extends StatelessWidget {
                 '(void bills not counted)',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: AppTheme.muted, fontSize: 11.5),
+                style: const TextStyle(color: AppTheme.muted, fontSize: 12),
               ),
             ),
           ),
@@ -3844,7 +3844,7 @@ class _InvoiceTableFooter extends StatelessWidget {
                 textAlign: TextAlign.right,
                 style: const TextStyle(
                   color: AppTheme.heading,
-                  fontSize: 12.5,
+                  fontSize: 13,
                   fontWeight: FontWeight.w700,
                 ),
               ),
@@ -3892,7 +3892,7 @@ class _InvoiceTableRow extends StatelessWidget {
         overflow: TextOverflow.ellipsis,
         style: const TextStyle(
           color: AppTheme.heading,
-          fontSize: 10.5,
+          fontSize: 11,
           fontWeight: FontWeight.w700,
         ),
       ),
@@ -3944,7 +3944,7 @@ class _InvoiceTableRow extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
                           color: AppTheme.heading,
-                          fontSize: 11.5,
+                          fontSize: 12,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
@@ -4011,7 +4011,7 @@ class _InvoiceTableRow extends StatelessWidget {
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
                                   color: AppTheme.danger,
-                                  fontSize: 11.5,
+                                  fontSize: 12,
                                   fontWeight: FontWeight.w700,
                                 ),
                               )
@@ -4034,7 +4034,7 @@ class _InvoiceTableRow extends StatelessWidget {
                         textAlign: TextAlign.right,
                         style: const TextStyle(
                           color: AppTheme.heading,
-                          fontSize: 12.5,
+                          fontSize: 13,
                           fontWeight: FontWeight.w700,
                         ),
                       ),

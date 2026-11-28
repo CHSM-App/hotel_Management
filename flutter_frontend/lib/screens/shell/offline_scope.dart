@@ -49,7 +49,7 @@ class OfflineScope extends ConsumerWidget {
               Expanded(
                 child: Text(
                   'This section is unavailable offline. $when',
-                  style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: Color(0xFFB45309)),
+                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFFB45309)),
                 ),
               ),
             ],

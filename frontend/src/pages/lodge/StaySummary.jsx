@@ -23,6 +23,7 @@ import {
   formatLateBy,
   idProofLabel,
   outstandingBeforeTax,
+  formatCheckOutLong,
 } from './stayFormat';
 
 const formatNightDate = (key) =>
@@ -162,7 +163,7 @@ export default function StaySummary({ booking, idProofError = '', onViewIdProof,
           <div className="stay-summary__hero-dates">
             <CalendarIcon />
             <span>
-              {formatDateLong(booking.checkInDate)} – {formatDateLong(booking.checkOutDate)}
+              {formatDateLong(booking.checkInDate)} – {formatCheckOutLong(booking.checkOutDate)}
               {nights > 0 && <small>{nights} {nights === 1 ? 'night' : 'nights'}</small>}
             </span>
           </div>
@@ -221,7 +222,7 @@ export default function StaySummary({ booking, idProofError = '', onViewIdProof,
               label="Dates"
               value={
                 <>
-                  {formatDateLong(booking.checkInDate)} – {formatDateLong(booking.checkOutDate)}
+                  {formatDateLong(booking.checkInDate)} – {formatCheckOutLong(booking.checkOutDate)}
                   {nights > 0 && <span className="stay-summary__fact-muted"> · {nights} {nights === 1 ? 'night' : 'nights'}</span>}
                 </>
               }

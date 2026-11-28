@@ -62,7 +62,7 @@ class _CustomersScreenState extends ConsumerState<CustomersScreen> {
       child: Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(AppTheme.s16, AppTheme.s8, AppTheme.s16, AppTheme.s8),
+          padding: PillTabs.stripPadding(context, top: AppTheme.s8, bottom: AppTheme.s8),
           child: _CustomerSubTabs(
             selected: _tab,
             feedbackCount: state.feedback?.totals.count,
@@ -263,6 +263,7 @@ class _CustomerSubTabs extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return PillTabs(
+      inset: AppTheme.gutter(context),
       selected: selected,
       onSelect: onSelect,
       tabs: [
@@ -343,7 +344,7 @@ class _StatTile extends StatelessWidget {
                   value,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: AppTheme.heading, fontSize: web ? 22 : 15, fontWeight: web ? FontWeight.w700 : FontWeight.w800),
+                  style: TextStyle(color: AppTheme.heading, fontSize: web ? 22 : 15, fontWeight: web ? FontWeight.w700 : FontWeight.w700),
                 ),
                 Text(
                   web ? label.toUpperCase() : label,
@@ -352,7 +353,7 @@ class _StatTile extends StatelessWidget {
                   style: TextStyle(
                     color: AppTheme.muted,
                     fontSize: web ? 10.5 : 10,
-                    fontWeight: web ? FontWeight.w600 : FontWeight.w500,
+                    fontWeight: web ? FontWeight.w600 : FontWeight.w400,
                     letterSpacing: web ? 0.4 : 0,
                   ),
                 ),
@@ -423,7 +424,7 @@ class _SummaryStrip extends StatelessWidget {
   Widget build(BuildContext context) {
     return Text(
       '$count customer${count == 1 ? '' : 's'}',
-      style: const TextStyle(color: AppTheme.muted, fontSize: 12.5, fontWeight: FontWeight.w500),
+      style: const TextStyle(color: AppTheme.muted, fontSize: 13, fontWeight: FontWeight.w400),
     );
   }
 }
@@ -508,8 +509,8 @@ class _CustomerTable extends StatelessWidget {
                               textAlign: c.align,
                               style: const TextStyle(
                                 color: Colors.black,
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.w800,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
                                 letterSpacing: 0.3,
                               ),
                             ),
@@ -580,7 +581,7 @@ class _CustomerTableRow extends StatelessWidget {
                               customer.marketingOptIn ? 'Opted in' : 'Opted out',
                               style: TextStyle(
                                 color: customer.marketingOptIn ? AppTheme.checkout : AppTheme.muted,
-                                fontSize: 10.5,
+                                fontSize: 11,
                                 fontWeight: FontWeight.w700,
                               ),
                             ),
@@ -593,7 +594,7 @@ class _CustomerTableRow extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             color: AppTheme.text,
-                            fontSize: 12.5,
+                            fontSize: 13,
                             fontWeight: c.key == 'name' ? FontWeight.w600 : FontWeight.w400,
                           ),
                         ),
@@ -698,7 +699,7 @@ class _CustomerCard extends StatelessWidget {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Text(customer.name, style: Theme.of(context).textTheme.titleSmall, maxLines: 1, overflow: TextOverflow.ellipsis),
-                          Text(customer.phone, style: const TextStyle(color: AppTheme.muted, fontSize: 11.5), maxLines: 1, overflow: TextOverflow.ellipsis),
+                          Text(customer.phone, style: const TextStyle(color: AppTheme.muted, fontSize: 12), maxLines: 1, overflow: TextOverflow.ellipsis),
                         ],
                       ),
                     ),
@@ -708,7 +709,7 @@ class _CustomerCard extends StatelessWidget {
                       decoration: BoxDecoration(color: AppTheme.accent.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(999)),
                       child: Text(
                         formatPrice(customer.totalSpend),
-                        style: const TextStyle(color: AppTheme.accent, fontSize: 11, fontWeight: FontWeight.w800),
+                        style: const TextStyle(color: AppTheme.accent, fontSize: 11, fontWeight: FontWeight.w700),
                       ),
                     ),
                   ],
@@ -736,7 +737,7 @@ class _CustomerCard extends StatelessWidget {
                         customer.marketingOptIn ? 'Opted in' : 'Opted out',
                         style: TextStyle(
                           color: customer.marketingOptIn ? AppTheme.checkout : AppTheme.muted,
-                          fontSize: 10.5,
+                          fontSize: 11,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
@@ -780,7 +781,7 @@ class _Field extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(label, style: const TextStyle(color: AppTheme.muted, fontSize: 10.5, fontWeight: FontWeight.w600), maxLines: 1, overflow: TextOverflow.ellipsis),
+        Text(label, style: const TextStyle(color: AppTheme.muted, fontSize: 11, fontWeight: FontWeight.w600), maxLines: 1, overflow: TextOverflow.ellipsis),
         const SizedBox(height: 1),
         Text(
           value,

@@ -57,15 +57,15 @@ class _Banner extends StatelessWidget {
                     title,
                     style: TextStyle(
                       color: ink,
-                      fontWeight: FontWeight.w800,
-                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 14,
                     ),
                   ),
                   if (body != null) ...[
                     const SizedBox(height: 2),
                     Text(
                       body!,
-                      style: TextStyle(color: ink, fontSize: 12.5, height: 1.35),
+                      style: TextStyle(color: ink, fontSize: 13, height: 1.35),
                     ),
                   ],
                 ],
@@ -202,8 +202,8 @@ class PastBookingPanel extends StatelessWidget {
                 '${formatPrice(due)} due',
                 style: const TextStyle(
                   color: AppTheme.checkout,
-                  fontWeight: FontWeight.w800,
-                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                  fontSize: 13,
                 ),
               ),
           ],

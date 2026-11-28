@@ -26,11 +26,13 @@ import '../../widgets/id_proof_fields.dart';
 import '../../widgets/neu.dart';
 import '../../widgets/payment_row.dart';
 import '../rooms/room_form_pieces.dart';
+import '../../widgets/pending_credit_notice.dart';
 import '../theme.dart';
 import 'advance_receipt_screen.dart';
 import 'billed_edit_panels.dart';
 import 'booking_actions.dart';
 import 'check_in_room_status.dart';
+import 'id_proof_viewer_screen.dart';
 
 /// Aliases onto the shared widgets in widgets/id_proof_fields.dart, kept so
 /// every call site below reads exactly as it did before the pieces moved out
@@ -140,6 +142,15 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
   final _nameFieldKey = GlobalKey();
   Timer? _nameSearchDebounce;
   List<GuestMatch> _nameMatches = [];
+
+  // The same suggestions, offered from the mobile box once three digits are in.
+  final _phoneLink = LayerLink();
+  final _phonePortal = OverlayPortalController();
+  final _phoneFieldKey = GlobalKey();
+  List<GuestMatch> _phoneMatches = [];
+  Timer? _phoneSearchDebounce;
+  int _phoneSearchToken = 0;
+  String _phonePicked = '';
   GuestMatch?
   _pickedGuest; // stays/revenue line under the name, while still theirs
   int _nameSearchToken = 0;
@@ -515,7 +526,10 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
     if (paid.isEmpty) return null;
     final problem = paymentLinesError(paid);
     if (problem != null) return problem;
-    final quoteTotal = ref.read(bookingViewModelProvider).quote?.totalPrice;
+    final s = ref.read(bookingViewModelProvider);
+    // An open-ended stay has no total yet, so there is nothing to cap against.
+    if (s.openEnded) return null;
+    final quoteTotal = s.quote?.totalPrice;
     if (quoteTotal == null) return null;
     final total = sumPayments(paid);
     if (total > quoteTotal) {
@@ -572,6 +586,7 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
               idProofType: g.idProofType,
               idProofNumber: g.idProofNumber ?? '',
               isChild: g.isChild,
+              hasDocument: g.hasIdProofDocument,
             ),
           ),
         );
@@ -767,6 +782,7 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
     _scrollController.dispose();
     _nameSearchDebounce?.cancel();
     _name.dispose();
+    _phoneSearchDebounce?.cancel();
     _phone.dispose();
     _idProofNumber.dispose();
     super.dispose();
@@ -815,8 +831,101 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
     });
   }
 
+  /// The mobile box: re-derive its error as before, and offer the guests whose number starts like this.
+  void _onPhoneTyped(String value) {
+    setState(() {});
+    _phoneSearchDebounce?.cancel();
+    final term = value.trim();
+    if (term.length < 3 || term == _phonePicked) {
+      _phoneMatches = [];
+      _phonePortal.hide();
+      return;
+    }
+    final token = ++_phoneSearchToken;
+    _phoneSearchDebounce = Timer(const Duration(milliseconds: 250), () async {
+      final matches = await ref.read(bookingViewModelProvider.notifier).searchGuests(term);
+      // A later keystroke owns the list; an answer to a number already typed past is dropped.
+      if (!mounted || token != _phoneSearchToken) return;
+      setState(() => _phoneMatches = matches);
+      if (matches.isNotEmpty) {
+        _phonePortal.show();
+      } else {
+        _phonePortal.hide();
+      }
+    });
+  }
+
+  /// The Mobile field with its suggestion list, laid out like the name field's.
+  Widget _phoneSuggestField() {
+    return CompositedTransformTarget(
+      link: _phoneLink,
+      child: OverlayPortal(
+        controller: _phonePortal,
+        overlayChildBuilder: (context) {
+          final box = _phoneFieldKey.currentContext?.findRenderObject() as RenderBox?;
+          final width = box?.size.width ?? 280;
+          return Stack(
+            children: [
+              Positioned.fill(
+                child: GestureDetector(behavior: HitTestBehavior.translucent, onTap: _phonePortal.hide),
+              ),
+              CompositedTransformFollower(
+                link: _phoneLink,
+                showWhenUnlinked: false,
+                targetAnchor: Alignment.bottomLeft,
+                followerAnchor: Alignment.topLeft,
+                offset: const Offset(0, AppTheme.s4),
+                child: Align(
+                  alignment: Alignment.topLeft,
+                  child: Material(
+                    color: Colors.transparent,
+                    child: SizedBox(
+                      width: width,
+                      child: _GuestSuggestions(matches: _phoneMatches, onPick: _pickGuest),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
+        child: KeyedSubtree(
+          key: _phoneFieldKey,
+          child: NeuField(
+            key: _phoneKey,
+            controller: _phone,
+            label: 'Mobile',
+            hint: '10-digit mobile',
+            keyboardType: TextInputType.phone,
+            maxLength: 10,
+            required: true,
+            errorText: _phoneError,
+            onChanged: _onPhoneTyped,
+            dense: true,
+            onTap: () {
+              if (_phoneMatches.isNotEmpty) _phonePortal.show();
+            },
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// The stay holding a stored ID scan for the primary guest, if any.
+  int? get _storedIdBookingId {
+    final edit = widget.editBooking;
+    if (edit != null) return edit.hasIdProofDocument ? edit.id : null;
+    final g = _pickedGuest;
+    return (g != null && g.hasIdProofDocument && _idFieldsPickedFor == g.name)
+        ? g.bookingId
+        : null;
+  }
+
   void _pickGuest(GuestMatch guest) {
     _namePicked = guest.name;
+    _phonePicked = guest.phone ?? '';
+    _phonePortal.hide();
+    _phoneMatches = [];
     _namePortal.hide();
     setState(() {
       _nameMatches = [];
@@ -1324,7 +1433,7 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
       const Text(
         'Moving either date re-prices the stay and re-checks the room for '
         'those nights.',
-        style: TextStyle(color: AppTheme.muted, fontSize: 11.5),
+        style: TextStyle(color: AppTheme.muted, fontSize: 12),
       ),
     ],
 
@@ -1353,7 +1462,7 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
                   : '${MultiRoomLogic.pickedRoomIds(state).length} selected',
               style: const TextStyle(
                 color: AppTheme.muted,
-                fontSize: 11.5,
+                fontSize: 12,
                 fontWeight: FontWeight.w600,
               ),
             ),
@@ -1519,7 +1628,7 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
                 style: const TextStyle(
                   color: AppTheme.heading,
                   fontSize: 16,
-                  fontWeight: FontWeight.w800,
+                  fontWeight: FontWeight.w700,
                   letterSpacing: -0.2,
                 ),
               ),
@@ -1543,7 +1652,10 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
               final split = constraints.maxWidth >= 1100;
               _syncPastWindow(state);
               final desktop = AppTheme.isDesktop(context);
-              final autoTotal = state.quote?.totalPrice;
+              // No check-out yet: default to one night plus the extras ticked.
+              final autoTotal = state.openEnded
+                  ? state.quote?.nightlyRate
+                  : state.quote?.totalPrice;
               if (_advanceAuto &&
                   !_advanceTyped &&
                   !_editing &&
@@ -1746,7 +1858,7 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
                           'these below once a room is picked, if it offers them.',
                           style: const TextStyle(
                             color: AppTheme.text,
-                            fontSize: 12.5,
+                            fontSize: 13,
                           ),
                         ),
                       ),
@@ -2151,18 +2263,7 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
                                                       ),
                                                     ),
                                             ),
-                                            NeuField(
-                                              key: _phoneKey,
-                                              controller: _phone,
-                                              label: 'Mobile',
-                                              hint: '10-digit mobile',
-                                              keyboardType: TextInputType.phone,
-                                              maxLength: 10,
-                                              required: true,
-                                              errorText: _phoneError,
-                                              onChanged: (_) => setState(() {}),
-                                              dense: true,
-                                            ),
+                                            _phoneSuggestField(),
                                           ],
                                           type: _idProofType,
                                           number: _idProofNumber,
@@ -2178,6 +2279,18 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
                                           file: _idProofFile,
                                           onFile: (f) =>
                                               setState(() => _idProofFile = f),
+                                          // The stored scan: the stay being edited, or
+                                          // the last stay of the guest just picked.
+                                          onViewStored: _storedIdBookingId == null
+                                              ? null
+                                              : () => openBookingIdProof(
+                                                  context,
+                                                  ref,
+                                                  _storedIdBookingId!,
+                                                  title: _name.text.trim().isEmpty
+                                                      ? 'ID proof'
+                                                      : 'ID proof · ${_name.text.trim()}',
+                                                ),
                                         ),
                                       );
                                       // With more adults below, the primary row can
@@ -2202,6 +2315,11 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
                                         ],
                                       );
                                     },
+                                  ),
+                                  // Across the whole guest card, not squeezed beside the Mobile field.
+                                  Padding(
+                                    padding: const EdgeInsets.only(top: AppTheme.s8),
+                                    child: PendingCreditNotice(phone: _phone.text),
                                   ),
                                   if (_pickedGuest != null)
                                     Padding(
@@ -2242,6 +2360,7 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
                                 child: _GuestCard(
                                   key: ObjectKey(_guests[i]),
                                   guest: _guests[i],
+                                  bookingId: widget.editBooking?.id,
                                   index: i,
                                   onRemove: () {
                                     setState(() => _guests.removeAt(i));
@@ -2275,6 +2394,7 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
                                   ),
                                   child: _GuestCard(
                                     guest: _guests[i],
+                                    bookingId: widget.editBooking?.id,
                                     index: i,
                                     optionalName: true,
                                     onRemove: () {
@@ -2528,7 +2648,7 @@ class _SectionLabel extends StatelessWidget {
             style: TextStyle(
               color: number != null ? AppTheme.navbar : AppTheme.text,
               fontSize: RoomyForm.fs(context, number != null ? 14.5 : 12),
-              fontWeight: FontWeight.w800,
+              fontWeight: FontWeight.w700,
               letterSpacing: 0.4,
             ),
           ),
@@ -2545,7 +2665,7 @@ class _SectionLabel extends StatelessWidget {
               trailing!,
               style: TextStyle(
                 color: trailingFull ? AppTheme.vacant : AppTheme.accent,
-                fontSize: 11.5,
+                fontSize: 12,
                 fontWeight: FontWeight.w700,
               ),
             ),
@@ -3542,7 +3662,7 @@ class _RoomOption extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
                   color: AppTheme.heading,
-                  fontSize: 13.5,
+                  fontSize: 14,
                   fontWeight: FontWeight.w600,
                 ),
               ),
@@ -3568,7 +3688,7 @@ class _RoomOption extends StatelessWidget {
             '${formatPrice(price)}/night',
             style: TextStyle(
               color: selected ? AppTheme.accent : AppTheme.text,
-              fontSize: 11.5,
+              fontSize: 12,
               fontWeight: FontWeight.w700,
             ),
           ),
@@ -3756,7 +3876,7 @@ class _RoomSearchBox extends StatelessWidget {
                 isDense: true,
                 border: InputBorder.none,
                 hintText: 'Search by room number, type or floor',
-                hintStyle: TextStyle(color: AppTheme.muted, fontSize: 12.5),
+                hintStyle: TextStyle(color: AppTheme.muted, fontSize: 13),
                 contentPadding: EdgeInsets.symmetric(vertical: 10),
               ),
             ),
@@ -3858,7 +3978,7 @@ class _RoomGroup extends StatelessWidget {
                   text: title,
                   style: const TextStyle(
                     color: AppTheme.heading,
-                    fontSize: 12.5,
+                    fontSize: 13,
                     fontWeight: FontWeight.w700,
                   ),
                   children: [
@@ -3867,7 +3987,7 @@ class _RoomGroup extends StatelessWidget {
                       style: const TextStyle(
                         color: AppTheme.muted,
                         fontSize: 11,
-                        fontWeight: FontWeight.w500,
+                        fontWeight: FontWeight.w400,
                       ),
                     ),
                   ],
@@ -4338,7 +4458,7 @@ class _ExtraRoomBedPicker extends ConsumerWidget {
           const SizedBox(height: AppTheme.s4),
           Text(
             '${formatPrice(data.pricePerNight)}/bed/night — pick as many as the party needs.',
-            style: const TextStyle(color: AppTheme.muted, fontSize: 11.5),
+            style: const TextStyle(color: AppTheme.muted, fontSize: 12),
           ),
           const SizedBox(height: AppTheme.s4),
           Wrap(
@@ -4511,7 +4631,7 @@ class _BedPicker extends ConsumerWidget {
             const SizedBox(height: AppTheme.s4),
             Text(
               '${formatPrice(data.pricePerNight)}/bed/night — pick as many as the party needs.',
-              style: const TextStyle(color: AppTheme.muted, fontSize: 11.5),
+              style: const TextStyle(color: AppTheme.muted, fontSize: 12),
             ),
             const SizedBox(height: AppTheme.s4),
             Wrap(
@@ -4594,7 +4714,7 @@ class _BedChoiceChip extends StatelessWidget {
               style: const TextStyle(
                 color: Colors.white,
                 fontWeight: FontWeight.w700,
-                fontSize: 12.5,
+                fontSize: 13,
               ),
             ),
             if (AppTheme.isDesktop(context)) const SizedBox(width: 8),
@@ -4602,7 +4722,7 @@ class _BedChoiceChip extends StatelessWidget {
               sublabel,
               style: const TextStyle(
                 color: Colors.white,
-                fontSize: 10.5,
+                fontSize: 11,
                 fontWeight: FontWeight.w600,
               ),
             ),
@@ -4652,8 +4772,8 @@ class _Chip extends StatelessWidget {
             label,
             style: TextStyle(
               color: accent ? Colors.white : AppTheme.text,
-              fontSize: 11.5,
-              fontWeight: accent ? FontWeight.w700 : FontWeight.w500,
+              fontSize: 12,
+              fontWeight: accent ? FontWeight.w700 : FontWeight.w400,
             ),
           ),
         ],
@@ -4861,7 +4981,7 @@ class _CapacityBanner extends StatelessWidget {
               message,
               style: const TextStyle(
                 color: AppTheme.warningInk,
-                fontSize: 12.5,
+                fontSize: 13,
                 fontWeight: FontWeight.w600,
               ),
             ),
@@ -4915,7 +5035,7 @@ class _PartyCounts extends StatelessWidget {
               label,
               style: const TextStyle(
                 color: AppTheme.heading,
-                fontSize: 13.5,
+                fontSize: 14,
                 fontWeight: FontWeight.w600,
               ),
             ),
@@ -4991,7 +5111,7 @@ class _PartyCounts extends StatelessWidget {
                 const SizedBox(height: 2),
                 Text(
                   'Including the primary guest · $split',
-                  style: const TextStyle(color: AppTheme.muted, fontSize: 11.5),
+                  style: const TextStyle(color: AppTheme.muted, fontSize: 12),
                 ),
               ],
             ),
@@ -5095,7 +5215,7 @@ class _Stepper extends StatelessWidget {
           '$value',
           style: const TextStyle(
             color: AppTheme.heading,
-            fontWeight: FontWeight.w500,
+            fontWeight: FontWeight.w400,
           ),
         ),
         IconButton(
@@ -5361,7 +5481,7 @@ class _QuoteCard extends ConsumerWidget {
                   style: const TextStyle(
                     color: AppTheme.accent,
                     fontSize: 15,
-                    fontWeight: FontWeight.w800,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
               ],
@@ -5527,7 +5647,7 @@ class _GuestStatPill extends StatelessWidget {
             TextSpan(text: '$label  '),
             TextSpan(
               text: value,
-              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
             ),
           ],
         ),
@@ -5580,7 +5700,7 @@ class _GuestSuggestions extends StatelessWidget {
                       ].join(' · '),
                       style: const TextStyle(
                         color: AppTheme.muted,
-                        fontSize: 11.5,
+                        fontSize: 12,
                       ),
                     ),
                     if (guest.hasIdProofDocument) ...[
@@ -5589,7 +5709,7 @@ class _GuestSuggestions extends StatelessWidget {
                         '${kIdProofTypes[guest.idProofType] ?? guest.idProofType ?? 'ID'} on file',
                         style: const TextStyle(
                           color: AppTheme.accent,
-                          fontSize: 11.5,
+                          fontSize: 12,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
@@ -5633,7 +5753,7 @@ class _GuestDeleteButton extends StatelessWidget {
   );
 }
 
-class _GuestCard extends StatefulWidget {
+class _GuestCard extends ConsumerStatefulWidget {
   final GuestDraft guest;
   final int index;
   final VoidCallback onRemove;
@@ -5649,13 +5769,17 @@ class _GuestCard extends StatefulWidget {
     required this.onRemove,
     required this.onChanged,
     this.optionalName = false,
+    this.bookingId,
   });
 
+  /// The stay being edited — where a co-guest's stored ID scan is read from.
+  final int? bookingId;
+
   @override
-  State<_GuestCard> createState() => _GuestCardState();
+  ConsumerState<_GuestCard> createState() => _GuestCardState();
 }
 
-class _GuestCardState extends State<_GuestCard> {
+class _GuestCardState extends ConsumerState<_GuestCard> {
   late final _name = TextEditingController(text: widget.guest.name);
   late final _phone = TextEditingController(text: widget.guest.phone);
   late final _number = TextEditingController(text: widget.guest.idProofNumber);
@@ -5728,6 +5852,17 @@ class _GuestCardState extends State<_GuestCard> {
               setState(() => widget.guest.idProofFile = f);
               widget.onChanged();
             },
+            onViewStored: (widget.bookingId != null &&
+                    widget.guest.id != null &&
+                    widget.guest.hasDocument)
+                ? () => openBookingIdProof(
+                    context,
+                    ref,
+                    widget.bookingId!,
+                    guestId: widget.guest.id,
+                    title: 'ID proof · ${widget.guest.name}',
+                  )
+                : null,
           );
           if (!wide) return fields;
           return Row(
@@ -6027,8 +6162,8 @@ class _SummaryHeading extends StatelessWidget {
             'PRICE SUMMARY',
             style: TextStyle(
               color: AppTheme.navbar,
-              fontSize: 13.5,
-              fontWeight: FontWeight.w800,
+              fontSize: 14,
+              fontWeight: FontWeight.w700,
               letterSpacing: 0.6,
             ),
           ),

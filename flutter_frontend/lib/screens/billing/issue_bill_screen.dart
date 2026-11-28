@@ -5,10 +5,13 @@ import '../../domain/models/booking.dart';
 import '../../domain/models/invoice.dart';
 import '../../presentation/providers/view_model_provider.dart';
 import '../../presentation/view_models/billing_viewmodel.dart';
+import '../../core/network/dio_provider.dart';
+import '../../widgets/extra_charges_editor.dart';
 import '../../widgets/format.dart';
 import '../../widgets/neu.dart';
 import '../../widgets/payment_row.dart';
 import '../theme.dart';
+import 'bill_credit_section.dart';
 import 'bill_receipt_screen.dart';
 
 /// "4h 8m late" / "35 min late" / "on time" — mirrors the web screen's own
@@ -52,7 +55,7 @@ class IssueBillScreen extends ConsumerWidget {
               style: TextStyle(
                 color: AppTheme.heading,
                 fontSize: 16,
-                fontWeight: FontWeight.w800,
+                fontWeight: FontWeight.w700,
                 letterSpacing: -0.2,
               ),
             ),
@@ -67,7 +70,7 @@ class IssueBillScreen extends ConsumerWidget {
                 style: const TextStyle(
                   color: AppTheme.muted,
                   fontSize: 12,
-                  fontWeight: FontWeight.w500,
+                  fontWeight: FontWeight.w400,
                 ),
               ),
           ],
@@ -223,6 +226,9 @@ class _Body extends ConsumerWidget {
                         value: preview.lateCheckoutCharge,
                       ),
 
+                    for (final c in preview.extraCharges)
+                      _Row(label: c.label, value: c.amount),
+
                     if ((amounts?.foodSubtotal ?? 0) > 0)
                       _Row(label: 'Food', value: amounts!.foodSubtotal),
 
@@ -356,7 +362,7 @@ class _Body extends ConsumerWidget {
                             style: TextStyle(
                               color: AppTheme.sidebarBrandInk,
                               fontSize: 11,
-                              fontWeight: FontWeight.w800,
+                              fontWeight: FontWeight.w700,
                               letterSpacing: 0.6,
                             ),
                           ),
@@ -365,7 +371,7 @@ class _Body extends ConsumerWidget {
                             formatPrice(preview.balanceDue),
                             style: const TextStyle(
                               color: AppTheme.sidebarBrandInk,
-                              fontWeight: FontWeight.w800,
+                              fontWeight: FontWeight.w700,
                               fontSize: 17,
                               letterSpacing: -0.3,
                             ),
@@ -400,7 +406,7 @@ class _Body extends ConsumerWidget {
                 color: state.includeLateCheckout
                     ? AppTheme.heading
                     : AppTheme.muted,
-                fontWeight: FontWeight.w800,
+                fontWeight: FontWeight.w700,
                 fontSize: 15,
                 decoration: state.includeLateCheckout
                     ? null
@@ -435,10 +441,18 @@ class _Body extends ConsumerWidget {
                     ? "Taxed at the room's own rate."
                     : 'Not charged. Stays on record as '
                           '${lateCheckoutLabel(preview.lateCheckoutMinutes)}.',
-                style: const TextStyle(color: AppTheme.muted, fontSize: 11.5),
+                style: const TextStyle(color: AppTheme.muted, fontSize: 12),
               ),
             ],
           ),
+        ],
+
+        // ── Free-text extras ("Extra 1 hour", ₹500) ─────────────────────────
+        // Billed as part of the room, so taxed at the room's rate. Not offered
+        // when one room of several leaves alone — that part-bill can't carry it.
+        if (state.canDiscount) ...[
+          const SizedBox(height: AppTheme.s12),
+          ExtraChargesCard(state: state, vm: vm),
         ],
 
         // ── The guest who left early ────────────────────────────────────────
@@ -459,6 +473,9 @@ class _Body extends ConsumerWidget {
           const SizedBox(height: AppTheme.s12),
           DiscountSection(state: state),
         ],
+
+        // Pay later is decided before the payment rows: what goes on credit sets what is left to collect.
+        BillCreditSection(state: state),
 
         // ── How it was paid ─────────────────────────────────────────────────
         const SizedBox(height: AppTheme.s16),
@@ -494,7 +511,7 @@ class _Body extends ConsumerWidget {
                   : '${formatPrice(state.balanceDue)} due',
               style: TextStyle(
                 color: state.nothingDue ? AppTheme.vacant : AppTheme.accent,
-                fontSize: 12.5,
+                fontSize: 13,
                 fontWeight: FontWeight.w700,
               ),
             ),
@@ -507,14 +524,14 @@ class _Body extends ConsumerWidget {
             state.nothingDue
                 ? 'The advance covers this bill — issue it as it stands.'
                 : 'Choose the payment type for each amount taken.',
-            style: const TextStyle(color: AppTheme.muted, fontSize: 11.5),
+            style: const TextStyle(color: AppTheme.muted, fontSize: 12),
           ),
         ),
         const SizedBox(height: AppTheme.s8),
         // No rows at all when nothing is due — the desk has nothing to
         // record, and a set of payment rows sitting empty under a line
         // saying there is nothing to collect is a form contradicting itself.
-        if (!state.nothingDue) _PaymentRows(state: state),
+        if (!state.nothingToPay) _PaymentRows(state: state),
 
         const SizedBox(height: AppTheme.s16),
         if (state.error != null) ...[
@@ -598,8 +615,8 @@ class _BillHero extends StatelessWidget {
                       .toUpperCase(),
                   style: const TextStyle(
                     color: AppTheme.muted,
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w800,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
                     letterSpacing: 0.8,
                   ),
                   overflow: TextOverflow.ellipsis,
@@ -671,7 +688,7 @@ class _BillHero extends StatelessWidget {
                     'GRAND TOTAL',
                     style: TextStyle(
                       color: AppTheme.muted,
-                      fontSize: 9.5,
+                      fontSize: 10,
                       fontWeight: FontWeight.w700,
                       letterSpacing: 0.6,
                     ),
@@ -681,7 +698,7 @@ class _BillHero extends StatelessWidget {
                     style: const TextStyle(
                       color: AppTheme.heading,
                       fontSize: 20,
-                      fontWeight: FontWeight.w800,
+                      fontWeight: FontWeight.w700,
                       letterSpacing: -0.4,
                     ),
                   ),
@@ -719,21 +736,29 @@ class _IssueBar extends ConsumerWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
-                'BALANCE DUE',
-                style: TextStyle(
+              Text(
+                // With credit the figure that matters at the counter is what
+                // is taken now, or the amount going on account.
+                state.creditAmount > 0
+                    ? (state.nothingToPay ? 'ON CREDIT' : 'COLLECT NOW')
+                    : 'BALANCE DUE',
+                style: const TextStyle(
                   color: AppTheme.muted,
-                  fontSize: 9.5,
+                  fontSize: 10,
                   fontWeight: FontWeight.w700,
                   letterSpacing: 0.6,
                 ),
               ),
               Text(
-                formatPrice(preview.balanceDue),
+                formatPrice(
+                  state.creditAmount > 0
+                      ? (state.nothingToPay ? state.creditAmount : state.payDue)
+                      : preview.balanceDue,
+                ),
                 style: const TextStyle(
                   color: AppTheme.heading,
                   fontSize: 18,
-                  fontWeight: FontWeight.w800,
+                  fontWeight: FontWeight.w700,
                   letterSpacing: -0.3,
                 ),
               ),
@@ -901,11 +926,7 @@ class _IssueBar extends ConsumerWidget {
                           color: Colors.white,
                         ),
                         const SizedBox(width: 8),
-                        Text(
-                          state.settle == null
-                              ? 'Issue bill'
-                              : 'Collect & check out',
-                        ),
+                        Text(state.actionLabel(checkout: state.settle != null)),
                       ],
                     ),
             ),
@@ -918,6 +939,33 @@ class _IssueBar extends ConsumerWidget {
 
 /// A compact titled panel: a coloured icon badge, a title with a one-line
 /// subtitle, an optional figure on the right, then its controls underneath.
+/// The desk's own free-text charges on a bill, as a card — see [ExtraChargesEditor].
+/// Changing them re-prices through the server (see setExtraCharges).
+class ExtraChargesCard extends ConsumerWidget {
+  final BillingState state;
+  final BillingViewModel vm;
+
+  const ExtraChargesCard({super.key, required this.state, required this.vm});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return _PanelCard(
+      icon: Icons.add_circle_outline_rounded,
+      iconColor: AppTheme.checkout,
+      title: 'Extra charges',
+      subtitle: 'e.g. extra hour, extra bed — taxed with the bill',
+      children: [
+        ExtraChargesEditor(
+          charges: state.extraCharges,
+          busy: state.previewing,
+          onChanged: vm.setExtraCharges,
+          loadSuggestions: () => ref.read(apiServiceProvider).extraChargeSuggestions(),
+        ),
+      ],
+    );
+  }
+}
+
 class _PanelCard extends StatelessWidget {
   final IconData icon;
   final Color iconColor;
@@ -969,7 +1017,7 @@ class _PanelCard extends StatelessWidget {
                       title,
                       style: const TextStyle(
                         color: AppTheme.heading,
-                        fontSize: 13.5,
+                        fontSize: 14,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
@@ -977,7 +1025,7 @@ class _PanelCard extends StatelessWidget {
                       subtitle,
                       style: const TextStyle(
                         color: AppTheme.muted,
-                        fontSize: 11.5,
+                        fontSize: 12,
                       ),
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -1010,7 +1058,7 @@ class _SectionLabel extends StatelessWidget {
         style: const TextStyle(
           color: AppTheme.muted,
           fontSize: 10,
-          fontWeight: FontWeight.w800,
+          fontWeight: FontWeight.w700,
           letterSpacing: 0.7,
         ),
       ),
@@ -1061,8 +1109,8 @@ class _RoomSectionRows extends StatelessWidget {
                 'Room ${section.room} · ${nightsLabel(section.base.nights)}',
                 style: const TextStyle(
                   color: AppTheme.muted,
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w800,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
                   letterSpacing: 0.1,
                 ),
               ),
@@ -1202,7 +1250,7 @@ class _ItemRow extends StatelessWidget {
                   name,
                   style: const TextStyle(
                     color: AppTheme.heading,
-                    fontSize: 13.5,
+                    fontSize: 14,
                     fontWeight: FontWeight.w600,
                   ),
                   overflow: TextOverflow.ellipsis,
@@ -1210,7 +1258,7 @@ class _ItemRow extends StatelessWidget {
                 const SizedBox(height: 1),
                 Text(
                   detail,
-                  style: const TextStyle(color: AppTheme.muted, fontSize: 11.5),
+                  style: const TextStyle(color: AppTheme.muted, fontSize: 12),
                 ),
               ],
             ),
@@ -1220,7 +1268,7 @@ class _ItemRow extends StatelessWidget {
             formatPrice(value),
             style: const TextStyle(
               color: AppTheme.heading,
-              fontSize: 13.5,
+              fontSize: 14,
               fontWeight: FontWeight.w700,
             ),
           ),
@@ -1270,7 +1318,7 @@ class _ToggleButton extends StatelessWidget {
             style: TextStyle(
               color: selected ? Colors.white : AppTheme.text,
               fontWeight: FontWeight.w600,
-              fontSize: 12.5,
+              fontSize: 13,
             ),
           ),
         ),
@@ -1320,7 +1368,7 @@ class _Row extends StatelessWidget {
             style: TextStyle(
               color: colour,
               fontSize: strong ? 15 : (muted ? 12 : 13),
-              fontWeight: strong ? FontWeight.w800 : FontWeight.w500,
+              fontWeight: strong ? FontWeight.w700 : FontWeight.w400,
               fontFeatures: const [FontFeature.tabularFigures()],
             ),
           ),
@@ -1617,7 +1665,7 @@ class _PaymentRows extends ConsumerWidget {
                         'Split payment',
                         style: TextStyle(
                           color: AppTheme.accent,
-                          fontSize: 12.5,
+                          fontSize: 13,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
@@ -1647,7 +1695,7 @@ class _PaymentRows extends ConsumerWidget {
                 style: TextStyle(
                   color: state.settles ? AppTheme.vacant : AppTheme.danger,
                   fontSize: 14,
-                  fontWeight: FontWeight.w800,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
             ],
@@ -1661,7 +1709,7 @@ class _PaymentRows extends ConsumerWidget {
               alignment: Alignment.centerLeft,
               child: Text(
                 problem,
-                style: const TextStyle(color: AppTheme.danger, fontSize: 11.5),
+                style: const TextStyle(color: AppTheme.danger, fontSize: 12),
               ),
             ),
           ],
@@ -1769,7 +1817,7 @@ class _StayDetailsExpanderState extends ConsumerState<_StayDetailsExpander> {
                       _open ? 'Hide' : 'Show',
                       style: const TextStyle(
                         color: AppTheme.sidebarBrandInk,
-                        fontSize: 10.5,
+                        fontSize: 11,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
@@ -1979,8 +2027,8 @@ class _StayDetailsContent extends StatelessWidget {
               'Room',
               style: TextStyle(
                 color: AppTheme.muted,
-                fontSize: 11.5,
-                fontWeight: FontWeight.w800,
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
               ),
             ),
             for (final line in booking.roomCharges)
@@ -2008,8 +2056,8 @@ class _StayDetailsContent extends StatelessWidget {
                 'Food',
                 style: TextStyle(
                   color: AppTheme.muted,
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w800,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
               for (final o in booking.foodOrdersOpen)
@@ -2032,8 +2080,8 @@ class _StayDetailsContent extends StatelessWidget {
                 'Services',
                 style: TextStyle(
                   color: AppTheme.muted,
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w800,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
               for (final u in booking.servicesOpen)
@@ -2058,8 +2106,8 @@ class _StayDetailsContent extends StatelessWidget {
                 'Payments',
                 style: TextStyle(
                   color: AppTheme.muted,
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w800,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
               _Row(
@@ -2171,7 +2219,7 @@ class _DetailSection extends StatelessWidget {
                   style: TextStyle(
                     color: AppTheme.accent.withValues(alpha: 0.45),
                     fontSize: 12,
-                    fontWeight: FontWeight.w800,
+                    fontWeight: FontWeight.w700,
                     letterSpacing: 0.4,
                   ),
                 ),
@@ -2217,7 +2265,7 @@ class _Fact extends StatelessWidget {
               style: const TextStyle(
                 color: AppTheme.muted,
                 fontSize: 12,
-                fontWeight: FontWeight.w500,
+                fontWeight: FontWeight.w400,
               ),
             ),
           ),
@@ -2279,7 +2327,7 @@ class _PersonRow extends StatelessWidget {
                     role!,
                     style: const TextStyle(
                       color: AppTheme.accent,
-                      fontSize: 9.5,
+                      fontSize: 10,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
@@ -2290,7 +2338,7 @@ class _PersonRow extends StatelessWidget {
           if (meta.isNotEmpty)
             Text(
               meta,
-              style: const TextStyle(color: AppTheme.muted, fontSize: 11.5),
+              style: const TextStyle(color: AppTheme.muted, fontSize: 12),
             ),
         ],
       ),

@@ -170,7 +170,7 @@ class _RoleFormScreenState extends ConsumerState<RoleFormScreen> {
                                 child: Text(
                                   'This is a built-in role. Saving keeps your changes for this lodge only — '
                                   'you can reset it to the default at any time.',
-                                  style: TextStyle(color: AppTheme.text, fontSize: 12.5),
+                                  style: TextStyle(color: AppTheme.text, fontSize: 13),
                                 ),
                               ),
                             ],

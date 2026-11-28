@@ -117,31 +117,19 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Container(
+                        SizedBox(
                           width: logo,
                           height: logo,
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(logo * .26),
-                            boxShadow: const [
-                              BoxShadow(
-                                color: Color(0x55000000),
-                                blurRadius: 40,
-                                offset: Offset(0, 16),
-                              ),
-                            ],
-                          ),
-                          child: Icon(Icons.apartment_rounded,
-                              size: logo * .55, color: AppTheme.navbar),
+                          child: Image.asset('assets/images/logo.png'),
                         ),
                         SizedBox(height: logo * .28),
                         Text(
-                          'Hotel Manager',
+                          'Checkin Karo',
                           textAlign: TextAlign.center,
                           style: t.headlineMedium?.copyWith(
                             fontSize: title,
                             color: Colors.white,
-                            fontWeight: FontWeight.w800,
+                            fontWeight: FontWeight.w700,
                             letterSpacing: -.8,
                           ),
                         ),

@@ -64,7 +64,7 @@ class QuoteSection extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5, color: AppTheme.heading)),
+                    Text(title, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15, color: AppTheme.heading)),
                     if (hint != null) Text(hint!, style: const TextStyle(color: AppTheme.muted, fontSize: 12)),
                   ],
                 ),

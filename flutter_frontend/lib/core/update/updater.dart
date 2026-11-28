@@ -13,7 +13,7 @@ import '../../screens/theme.dart';
 /// publishes `windows-latest.json` next to the installer, and
 /// `releases/latest/download/` always redirects to the newest stable release.
 /// Rolling out an update is just pushing a `v*` tag.
-///   {"version":"1.2.3","url":"https://.../HotelManagerSetup.exe","force":false,
+///   {"version":"1.2.3","url":"https://.../CheckinKaroSetup.exe","force":false,
 ///    "message":"optional release note"}
 const _manifestUrl =
     'https://github.com/CHSM-App/hotel_Management/releases/latest/download/windows-latest.json';
@@ -85,7 +85,7 @@ Future<UpdateInfo?> checkForUpdate() async {
 /// Downloads the installer, runs it silently and quits so it can overwrite the
 /// running files. Its [Run] entry has no skipifsilent, so it relaunches the app.
 Future<void> _install(String url, void Function(double) onProgress) async {
-  final file = File('${(await getTemporaryDirectory()).path}\\HotelManagerSetup.exe');
+  final file = File('${(await getTemporaryDirectory()).path}\\CheckinKaroSetup.exe');
   // A half-written file from an earlier failed attempt must never be run.
   if (await file.exists()) await file.delete();
   await Dio().download(
@@ -229,7 +229,7 @@ class _UpdateDialogState extends State<_UpdateDialog> {
                 const SizedBox(height: 16),
                 Text('Update available',
                     style: t.titleLarge?.copyWith(
-                        color: AppTheme.heading, fontWeight: FontWeight.w800)),
+                        color: AppTheme.heading, fontWeight: FontWeight.w700)),
                 const SizedBox(height: 10),
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),

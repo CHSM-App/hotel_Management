@@ -1,0 +1,48 @@
+@import "tailwindcss";
+
+/* Brand tokens come from the product itself: navy #0A3A6B, blue, gold dot of the logo. */
+@theme {
+  --font-sans: "Inter", system-ui, sans-serif;
+  --font-display: "Fraunces", Georgia, serif;
+  --color-ink: #071e3a;
+  --color-navy: #0a3a6b;
+  --color-royal: #1657b0;
+  --color-crimson: #d61132;
+  --color-gold: #f5b301;
+  --color-gold-soft: #ffd25e;
+  --color-paper: #f7f6f2;
+  --color-mist: #e9edf4;
+  --color-slate-body: #4a5870;
+}
+
+html { scroll-behavior: smooth; }
+body { font-family: var(--font-sans); background: var(--color-paper); color: var(--color-ink); -webkit-font-smoothing: antialiased; }
+:focus-visible { outline: 2px solid var(--color-gold); outline-offset: 3px; border-radius: 6px; }
+
+.font-display { font-family: var(--font-display); letter-spacing: -0.02em; }
+
+.grain::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none; opacity: .07; mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+}
+
+.btn-gold {
+  background: linear-gradient(180deg, var(--color-gold-soft), var(--color-gold));
+  color: var(--color-ink); font-weight: 600;
+  box-shadow: 0 1px 0 rgba(255,255,255,.5) inset, 0 8px 24px -8px rgba(245,179,1,.6);
+}
+
+.btn-crimson {
+  background: var(--color-crimson); color: #fff; font-weight: 600;
+  box-shadow: 0 8px 24px -8px rgba(214,17,50,.7);
+}
+.btn-crimson:hover { background: #b80e29; }
+
+@keyframes marquee { to { transform: translateX(-50%); } }
+.marquee { animation: marquee 38s linear infinite; }
+.marquee:hover { animation-play-state: paused; }
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .marquee { animation: none; }
+}

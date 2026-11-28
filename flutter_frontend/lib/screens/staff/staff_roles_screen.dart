@@ -37,12 +37,7 @@ class _StaffRolesScreenState extends ConsumerState<StaffRolesScreen> {
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(
-            AppTheme.s16,
-            AppTheme.s8,
-            AppTheme.s16,
-            AppTheme.s8,
-          ),
+          padding: PillTabs.stripPadding(context, top: AppTheme.s8, bottom: AppTheme.s8),
           child: _SubTabs(selected: _tab, onSelect: (t) => setState(() => _tab = t)),
         ),
         Expanded(
@@ -87,6 +82,7 @@ class _SubTabs extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return PillTabs(
+      inset: AppTheme.gutter(context),
       selected: selected,
       onSelect: onSelect,
       tabs: const [
@@ -228,7 +224,7 @@ class _StaffRow extends ConsumerWidget {
                         style: Theme.of(context)
                             .textTheme
                             .titleSmall
-                            ?.copyWith(fontSize: 14.5, fontWeight: FontWeight.w700),
+                            ?.copyWith(fontSize: 15, fontWeight: FontWeight.w700),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -556,7 +552,7 @@ class _RolePill extends StatelessWidget {
       ),
       child: Text(
         text,
-        style: const TextStyle(color: AppTheme.accent, fontSize: 10.5, fontWeight: FontWeight.w700),
+        style: const TextStyle(color: AppTheme.accent, fontSize: 11, fontWeight: FontWeight.w700),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
       ),

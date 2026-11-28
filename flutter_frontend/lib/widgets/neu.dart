@@ -158,7 +158,7 @@ class NeuOptionRow extends StatelessWidget {
               style: TextStyle(
                 color: selected ? tone : AppTheme.heading,
                 fontSize: 12,
-                fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
               ),
             ),
           ),
@@ -188,8 +188,8 @@ class NeuFilterSection extends StatelessWidget {
         title,
         style: const TextStyle(
           color: AppTheme.muted,
-          fontSize: 10.5,
-          fontWeight: FontWeight.w800,
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
           letterSpacing: 1.2,
         ),
       ),
@@ -273,7 +273,7 @@ Future<void> showNeuFilterSheet(
                           style: TextStyle(
                             color: AppTheme.heading,
                             fontSize: 15,
-                            fontWeight: FontWeight.w800,
+                            fontWeight: FontWeight.w700,
                           ),
                         ),
                       ),
@@ -283,7 +283,7 @@ Future<void> showNeuFilterSheet(
                             onReset();
                             setSheet(() {});
                           },
-                          style: TextButton.styleFrom(foregroundColor: AppTheme.accent, textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800)),
+                          style: TextButton.styleFrom(foregroundColor: AppTheme.accent, textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
                           child: const Text('Reset'),
                         ),
                       IconButton(
@@ -314,7 +314,7 @@ Future<void> showNeuFilterSheet(
                       style: FilledButton.styleFrom(
                         backgroundColor: AppTheme.accent,
                         shape: const StadiumBorder(),
-                        textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800),
+                        textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
                       ),
                       child: const Text('Done'),
                     ),
@@ -382,7 +382,7 @@ class NeuFilterPanel extends StatelessWidget {
           style: const TextStyle(
             color: AppTheme.muted,
             fontSize: 11,
-            fontWeight: FontWeight.w800,
+            fontWeight: FontWeight.w700,
             letterSpacing: 1.2,
           ),
         ),
@@ -437,8 +437,8 @@ class NeuFilterPanel extends StatelessWidget {
                 title,
                 style: const TextStyle(
                   color: AppTheme.muted,
-                  fontSize: 10.5,
-                  fontWeight: FontWeight.w800,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
                   letterSpacing: 1.2,
                 ),
               ),
@@ -499,7 +499,7 @@ class NeuFilterRow extends StatelessWidget {
                   style: TextStyle(
                     color: on ? tint : AppTheme.heading,
                     fontSize: 12,
-                    fontWeight: on ? FontWeight.w800 : FontWeight.w600,
+                    fontWeight: on ? FontWeight.w700 : FontWeight.w600,
                   ),
                 ),
                 if (count != null) ...[
@@ -509,7 +509,7 @@ class NeuFilterRow extends StatelessWidget {
                     style: TextStyle(
                       color: on ? tint : AppTheme.muted,
                       fontSize: 12,
-                      fontWeight: FontWeight.w800,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
                 ],
@@ -541,8 +541,8 @@ class NeuFilterRow extends StatelessWidget {
                     '$count',
                     style: TextStyle(
                       color: on ? tint : AppTheme.muted,
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w800,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
                 ),
@@ -661,8 +661,8 @@ class NeuActionMenu<T> extends StatelessWidget {
               header!,
               style: const TextStyle(
                 color: AppTheme.muted,
-                fontSize: 10.5,
-                fontWeight: FontWeight.w800,
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
                 letterSpacing: 1.2,
               ),
             ),

@@ -1,4 +1,4 @@
-; Inno Setup script for the Hotel Manager Windows build.
+; Inno Setup script for the Checkin Karo Windows build.
 ; CI: iscc /DAppVersion=1.2.3 flutter_frontend\windows\installer.iss
 ; Per-user install (no UAC) so it can update silently; VC++ runtime is
 ; installed only when missing (bare Windows 10 boxes).
@@ -10,17 +10,17 @@
 [Setup]
 ; Never change AppId — Inno uses it to upgrade in place.
 AppId={{B7E2A4C1-3D58-4F96-8A0E-6C91D5F23B74}
-AppName=Hotel Manager
+AppName=Checkin Karo
 AppVersion={#AppVersion}
 AppPublisher=Vengurla Tech
-DefaultDirName={autopf}\Hotel Manager
-DefaultGroupName=Hotel Manager
+DefaultDirName={autopf}\Checkin Karo
+DefaultGroupName=Checkin Karo
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64
 ArchitecturesInstallIn64BitMode=x64
 OutputDir=..\build\windows\dist
-OutputBaseFilename=HotelManagerSetup
+OutputBaseFilename=CheckinKaroSetup
 SetupIconFile=runner\resources\app_icon.ico
 Compression=lzma2
 SolidCompression=yes
@@ -38,12 +38,12 @@ Source: "..\build\windows\x64\runner\Release\*"; DestDir: "{app}"; Flags: ignore
 Source: "vc_redist.x64.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall
 
 [Icons]
-Name: "{group}\Hotel Manager"; Filename: "{app}\hotel_manager.exe"
-Name: "{autodesktop}\Hotel Manager"; Filename: "{app}\hotel_manager.exe"; Tasks: desktopicon
+Name: "{group}\Checkin Karo"; Filename: "{app}\checkin_karo.exe"
+Name: "{autodesktop}\Checkin Karo"; Filename: "{app}\checkin_karo.exe"; Tasks: desktopicon
 
 [Run]
 Filename: "{tmp}\vc_redist.x64.exe"; Parameters: "/install /quiet /norestart"; StatusMsg: "Installing Microsoft Visual C++ Runtime..."; Check: VCRedistNeedsInstall; Flags: waituntilterminated
-Filename: "{app}\hotel_manager.exe"; Description: "{cm:LaunchProgram,Hotel Manager}"; Flags: nowait postinstall
+Filename: "{app}\checkin_karo.exe"; Description: "{cm:LaunchProgram,Checkin Karo}"; Flags: nowait postinstall
 
 [Code]
 function VCRedistNeedsInstall: Boolean;

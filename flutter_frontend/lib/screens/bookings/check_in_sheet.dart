@@ -138,7 +138,7 @@ class _CheckInPageState extends State<_CheckInPage> {
                       BookingActions.statusLabel(b.status),
                       style: TextStyle(
                         color: statusColor,
-                        fontSize: 11.5,
+                        fontSize: 12,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
@@ -362,7 +362,7 @@ class _CheckInPageState extends State<_CheckInPage> {
                             style: Theme.of(context).textTheme.titleMedium
                                 ?.copyWith(
                                   color: AppTheme.heading,
-                                  fontWeight: FontWeight.w800,
+                                  fontWeight: FontWeight.w700,
                                 ),
                           ),
                         ],
@@ -465,7 +465,7 @@ class _CISectionLabel extends StatelessWidget {
             title.toUpperCase(),
             style: const TextStyle(
               color: AppTheme.heading,
-              fontSize: 13.5,
+              fontSize: 14,
               fontWeight: FontWeight.w700,
               letterSpacing: 0.4,
             ),
@@ -482,7 +482,7 @@ class _CISectionLabel extends StatelessWidget {
               trailing!,
               style: const TextStyle(
                 color: AppTheme.accent,
-                fontSize: 11.5,
+                fontSize: 12,
                 fontWeight: FontWeight.w700,
               ),
             ),

@@ -4,6 +4,7 @@ import '../../domain/usecase/assets_usecase.dart';
 import '../../domain/usecase/auth_usecase.dart';
 import '../../domain/usecase/booking_usecase.dart';
 import '../../domain/usecase/billing_usecase.dart';
+import '../../domain/usecase/credit_usecase.dart';
 import '../../domain/usecase/customers_usecase.dart';
 import '../../domain/usecase/enquiries_usecase.dart';
 import '../../domain/usecase/events_usecase.dart';
@@ -71,6 +72,10 @@ final staffUsecaseProvider = Provider<StaffUsecase>(
 
 final enquiriesUsecaseProvider = Provider<EnquiriesUsecase>(
   (ref) => EnquiriesUsecase(ref.watch(enquiriesRepositoryProvider)),
+);
+
+final creditUsecaseProvider = Provider<CreditUsecase>(
+  (ref) => CreditUsecase(ref.watch(creditRepositoryProvider)),
 );
 
 final customersUsecaseProvider = Provider<CustomersUsecase>(

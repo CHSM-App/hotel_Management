@@ -11,6 +11,9 @@ import Req from '../../components/RequiredMark';
 import { buildMailLink, openComposer } from '../../lib/shareLinks';
 import { useToast } from '../../components/Toast';
 import PaymentLines from './PaymentLines';
+import ExtraSuggestions from './ExtraSuggestions';
+import CreditSection from './CreditSection';
+import { creditAmountOf, creditError, creditPartyName, emptyCredit, toCreditPayload } from './creditShared';
 import PageLoader from '../../components/PageLoader';
 import {
   needsPaymentReference,
@@ -1016,6 +1019,8 @@ export default function Billing({ lodge, billNowBookingId = null, billNowEventId
   // null until the desk touches it, which is what lets an untouched bill show
   // the balance due; see payLines below.
   const [payLinesInput, setPayLinesInput] = useState(null);
+  // Part or all of the balance left to be paid later; see CreditSection.
+  const [credit, setCredit] = useState(emptyCredit);
 
   const [issueError, setIssueError] = useState('');
   // Which input the message belongs under, when it belongs under one. A bill
@@ -1047,7 +1052,9 @@ export default function Billing({ lodge, billNowBookingId = null, billNowEventId
           ? rowId('Amount')
           : field === 'paymentLines'
             ? rowId('Method')
-            : field;
+            : field === 'credit'
+              ? 'billCreditAmount'
+              : field;
       const el = document.getElementById(realId) || document.getElementById(rowId('Amount'));
       if (el) {
         el.focus({ preventScroll: true });
@@ -1067,6 +1074,16 @@ export default function Billing({ lodge, billNowBookingId = null, billNowEventId
   // bill. Starts as "yes" — it was already agreed with the guest — and the
   // person writing the bill is the one who can still take it back off.
   const [includeLateCheckout, setIncludeLateCheckout] = useState(true);
+  // Free-text extras the desk adds to a stay bill ("Extra 1 hour", 500). Kept as
+  // typed strings; only rows with a name and an amount are priced and sent, and
+  // the server taxes them as part of the room.
+  const [extraRows, setExtraRows] = useState([]);
+  const extraCharges = extraRows
+    .map((r) => ({ label: r.label.trim(), amount: Number(r.amount) }))
+    .filter((r) => r.label && r.amount > 0);
+  const extraChargesParam = extraCharges.length
+    ? `&extraCharges=${encodeURIComponent(JSON.stringify(extraCharges))}`
+    : '';
   // A discount the desk gives on a CYCLE stay, in rupees, with the reason that
   // prints beside it. Kept as the typed strings; the server caps the amount
   // and solves the document. An early departure pre-fills both; anything else
@@ -1086,8 +1103,10 @@ export default function Billing({ lodge, billNowBookingId = null, billNowEventId
     setPreview(null);
     setPreviewError('');
     setPayLinesInput(null);
+    setCredit(emptyCredit());
     setIssueError('');
     setIncludeLateCheckout(true);
+    setExtraRows([]);
     setDiscountInput('');
     setDiscountReason('');
     setPreviewOpen(false);
@@ -1111,7 +1130,7 @@ export default function Billing({ lodge, billNowBookingId = null, billNowEventId
   // check the till against.
   const previewPath = billTarget
     ? billTarget.kind === 'STAY'
-      ? `/billing/bookings/${billTarget.bookingId}/preview?includeLateCheckout=${includeLateCheckout}${
+      ? `/billing/bookings/${billTarget.bookingId}/preview?includeLateCheckout=${includeLateCheckout}${extraChargesParam}${
           billTarget.settle
             ? `&settle=1&lateCharge=${billTarget.settle.lateCharge || 0}${
                 billTarget.settle.roomId ? `&roomId=${billTarget.settle.roomId}` : ''
@@ -1123,14 +1142,14 @@ export default function Billing({ lodge, billNowBookingId = null, billNowEventId
             : ''
         }`
       : billTarget.kind === 'EVENT'
-        ? `/billing/events/${billTarget.eventBookingId}/preview${
+        ? `/billing/events/${billTarget.eventBookingId}/preview?x=1${
             cycleDiscount > 0
-              ? `?discountAmount=${cycleDiscount}&discountReason=${encodeURIComponent(discountReason.trim())}`
+              ? `&discountAmount=${cycleDiscount}&discountReason=${encodeURIComponent(discountReason.trim())}`
               : ''
-          }`
+          }${extraChargesParam}`
         : billTarget.kind === 'SERVICE'
           ? `/billing/services/preview?ids=${billTarget.usageIds.join(',')}`
-          : `/billing/food-tabs/${encodeURIComponent(billTarget.tab)}/preview${cycleDiscount > 0 ? `?discountAmount=${cycleDiscount}` : ''}`
+          : `/billing/food-tabs/${encodeURIComponent(billTarget.tab)}/preview?x=1${cycleDiscount > 0 ? `&discountAmount=${cycleDiscount}` : ''}${extraChargesParam}`
     : null;
 
   useEffect(() => {
@@ -1160,6 +1179,20 @@ export default function Billing({ lodge, billNowBookingId = null, billNowEventId
   // Compared in paise, like every other settlement figure on this form.
   const nothingDue = Math.round(balanceDue * 100) <= 0;
 
+  // What goes on credit, and so what the payment rows must add up to. With no credit the rows target the
+  // whole balance exactly as before; with all of it on credit there is nothing to collect now.
+  const creditAmt = creditAmountOf(credit, Math.max(0, balanceDue));
+  const payDue = round2(balanceDue - creditAmt);
+  const nothingToPay = Math.round(payDue * 100) <= 0;
+  const changeCredit = (next) => {
+    setCredit(next);
+    // A single row follows the new target; a split is left for the desk, and the message under it says what is off.
+    if (payLinesInput && payLinesInput.length === 1) {
+      const due = round2(balanceDue - creditAmountOf(next, Math.max(0, balanceDue)));
+      setPayLinesInput([{ ...payLinesInput[0], amount: due > 0 ? String(due) : '' }]);
+    }
+  };
+
   // The desk collects exactly what is due on almost every bill, so the first
   // row starts there rather than empty and only the method is left to pick.
   //
@@ -1169,7 +1202,7 @@ export default function Billing({ lodge, billNowBookingId = null, billNowEventId
   // computed. Once anything is typed, payLinesInput takes over for good —
   // clearing a row still means "collect nothing" there.
   const payLines =
-    payLinesInput ?? [{ method: '', amount: balanceDue > 0 ? String(balanceDue) : '', reference: '' }];
+    payLinesInput ?? [{ method: '', amount: payDue > 0 ? String(payDue) : '', reference: '' }];
 
   // There is no Amount box any more: what the guest handed over is however much
   // the rows add up to. Kept as a string because everything downstream — the
@@ -1193,7 +1226,7 @@ export default function Billing({ lodge, billNowBookingId = null, billNowEventId
   // a bill about to be marked paid.
   // And never while nothing is due: a row typed before a discount settled the
   // balance must not paint a collection onto a bill that has none.
-  const collecting = !nothingDue && collectedAmount.trim() !== '';
+  const collecting = !nothingToPay && collectedAmount.trim() !== '';
   // Memoised so its identity only moves when its inputs do: the paper fold's
   // measuring effect keys off this object, and a fresh one per render would
   // re-measure the offscreen copy — a forced reflow — on every keystroke in
@@ -1206,8 +1239,10 @@ export default function Billing({ lodge, billNowBookingId = null, billNowEventId
         balancePaymentMethod: collecting ? paymentMethod || null : null,
         balanceReference: collecting && needsPaymentReference(paymentMethod) ? paymentReference.trim() : null,
         paymentLines: collecting && payLines.length > 1 ? toPaymentLines(payLines) : [],
+        creditAmount: creditAmt,
+        creditPartyName: creditAmt > 0 ? creditPartyName(credit) : null,
       },
-    [preview, collecting, collectedAmount, payLines, paymentMethod, paymentReference]
+    [preview, collecting, collectedAmount, payLines, paymentMethod, paymentReference, creditAmt, credit]
   );
 
   // What the desk has actually recorded, against what the stay costs.
@@ -1216,8 +1251,8 @@ export default function Billing({ lodge, billNowBookingId = null, billNowEventId
   // in binary floating point, and a settlement refused for a rounding artefact
   // is worse than one that adds up.
   const paise = (n) => Math.round(Number(n) * 100);
-  const collectedShort = round2(balanceDue - (Number(collectedAmount) || 0));
-  const collectedMatches = paise(collectedAmount || 0) === paise(balanceDue);
+  const collectedShort = round2(payDue - (Number(collectedAmount) || 0));
+  const collectedMatches = paise(collectedAmount || 0) === paise(payDue);
 
   // The bill cannot be issued until the two agree. Said in the direction the
   // desk has to act in — how much is still missing, or how much too much has
@@ -1228,11 +1263,26 @@ export default function Billing({ lodge, billNowBookingId = null, billNowEventId
   // the balance to zero would otherwise read as an over-collection — with the
   // message inside an editor that is no longer on screen, and the button dead
   // for a reason nobody could see.
-  const collectedProblem = nothingDue || collectedMatches
+  const collectedProblem = nothingToPay || collectedMatches
     ? null
     : collectedShort > 0
       ? `${formatPrice(collectedShort)} of the balance is still unaccounted for.`
-      : `That is ${formatPrice(-collectedShort)} more than the balance due.`;
+      : `That is ${formatPrice(-collectedShort)} more than is due now.`;
+
+  // The wording of the main button follows what the bill will actually do: nothing to collect, all of it
+  // on credit, part collected and part credit, or a plain collection. Same wording as the app.
+  const checkingOut = Boolean(billTarget?.settle);
+  const actionLabel = nothingDue
+    ? checkingOut
+      ? roomMode ? 'Check out room' : 'Check out'
+      : 'Issue bill'
+    : creditAmt > 0 && nothingToPay
+      ? checkingOut ? 'Add to credit & check out' : 'Add to credit & issue bill'
+      : creditAmt > 0
+        ? checkingOut ? 'Collect, credit & check out' : 'Collect & add to credit'
+        : checkingOut
+          ? roomMode ? 'Collect & check out room' : 'Collect & check out'
+          : 'Issue bill';
 
   const handleIssue = async (e) => {
     e.preventDefault();
@@ -1246,11 +1296,16 @@ export default function Billing({ lodge, billNowBookingId = null, billNowEventId
     // Unless nothing is due: an advance that already covered the stay leaves a
     // bill to issue and no collection to record, and asking for one here was
     // a form that could not be submitted without inventing a payment.
-    if (!nothingDue && collectedAmount.trim() === '') {
+    const creditProblem = creditError(credit, Math.max(0, balanceDue));
+    if (creditProblem) {
+      failIssue(creditProblem, 'credit');
+      return;
+    }
+    if (!nothingToPay && collectedAmount.trim() === '') {
       failIssue('Enter the amount collected from the guest.', 'collectedAmount');
       return;
     }
-    const collected = nothingDue ? 0 : Number(collectedAmount);
+    const collected = nothingToPay ? 0 : Number(collectedAmount);
     if (!Number.isFinite(collected) || collected < 0) {
       failIssue('Enter a valid amount collected.', 'collectedAmount');
       return;
@@ -1308,6 +1363,7 @@ export default function Billing({ lodge, billNowBookingId = null, billNowEventId
           ...(cycleDiscount > 0 && discountReason.trim() ? { discountReason: discountReason.trim() } : {}),
           // Sent only for a stay — a table has no checkout to be late for.
           ...(billTarget.kind === 'STAY' ? { includeLateCheckout } : {}),
+          ...(billTarget.kind !== 'SERVICE' && extraCharges.length ? { extraCharges } : {}),
           // What the screen showed, so the server can refuse a bill that moved
           // (an order added) rather than settle it for the wrong amount.
           ...(settleReq ? { lateCharge: settleReq.lateCharge || 0, expectedDue: Math.max(0, balanceDue) } : {}),
@@ -1321,6 +1377,7 @@ export default function Billing({ lodge, billNowBookingId = null, billNowEventId
             ? { paymentReference: paymentReference.trim() }
             : {}),
           ...(collected > 0 && payLines.length > 1 ? { paymentLines: toPaymentLines(payLines) } : {}),
+          ...(creditAmt > 0 ? { credit: toCreditPayload(credit, creditAmt) } : {}),
         },
         { token }
       );
@@ -2654,6 +2711,7 @@ export default function Billing({ lodge, billNowBookingId = null, billNowEventId
                                 )}
                               </td>
                               <td className="history-table__num history-table__strong">{formatPrice(inv.totalAmount)}</td>
+                              <CreditCell inv={inv} />
                             </tr>
                           );
                         })}
@@ -2666,6 +2724,7 @@ export default function Billing({ lodge, billNowBookingId = null, billNowEventId
                           <td className="history-table__num">
                             {formatPrice(visibleInvoices.reduce((n, i) => (i.status === 'VOID' ? n : n + Number(i.totalAmount || 0)), 0))}
                           </td>
+                          <td className="history-table__num">{formatPrice(sumCredit(visibleInvoices))}</td>
                         </tr>
                       </tfoot>
                     </table>
@@ -2768,7 +2827,7 @@ export default function Billing({ lodge, billNowBookingId = null, billNowEventId
                     <div className="modal-form__head">
                       <div className="modal-form__head-row">
                         <h3>ID proof</h3>
-                        <button type="button" className="btn-secondary btn-close-red" onClick={closeIdProofView}>
+                        <button type="button" className="btn-secondary btn-close-red id-proof-preview__btn" onClick={closeIdProofView}>
                           Close
                         </button>
                       </div>
@@ -3280,6 +3339,12 @@ export default function Billing({ lodge, billNowBookingId = null, billNowEventId
                               inside this subtotal and taxed at the room's rate.
                               Absent, not struck through, when the desk drops it
                               — the toggle above is where that decision reads. */}
+                          {preview.extraCharges?.map((c, i) => (
+                            <div className="sim-result__line sim-result__line--part" key={'extra' + i}>
+                              <span>{c.label}</span>
+                              <span>{formatPrice(c.amount)}</span>
+                            </div>
+                          ))}
                           {preview.roomCharges?.length > 0 && preview.lateCheckoutCharge > 0 && (
                             <div className="sim-result__line sim-result__line--part">
                               <span>Late checkout</span>
@@ -3299,6 +3364,14 @@ export default function Billing({ lodge, billNowBookingId = null, billNowEventId
                           <span>{formatPrice(activeAmounts.foodSubtotal)}</span>
                         </div>
                       )}
+                      {/* A restaurant bill's extras are part of its food total. */}
+                      {billTarget.kind === 'FOOD' &&
+                        preview.extraCharges?.map((c, i) => (
+                          <div className="sim-result__line sim-result__line--part" key={'fx' + i}>
+                            <span>{c.label}</span>
+                            <span>{formatPrice(c.amount)}</span>
+                          </div>
+                        ))}
                       {activeAmounts.foodDiscountAmount > 0 && (
                         <div className="sim-result__line">
                           <span>Restaurant discount</span>
@@ -3417,6 +3490,69 @@ export default function Billing({ lodge, billNowBookingId = null, billNowEventId
                   )}
                 </div>
 
+                {/* Anything else the guest asked for that the rate doesn't cover ("Extra 1 hour"). Free text
+                    and a price; billed as part of the room, so taxed at the room's rate. It sits under the
+                    breakdown it changes, so the balance above moves as it is added. Not offered when one room
+                    of several is leaving alone: that part-bill has nowhere to carry it. */}
+                {billTarget.kind !== 'SERVICE' && preview.settleMode !== 'ROOM' && (
+                  <div className="form-section billing-panel__extras">
+                    <div className="billing-panel__extras-head">
+                      <div className="form-section__title">
+                        Extra charges <span className="issue-bill__optional">(optional)</span>
+                      </div>
+                      <button
+                        type="button"
+                        className="billing-panel__add"
+                        onClick={() => setExtraRows((rows) => [...rows, { label: '', amount: '' }])}
+                      >
+                        + Add charge
+                      </button>
+                    </div>
+                    <ExtraSuggestions path="/billing/extra-charge-suggestions" token={token} rows={extraRows} onChange={setExtraRows} />
+                    {extraRows.length > 0 && (
+                      <div className="billing-panel__extras-list">
+                        {extraRows.map((row, i) => (
+                          <div className="billing-panel__extras-row" key={i}>
+                            <input
+                              type="text"
+                              maxLength={100}
+                              placeholder="e.g. Extra 1 hour"
+                              aria-label="Extra charge name"
+                              value={row.label}
+                              onChange={(e) =>
+                                setExtraRows((rows) => rows.map((r, j) => (j === i ? { ...r, label: e.target.value } : r)))
+                              }
+                            />
+                            <div className="issue-bill__money">
+                              <span aria-hidden="true">₹</span>
+                              <input
+                                type="number"
+                                min="0"
+                                step="1"
+                                inputMode="decimal"
+                                placeholder="Price"
+                                aria-label="Extra charge price"
+                                value={row.amount}
+                                onChange={(e) =>
+                                  setExtraRows((rows) => rows.map((r, j) => (j === i ? { ...r, amount: e.target.value } : r)))
+                                }
+                              />
+                            </div>
+                            <button
+                              type="button"
+                              className="billing-panel__extras-remove"
+                              aria-label="Remove extra charge"
+                              onClick={() => setExtraRows((rows) => rows.filter((_, j) => j !== i))}
+                            >
+                              ×
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 {/* Only a cycle property discounts here: on the other two
                     modes the bill is what the stay costs and any concession
                     is settled through what the guest hands over. The reason
@@ -3457,12 +3593,32 @@ export default function Billing({ lodge, billNowBookingId = null, billNowEventId
                   </div>
                 )}
 
+                {/* Pay later, for any kind of bill. Decided before the payment rows: what goes on credit
+                    sets what is left to collect, and the rows below follow it. */}
+                {!nothingDue && (
+                  <div className="form-section billing-panel__credit">
+                    <div className="form-section__title">
+                      Pay later <span className="issue-bill__optional">(optional)</span>
+                    </div>
+                    <CreditSection
+                      value={credit}
+                      onChange={changeCredit}
+                      due={Math.max(0, balanceDue)}
+                      token={token}
+                      idPrefix="billCredit"
+                      prefillName={preview.customerName || preview.guestName || ''}
+                      prefillPhone={preview.customerPhone || preview.guestPhone || ''}
+                      error={issueFieldError('credit')}
+                    />
+                  </div>
+                )}
+
                 {/* The decision as it is actually made at a counter: the guest
                     hands over a figure, and whatever the bill has to give up to
                     land there is the discount. Typing it here rather than
                     working out a discount first is the difference between
                     "he gave me 1500" and arithmetic. */}
-                <div className="form-section">
+                <div className="form-section billing-panel__collect">
                   {/* An instruction, not a heading. "Balance collected" sat
                       directly under "Balance due" and read as a second figure
                       the modal was reporting back — one more line of the
@@ -3476,7 +3632,7 @@ export default function Billing({ lodge, billNowBookingId = null, billNowEventId
                         hang the mark on — so it goes on the heading that names
                         them. Only inside the !nothingDue branch: with nothing
                         to collect there is nothing being required. */}
-                    {!nothingDue && <Req />}
+                    {!nothingToPay && <Req />}
                   </div>
                   {/* Names the figure the rows have to reach. The amount is
                       prefilled with it, so this is confirmation of what is
@@ -3485,7 +3641,11 @@ export default function Billing({ lodge, billNowBookingId = null, billNowEventId
                   <p className="billing-panel__hint billing-panel__collect-hint">
                     {nothingDue
                       ? 'The advance already covers this bill. Nothing is left to collect — issue it as it stands.'
-                      : `Balance due ${formatPrice(balanceDue)}. Add each payment received below.`}
+                      : nothingToPay
+                        ? `Balance ${formatPrice(balanceDue)} — all of it goes on credit. Nothing to collect now.`
+                        : creditAmt > 0
+                          ? `Balance ${formatPrice(balanceDue)}: collect ${formatPrice(payDue)} now, ${formatPrice(creditAmt)} on credit.`
+                          : `Balance due ${formatPrice(balanceDue)}. Add each payment received below.`}
                   </p>
                   {/* No Amount box: what the guest handed over is however much
                       these rows add up to. The discount the bill has to give up
@@ -3497,7 +3657,7 @@ export default function Billing({ lodge, billNowBookingId = null, billNowEventId
                       empty, marked required, under a line saying there was
                       nothing to collect — a form contradicting itself, and one
                       that refused to submit until a payment was made up. */}
-                  {!nothingDue && (
+                  {!nothingToPay && (
                   <PaymentLines
                     lines={payLines}
                     onChange={setPayLinesInput}
@@ -3656,11 +3816,7 @@ export default function Billing({ lodge, billNowBookingId = null, billNowEventId
                       ? billTarget?.settle
                         ? 'Checking out…'
                         : 'Issuing…'
-                      : billTarget?.settle
-                        ? roomMode
-                          ? 'Collect & check out room'
-                          : 'Collect & check out'
-                        : 'Issue bill'}
+                      : actionLabel}
                   </button>
                 </div>
               </form>
@@ -4008,7 +4164,22 @@ const REPORT_COLUMNS = [
   { key: 'document', label: 'Document', value: (inv) => DOCUMENT_LABEL[inv.documentType] ?? '' },
   { key: 'status', label: 'Status', value: (inv) => invoiceStatusLabel(inv) },
   { key: 'amount', label: 'Amount', value: (inv) => Number(inv.totalAmount || 0), className: 'history-table__num' },
+  // The part of the bill left to collect later (credit). The amount above is what was billed.
+  { key: 'credit', label: 'On credit', value: (inv) => Number(inv.creditAmount || 0), className: 'history-table__num' },
 ];
+
+// A bill's credit cell: the amount, with who owes it underneath.
+function CreditCell({ inv }) {
+  if (!(Number(inv.creditAmount) > 0)) return <td className="history-table__num">—</td>;
+  return (
+    <td className="history-table__num">
+      {formatPrice(inv.creditAmount)}
+      {inv.creditPartyName && <div className="billing-sheet__muted-line">{inv.creditPartyName}</div>}
+    </td>
+  );
+}
+
+const sumCredit = (list) => list.reduce((n, i) => (i.status === 'VOID' ? n : n + Number(i.creditAmount || 0)), 0);
 
 // Services to bill table: columns and what each sorts on.
 const SERVICE_COLUMNS = [
@@ -4187,6 +4358,7 @@ export function BillsReport({ lodge }) {
                         {inv.status === 'VOID' ? <span className="bill-tag bill-tag--void">Void</span> : <span className="billing-sheet__ok">Issued</span>}
                       </td>
                       <td className="history-table__num history-table__strong">{formatPrice(inv.totalAmount)}</td>
+                      <CreditCell inv={inv} />
                     </tr>
                   );
                 })}
@@ -4198,6 +4370,7 @@ export function BillsReport({ lodge }) {
                     {live.length !== rows.length ? ` (${rows.length - live.length} void, not counted)` : ''}
                   </td>
                   <td className="history-table__num">{formatPrice(total)}</td>
+                  <td className="history-table__num">{formatPrice(sumCredit(live))}</td>
                 </tr>
               </tfoot>
             </table>

@@ -4,12 +4,11 @@ import { apiGet, ApiError, API_BASE } from '../../lib/api';
 import { useUrlState } from '../../lib/urlState';
 import { clearSession, getSession } from '../../lib/auth';
 import ConfirmDialog from '../../components/ConfirmDialog';
-import { FEATURES, SIDEBAR_GROUP_ORDER } from '../../lib/propertyProfile';
+import { FEATURES, SIDEBAR_GROUP_ORDER, sidebarGroupLabel } from '../../lib/propertyProfile';
 import RoomsAndRates from './RoomsAndRates';
 import ServicesPanel from './ServicesPanel';
 import HousekeepingPanel from './HousekeepingPanel';
 import LaundryPanel from './LaundryPanel';
-import BarSection from './BarSection';
 import BarSetup from './BarSetup';
 import { useOpenIssues } from './useOpenIssues';
 import { useCheckoutAlerts } from './useCheckoutAlerts';
@@ -25,6 +24,7 @@ import Quotations from './Quotations';
 import Billing from './Billing';
 import GuestRegister from './GuestRegister';
 import Customers from './Customers';
+import CreditPage from './CreditPage';
 import Enquiries from './Enquiries';
 import { useEnquiryAlerts } from './useEnquiryAlerts';
 import ReportsPanel from './ReportsPanel';
@@ -33,7 +33,7 @@ import StaffAndRoles from './StaffAndRoles';
 import FoodSetup from './FoodSetup';
 import BillNumberingPanel from './BillNumberingPanel';
 import WhatsAppSettingsPanel from './WhatsAppSettingsPanel';
-import FoodSection from './FoodSection';
+import OrdersBilling from './OrdersBilling';
 import Events from './Events';
 import AssetsPanel from './AssetsPanel';
 import ExpensesPanel from './ExpensesPanel';
@@ -343,7 +343,7 @@ export default function OwnerDashboard() {
   // The old Restaurant billing link now lands on the Billing tab of the merged section.
   // Old links to the single Reports section land on the matching report.
   const activeSection =
-    rawSection === 'restaurantBilling' ? 'food' : rawSection === 'reports'
+    rawSection === 'restaurantBilling' || rawSection === 'bar' ? 'food' : rawSection === 'reports'
         ? `report-${reportSectionOf(rawTab || 'overview')}`
         : /^report-/.test(rawSection || '') && !REPORT_SECTIONS[rawSection.slice(7)]
           ? `report-${reportSectionOf(rawSection.slice(7))}`
@@ -800,12 +800,12 @@ export default function OwnerDashboard() {
                 clipped half reachable — the full name is also in the profile
                 menu, but that is a click away and this is a hover. */}
             <span className="dash-brand__name" title={me?.lodge.name || undefined}>
-              {me?.lodge.name || 'Hotel Management'}
+              {me?.lodge.name || 'Checkin Karo'}
             </span>
             {/* The property's own location rather than a static product
                 label — actually distinguishes one hotel from another for an
                 owner who manages more than one, instead of repeating
-                "Lodge Management System" under every account. Omitted
+                "Checkin Karo" under every account. Omitted
                 entirely rather than shown blank when neither is on file. */}
             {(me?.lodge.city || me?.lodge.state) && (
               <span className="dash-brand__tagline">
@@ -881,7 +881,7 @@ export default function OwnerDashboard() {
                   aria-expanded={groupOpen(group)}
                   onClick={() => toggleGroup(group)}
                 >
-                  {group}
+                  {sidebarGroupLabel(group, me?.lodge)}
                   {/* A closed group hides the count on its Housekeeping row, so the
                       heading carries it until the group is opened again. */}
                   {!groupOpen(group) && issueCount > 0 && features.some((f) => f.key === 'housekeeping') && (
@@ -1144,6 +1144,8 @@ export default function OwnerDashboard() {
 
               {activeFeature && activeFeature.key === 'customers' && <Customers />}
 
+              {activeFeature && activeFeature.key === 'credit' && <CreditPage />}
+
               {activeFeature && activeFeature.key === 'enquiries' && (
                 <Enquiries
                   onChanged={refreshEnquiryAlerts}
@@ -1173,14 +1175,13 @@ export default function OwnerDashboard() {
               )}
 
               {activeFeature && activeFeature.key === 'food' && (
-                <FoodSection
+                <OrdersBilling
                   lodge={me.lodge}
                   permissions={permissions}
                   initialView={rawSection === 'restaurantBilling' ? 'billing' : null}
+                  onViewBarReport={canViewBarReport ? () => openReportsTab('bar') : null}
                 />
               )}
-
-              {activeFeature && activeFeature.key === 'bar' && <BarSection lodge={me.lodge} permissions={permissions} onViewReport={canViewBarReport ? () => openReportsTab('bar') : null} />}
 
               {activeFeature && activeFeature.key === 'barMenu' && <BarSetup onViewReport={canViewBarReport ? () => openReportsTab('bar') : null} />}
 
@@ -1205,7 +1206,7 @@ export default function OwnerDashboard() {
 
               {activeFeature &&
                 !activeFeature.key.startsWith('report-') &&
-                !['rooms', 'otherServices', 'housekeeping', 'laundry', 'bookings', 'billing', 'eventBilling', 'guests', 'customers', 'enquiries', 'staff', 'billNumbering', 'whatsappSettings', 'food', 'bar', 'barMenu', 'menu', 'events', 'eventRegister', 'eventSetup', 'assets', 'expenses', 'income'].includes(
+                !['rooms', 'otherServices', 'housekeeping', 'laundry', 'bookings', 'billing', 'eventBilling', 'guests', 'customers', 'credit', 'enquiries', 'staff', 'billNumbering', 'whatsappSettings', 'food', 'barMenu', 'menu', 'events', 'eventRegister', 'eventSetup', 'assets', 'expenses', 'income'].includes(
                   activeFeature.key
                 ) && (
                   <div className="dash-card">

@@ -7,14 +7,14 @@ const {
   paymentLinesSettle,
   PAYMENT_LINES_MISMATCH,
 } = require('../bookings/bookings.schema');
+const { creditInputSchema } = require('../credit/credit.schema');
 
 const issueInvoiceSchema = z
   .object({
     billingSide: z.enum(['GST', 'NON_GST']).optional(),
-    // Required, not optional. The property doesn't extend credit — a bill is
-    // written when the guest settles, so a document issued with no payment
-    // recorded against it would be a receivable this system has nowhere to
-    // track and nobody to chase.
+    // Required, not optional: a bill is written with its payment recorded. What the guest hasn't
+    // paid yet is not left blank — it is put on credit against a named party (see `credit` below),
+    // so every rupee is either collected or tracked as a receivable.
     //
     // Zero is still allowed, for the one case where nothing is owed: an
     // advance that already covered the whole stay. That case also has no
@@ -35,6 +35,18 @@ const issueInvoiceSchema = z
     // this bill. Defaults to true so a caller that says nothing keeps billing
     // what was agreed; ignored on a food bill, which has no stay behind it.
     includeLateCheckout: z.boolean().optional().default(true),
+    // Free-text extras the desk adds ('Extra 1 hour', 500). Billed as part of the
+    // room supply; the service re-cleans and caps them.
+    extraCharges: z
+      .array(
+        z.object({
+          label: z.string().trim().min(1, 'Name each extra charge.').max(100, 'Keep an extra charge name under 100 characters.'),
+          amount: z.coerce.number({ error: 'Enter a valid extra charge amount.' }).positive('An extra charge must be above zero.').max(1000000),
+        })
+      )
+      .max(20)
+      .optional()
+      .default([]),
     // What the desk knocked off this document, in rupees. Only the amount is
     // accepted: the screen offers a percentage too, but a percentage and an
     // amount that disagree have no right answer, so the percentage is turned
@@ -57,6 +69,9 @@ const issueInvoiceSchema = z
     // pair is still valid and is read as a one-line split, so the desk's screen
     // can be updated in a later deploy than this.
     paymentLines: paymentLinesField(),
+    // Part or all of the balance left unpaid, to be collected later from a person or company. The money
+    // actually collected (collectedAmount / paymentLines) plus this must equal what is due.
+    credit: creditInputSchema.optional(),
     // Checkout-and-pay only (settle endpoints): the late charge reception agreed
     // for the room(s) leaving, and the balance the screen was showing — sent
     // back so a bill that changed meanwhile is refused instead of settled short.
