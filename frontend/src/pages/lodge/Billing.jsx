@@ -3508,7 +3508,7 @@ export default function Billing({ lodge, billNowBookingId = null, billNowEventId
                         + Add charge
                       </button>
                     </div>
-                    <ExtraSuggestions path="/billing/extra-charge-suggestions" token={token} rows={extraRows} onChange={setExtraRows} />
+                    {billTarget?.kind !== 'FOOD' && <ExtraSuggestions path="/billing/extra-charge-suggestions" token={token} rows={extraRows} onChange={setExtraRows} />}
                     {extraRows.length > 0 && (
                       <div className="billing-panel__extras-list">
                         {extraRows.map((row, i) => (

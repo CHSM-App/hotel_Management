@@ -1320,9 +1320,6 @@ class AdvanceReceipt {
   final num sgstRatePercent;
   final num stayTotal;
 
-  /// A stay with no check-out date yet: there is no total or balance until
-  /// the guest checks out.
-  final bool openEnded;
   final num roundOff;
   final num balanceDue;
 
@@ -1391,7 +1388,6 @@ class AdvanceReceipt {
     this.cgstRatePercent = 0,
     this.sgstRatePercent = 0,
     this.stayTotal = 0,
-    this.openEnded = false,
     this.roundOff = 0,
     this.balanceDue = 0,
     this.roomCharges = const [],
@@ -1440,7 +1436,6 @@ class AdvanceReceipt {
     cgstRatePercent: asNum(json['cgstRatePercent']),
     sgstRatePercent: asNum(json['sgstRatePercent']),
     stayTotal: asNum(json['stayTotal']),
-    openEnded: json['openEnded'] == true,
     roundOff: asNum(json['roundOff']),
     balanceDue: asNum(json['balanceDue']),
     roomCharges:

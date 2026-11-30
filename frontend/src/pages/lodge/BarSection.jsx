@@ -10,6 +10,7 @@ import BarAddToRoom from './BarAddToRoom';
 import BarOrdersSheet from './BarOrdersSheet';
 import { ViewToggle } from './OrdersPanel';
 import { Note } from './BarBits';
+import { Modal } from './HousekeepingParts';
 import { barToken, errText, stockText, printKot } from './barFormat';
 import { formatPrice } from './priceFormat';
 import './Events.css';
@@ -47,7 +48,7 @@ export default function BarSection({ lodge, permissions = [], tab = 'open', tool
 
   const tools = (
     <>
-      {listViewProp == null && tab === 'open' && !pickKey && <ViewToggle view={listView} onChange={setListView} />}
+      {listViewProp == null && tab === 'open' &&<ViewToggle view={listView} onChange={setListView} />}
       {onViewReport && (tab === 'bills' || tab === 'history') && <button type="button" className="bar-btn" onClick={onViewReport}>Bar report →</button>}
     </>
   );
@@ -56,12 +57,13 @@ export default function BarSection({ lodge, permissions = [], tab = 'open', tool
     <div className="bar">
       {tools && (toolsHost ? createPortal(tools, toolsHost) : tools)}
       {tab === 'open' && pickKey && (
-        <>
-          <button type="button" className="bar-btn bar-btn--sm" onClick={() => setPickKey(null)}>← Back to open orders</button>
-          <BarBilling lodge={lodge} pickKey={pickKey} embedded />
-        </>
+        <Modal title="Issue bar bill" onClose={() => setPickKey(null)}>
+          <div className="bar-bill-modal">
+            <BarBilling lodge={lodge} pickKey={pickKey} embedded />
+          </div>
+        </Modal>
       )}
-      {tab === 'open' && !pickKey && <OpenOrders listView={listView} lodgeName={lodge?.name || ""} placed={editPlaced || placed} canTake={canTake} canRoom={canTake || canBill} onIssueBill={canBill ? issueBill : null} onEdit={canTake ? setEditing : null} />}
+      {tab === 'open' && <OpenOrders listView={listView} lodgeName={lodge?.name || ""} placed={editPlaced || placed} canTake={canTake} canRoom={canTake || canBill} onIssueBill={canBill ? issueBill : null} onEdit={canTake ? setEditing : null} />}
       {tab === 'bills' && canBill && <BarHistory key="bills" mode="bills" lodge={lodge} canBill={canBill} />}
       {tab === 'history' && <BarHistory key="orders" mode="orders" lodge={lodge} canBill={canBill} />}
       {tab === 'quotation' && <Quotations kind="BAR" />}

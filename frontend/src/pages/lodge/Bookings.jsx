@@ -381,13 +381,10 @@ function isWeekend(dateStr) {
 // the check-out day itself is free for the next guest, which is what makes
 // back-to-back bookings on one room possible.
 function nightsOf(booking) {
-  // An open-ended stay (no check-out date yet) has no night count until it ends.
-  if (!booking.checkOutDate) return 0;
   return Math.max(0, daysBetween(booking.checkInDate, booking.checkOutDate));
 }
 
-// A check-out date for display; a stay with none yet is open-ended.
-const checkOutLabel = (date) => (date ? formatDateLong(date) : 'Open (no check-out)');
+const checkOutLabel = (date) => formatDateLong(date);
 
 // The two directions of the same sum, kept together so they cannot drift.
 //
@@ -1061,8 +1058,7 @@ export default function Bookings({
       // Clamped to the visible window: a stay can start before it or run past
       // the end of it, and neither needs walking day by day.
       const from = booking.checkInDate > rangeStart ? booking.checkInDate : rangeStart;
-      // No check-out date yet: the room is held until the guest leaves.
-      let bookingEnd = booking.checkOutDate || '9999-12-31';
+      let bookingEnd = booking.checkOutDate;
       // A guest still checked in past their sold checkout date hasn't given the
       // room back — it stays occupied through today (and blocks the picker,
       // matching the server's overlap check) until an actual checkout happens.
@@ -1879,9 +1875,8 @@ export default function Bookings({
     }
   };
 
-  // The check-out date is optional: with none, the stay is open-ended.
   const validRange =
-    bookingForm.checkInDate && (!bookingForm.checkOutDate || bookingForm.checkOutDate > bookingForm.checkInDate);
+    bookingForm.checkInDate && bookingForm.checkOutDate && bookingForm.checkOutDate > bookingForm.checkInDate;
   const isFutureCheckIn = bookingForm.checkInDate > today;
   // Dates already gone: the form records a stay that happened, checked out and
   // billed on save, instead of holding a room. Only where super admin allows it.
@@ -2009,15 +2004,6 @@ export default function Bookings({
           extras.length > 0
             ? combineQuote(raw, [selectedRoom?.roomNumber, ...extras.map((r) => r.meta?.roomNumber)])
             : raw;
-        // No check-out yet: the server quotes ₹0 and a per-night rate. Show one
-        // night (plus the extras ticked) as the total until the stay is dated.
-        const open = data.openEnded || data.rooms?.some((r) => r.nightlyRate != null);
-        if (open) {
-          const total = data.rooms
-            ? data.rooms.reduce((s, r) => s + (r.nightlyRate ?? r.totalPrice), 0)
-            : data.nightlyRate;
-          data = { ...data, openEnded: true, totalPrice: total, grossTotal: total };
-        }
         setQuote(data);
         // A full payment follows the total it was promised against: the rows
         // are rebuilt the moment the total moves, here rather than in an effect
@@ -2285,7 +2271,7 @@ export default function Bookings({
   // Settling the whole stay is recognised from the amount typed, not chosen.
   const advanceTyped = Number(bookingForm.advanceAmount) || 0;
   const paidInFull = Boolean(quote && advanceTyped > 0 && Math.abs(advanceTyped - quote.totalPrice) <= 0.005);
-  const advanceOverTotal = Boolean(quote && !quote.openEnded && advanceTyped > quote.totalPrice + 0.005);
+  const advanceOverTotal = Boolean(quote && advanceTyped > quote.totalPrice + 0.005);
   const stepDone = {
     1: Boolean(bookingForm.checkInDate && bookingForm.roomId),
     2: Boolean(bookingForm.adults[0]?.name?.trim()) && !overOccupancy,
@@ -2442,7 +2428,7 @@ export default function Bookings({
     setFieldError(null);
 
     if (!validRange) {
-      failOn('checkOutDate', 'Check-out date must be after check-in date.');
+      failOn('checkOutDate', bookingForm.checkOutDate ? 'Check-out date must be after check-in date.' : 'Select a check-out date.');
       return;
     }
     // Belt-and-braces: the UI already hides Walk-in for a future date, but
@@ -2477,8 +2463,8 @@ export default function Bookings({
         return;
       }
       const span = roomDates(bookingForm, room);
-      if (span.checkOutDate && !(span.checkOutDate > span.checkInDate)) {
-        failOn(`extraOut-${room.key}`, 'Check-out date must be after check-in date.');
+      if (!(span.checkOutDate > span.checkInDate)) {
+        failOn(`extraOut-${room.key}`, span.checkOutDate ? 'Check-out date must be after check-in date.' : 'Select a check-out date.');
         return;
       }
     }
@@ -2599,7 +2585,6 @@ export default function Bookings({
     //
     // Against quote.totalPrice, the payable figure, rather than the gross: a
     // stay discounted to ₹900 cannot take ₹1,000 up front.
-    // An open-ended stay has no total yet (quote is ₹0), so nothing to cap against.
     if (
       hasAdvanceAmount &&
       quote &&
@@ -2838,8 +2823,7 @@ export default function Bookings({
             formData.append('bedIds', JSON.stringify(bookingForm.bedIds.map(Number)));
           }
           formData.append('checkInDate', bookingForm.checkInDate);
-          // Left out for an open-ended stay: it holds the room until check-out.
-          if (bookingForm.checkOutDate) formData.append('checkOutDate', bookingForm.checkOutDate);
+          formData.append('checkOutDate', bookingForm.checkOutDate);
           if (bookingForm.basePriceOverride !== '') {
             formData.append('basePriceOverride', bookingForm.basePriceOverride);
           }
@@ -2938,7 +2922,7 @@ export default function Bookings({
           advanceMethod: bookingForm.advancePaymentMethod || null,
           // So the confirmation can say what the desk just did in its own
           // words: a full payment is not "an advance taken".
-          paidInFull: Boolean(quote && !quote.openEnded && Math.abs((Number(bookingForm.advanceAmount) || 0) - quote.totalPrice) <= 0.005),
+          paidInFull: Boolean(quote && Math.abs((Number(bookingForm.advanceAmount) || 0) - quote.totalPrice) <= 0.005),
         });
       }
 
@@ -3119,8 +3103,7 @@ export default function Bookings({
       // either way the distinction is spent. The toggle is hidden in edit mode.
       bookingType: 'RESERVATION',
       checkInDate: first?.checkInDate ?? bookingDetail.checkInDate,
-      // An open-ended stay has none: blank, never null (null reaches the URLs as "null").
-      checkOutDate: first?.checkOutDate ?? bookingDetail.checkOutDate ?? '',
+      checkOutDate: first?.checkOutDate ?? bookingDetail.checkOutDate,
       roomId: String(first?.roomId ?? bookingDetail.roomId),
       primaryBookingRoomId: first?.bookingRoomId ?? null,
       primaryStatus: first?.status ?? null,
@@ -3893,9 +3876,7 @@ export default function Bookings({
           // out. Nights past that date read as their real state (vacant, or a
           // vacated night from an early checkout) instead of more booking.
           const nightBookings = (byDate?.get(d) || []).filter((b) =>
-            // An open-ended stay is drawn up to today (or its first night, if it
-            // hasn't started) and grows a night a day; it holds the room beyond.
-            b.checkOutDate ? d < b.checkOutDate : d <= (b.checkInDate > today ? b.checkInDate : today)
+            d < b.checkOutDate
           );
           // A whole-room buyout on a dormitory (bed_id NULL, no bedIds at
           // all) fills every bed at once, same as an ordinary room's one
@@ -4069,14 +4050,11 @@ export default function Bookings({
           // blocks the room in the availability map above, but the strip itself
           // stays put at the booked period — it doesn't keep growing a day at a
           // time until someone actually checks them out.
-          // An open-ended stay has no last night: its strip just stops at today.
-          const lastNight = !booking.checkOutDate
-            ? null
-            : booking.status === 'CHECKED_OUT' && booking.checkOutDate > today
+          const lastNight =
+            booking.status === 'CHECKED_OUT' && booking.checkOutDate > today
               ? addDays(today, -1)
               : addDays(booking.checkOutDate, -1);
           if (d === lastNight) classes.push('tape-tile--end');
-          if (!booking.checkOutDate && d === (booking.checkInDate > today ? booking.checkInDate : today)) classes.push('tape-tile--open-end');
           if (d === today) classes.push('tape-tile--today');
           // Pointing at any night of a stay lifts the whole stay, so its real
           // extent is obvious even where it runs off the edge of the month.
@@ -5057,7 +5035,9 @@ export default function Bookings({
                     {fieldErr('checkInDate')}
                   </div>
                   <div className="field">
-                    <label htmlFor="checkOutDate">Check-out (optional)</label>
+                    <label htmlFor="checkOutDate">
+                      Check-out<Req />
+                    </label>
                     <div className="booking-form__date-time">
                       <input
                         id="checkOutDate"
@@ -5087,11 +5067,6 @@ export default function Bookings({
                       )}
                     </div>
                     {fieldErr('checkOutDate')}
-                    {!bookingForm.checkOutDate && !revising && (
-                      <p className="bookings-panel__hint">
-                        Open-ended stay — the room stays held until the guest checks out, and the bill counts the nights actually stayed.
-                      </p>
-                    )}
                   </div>
                 </div>
                 {editing && (
@@ -5584,7 +5559,7 @@ export default function Bookings({
                     ))}
                     <div className="sim-result__total">
                       <span>
-                        Stay total · {quote.openEnded ? '1 night' : `${quote.nights.length} night${quote.nights.length === 1 ? '' : 's'}`}
+                        Stay total · {`${quote.nights.length} night${quote.nights.length === 1 ? '' : 's'}`}
                       </span>
                       <span>{formatPrice(quote.grossTotal)}</span>
                     </div>
@@ -5818,7 +5793,7 @@ export default function Bookings({
                           find them while quoting a price is the moment a
                           booking gets taken wrong. */}
                       <span className="booking-form__total-label">
-                        {quote.openEnded ? '1 night · open-ended' : `${quote.nights.length} night${quote.nights.length === 1 ? '' : 's'}`}
+                        {`${quote.nights.length} night${quote.nights.length === 1 ? '' : 's'}`}
                         {selectedRoom
                           ? ` · Room${capacityRooms.length > 1 ? 's' : ''} ${capacityRooms.map((r) => r.roomNumber).join(', ')}`
                           : ''}
@@ -6937,9 +6912,10 @@ function EditableAmount({ id, label, value, onChange, invalid }) {
   );
 }
 
-// The name just taken from a suggestion in either box. The other box's own lookup would otherwise see the
-// freshly filled value as something typed and reopen its list over it.
+// The name and mobile just taken from a suggestion in either box. The other box's own lookup would otherwise
+// see the freshly filled value as something typed and reopen its list over it.
 let lastPickedGuestName = '';
+let lastPickedGuestPhone = '';
 
 // kind: 'name' (default) or 'phone'. Both search the guest book and offer the same suggestions; the phone
 // box only starts after three digits and keeps its own digits-only behaviour.
@@ -6958,7 +6934,7 @@ function GuestNameField({ id, value, token, onChange, onPick, kind = 'name' }) {
 
   useEffect(() => {
     const term = value.trim();
-    if (term.length < (isPhone ? 3 : 2) || term === picked.current || (!isPhone && term === lastPickedGuestName)) {
+    if (term.length < (isPhone ? 3 : 2) || term === picked.current || term === (isPhone ? lastPickedGuestPhone : lastPickedGuestName)) {
       setMatches([]);
       return undefined;
     }
@@ -7001,6 +6977,7 @@ function GuestNameField({ id, value, token, onChange, onPick, kind = 'name' }) {
   const take = (guest) => {
     picked.current = isPhone ? guest.phone : guest.name;
     lastPickedGuestName = guest.name;
+    lastPickedGuestPhone = guest.phone ?? '';
     setChosen(guest);
     setOpen(false);
     setMatches([]);

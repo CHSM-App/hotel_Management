@@ -225,7 +225,7 @@ export default function BarBilling({ lodge, pickKey = null, embedded = false }) 
                 <Field label="Customer name (optional)">
                   <input value={customer} onChange={(e) => setCustomer(e.target.value)} />
                 </Field>
-                <ExtraChargesEditor rows={extraRows} onChange={changeExtras} suggestPath="/bar/extra-charge-suggestions" token={token} />
+                <ExtraChargesEditor rows={extraRows} onChange={changeExtras} />
                 <Field label="Discount (optional)">
                   <input type="number" min="0" step="1" inputMode="decimal" placeholder="₹ 0" value={discount} onChange={(e) => changeDiscount(e.target.value)} />
                 </Field>

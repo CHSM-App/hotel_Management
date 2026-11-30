@@ -3,7 +3,7 @@ import { clearSession, getSession } from './auth';
 // Local development: points at the backend on port 8000 (PORT in backend/.env).
 // Swap to the production line below before building for deploy.
 export const API_BASE = 'https://hotel.vengurlatech.com';
-// export const API_BASE = 'http://192.168.1.2:5000';
+// export const API_BASE = 'http://192.168.1.10:5000';
 
 // Stable per-browser id, sent on every request so the server can record which
 // device made a change. A browser has no hardware id; this is a random UUID

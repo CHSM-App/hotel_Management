@@ -3138,12 +3138,6 @@ class _TileState extends State<_Tile> {
                       fontWeight: FontWeight.w700,
                     ),
                   )
-                // No check-out date yet: the stay carries on past this edge.
-                : (s != null && s.isOpenEnded && widget.isRunEnd && widget.size >= 24)
-                ? const Tooltip(
-                    message: 'No check-out date — grows a night each day until the guest leaves',
-                    child: Icon(Icons.arrow_forward_rounded, size: 16, color: Colors.white),
-                  )
                 : null,
           ),
         ),

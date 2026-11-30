@@ -473,3 +473,6 @@
 .bar-tk__side .bar-seg button {
   flex: 1;
 }
+
+/* Bill opened as a modal from Open orders: wide, like the restaurant bill. */
+.menu-panel__modal:has(.bar-bill-modal) { width: 100%; max-width: 720px; }

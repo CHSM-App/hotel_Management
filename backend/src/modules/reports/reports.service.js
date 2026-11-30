@@ -22,15 +22,9 @@ function linesByParent(result) {
 }
 
 function toIsoDate(d) {
-  if (d == null) return null; // an open-ended stay has no check-out date
+  if (d == null) return null;
   if (typeof d === 'string') return d.slice(0, 10);
   return d.toISOString().slice(0, 10);
-}
-
-// Where an open-ended stay (no check-out date yet) counts up to: the end of
-// today in IST, so it is occupying its room every night so far and tonight.
-function openStayEnd() {
-  return new Date(Date.now() + 5.5 * 60 * 60 * 1000 + 86400000).toISOString().slice(0, 10);
 }
 
 // The rooms_json column from a FOR JSON PATH subquery — null when a booking
@@ -571,7 +565,7 @@ async function getOccupancyReport(lodgeId, fromDate, toDate) {
       FROM dbo.booking_rooms br
       JOIN dbo.bookings b ON b.id = br.booking_id
       WHERE b.lodge_id = @lodgeId AND br.status IN ('CHECKED_IN', 'CHECKED_OUT')
-        AND br.check_in_date < DATEADD(day, 1, @toDate) AND COALESCE(br.check_out_date, '9999-12-31') > @fromDate
+        AND br.check_in_date < DATEADD(day, 1, @toDate) AND br.check_out_date > @fromDate
     `);
 
   const dates = datesInRange(fromDate, toDate);
@@ -579,7 +573,7 @@ async function getOccupancyReport(lodgeId, fromDate, toDate) {
 
   for (const row of bookingsResult.recordset) {
     const stayStart = toIsoDate(row.check_in_date);
-    const stayEnd = toIsoDate(row.check_out_date) ?? openStayEnd();
+    const stayEnd = toIsoDate(row.check_out_date);
     for (const date of dates) {
       if (date >= stayStart && date < stayEnd) {
         occupiedByDate.get(date).add(row.room_id);
@@ -1818,7 +1812,7 @@ async function getOccupiedRoomsByDate(pool, lodgeId, fromDate, toDate, categoryI
     JOIN dbo.bookings b ON b.id = br.booking_id
     ${categoryJoin}
     WHERE b.lodge_id = @lodgeId AND br.status IN ('CHECKED_IN', 'CHECKED_OUT')
-      AND br.check_in_date < DATEADD(day, 1, @toDate) AND COALESCE(br.check_out_date, '9999-12-31') > @fromDate
+      AND br.check_in_date < DATEADD(day, 1, @toDate) AND br.check_out_date > @fromDate
       ${categoryFilter}
   `);
 
@@ -1826,7 +1820,7 @@ async function getOccupiedRoomsByDate(pool, lodgeId, fromDate, toDate, categoryI
   const occupiedByDate = new Map(dates.map((d) => [d, new Set()]));
   for (const row of result.recordset) {
     const stayStart = toIsoDate(row.check_in_date);
-    const stayEnd = toIsoDate(row.check_out_date) ?? openStayEnd();
+    const stayEnd = toIsoDate(row.check_out_date);
     for (const date of dates) {
       if (date >= stayStart && date < stayEnd) occupiedByDate.get(date).add(row.room_id);
     }

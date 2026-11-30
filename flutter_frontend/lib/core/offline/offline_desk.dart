@@ -67,7 +67,7 @@ class OfflineDesk {
   /// Advisory: built from the downloaded chart plus whatever this device has
   /// booked since, so a room another device sold meanwhile is only caught at sync.
   Future<List<Room>> availableRooms(String checkIn, String? checkOutDate) async {
-    final checkOut = checkOutDate ?? _openEnd;
+    final checkOut = checkOutDate ?? checkIn;
     final ref = await _need();
     final held = await _heldRanges(ref);
     final out = <Room>[];
@@ -83,18 +83,8 @@ class OfflineDesk {
     return out;
   }
 
-  /// What an open-ended stay (no check-out date yet) holds its room until: the
-  /// far future, so it blocks the room exactly as the server's own checks do.
-  static const _openEnd = '9999-12-31';
-
-  /// A stored check-out date, or [_openEnd] when the stay has none.
-  static String _endOf(Object? v) {
-    final t = '$v';
-    return v == null || t == 'null' || t.isEmpty ? _openEnd : t.substring(0, 10);
-  }
-
-  static const _openStayNeedsConnection =
-      'Stays with no check-out date need a connection to be booked or closed.';
+  /// A stored check-out date, as YYYY-MM-DD.
+  static String _endOf(Object? v) => '$v'.substring(0, 10);
 
   Future<List<({int roomId, String checkIn, String checkOut})>> _heldRanges(ReferenceData ref) async {
     final stays = await store.staysAll();
@@ -135,7 +125,7 @@ class OfflineDesk {
     num? discountAmount,
     List<int>? bedIds,
   }) async {
-    if (checkOut == null) throw OfflineUnavailable.because(_openStayNeedsConnection);
+    if (checkOut == null) throw OfflineUnavailable.because('Choose a check-out date.');
     final ref = await _need();
     if (bedIds != null && bedIds.isNotEmpty) {
       throw OfflineUnavailable.because('Dormitory beds can\'t be priced offline.');
@@ -297,7 +287,7 @@ class OfflineDesk {
     final checkIn = f['checkInDate']!;
     final checkOut = f['checkOutDate'];
     if (checkOut == null || checkOut.isEmpty) {
-      throw OfflineUnavailable.because(_openStayNeedsConnection);
+      throw OfflineUnavailable.because('Choose a check-out date.');
     }
 
     final picks = <ChargePick>[
@@ -480,8 +470,6 @@ class OfflineDesk {
   }
 
   List<double> _nights(Map<String, dynamic> room) {
-    // An open stay is dated and priced by the server as it closes.
-    if (room['checkOutDate'] == null) throw OfflineUnavailable.because(_openStayNeedsConnection);
     final list = room['nights'] as List?;
     if (list != null && list.isNotEmpty) {
       return [for (final n in list) ((n as Map)['amount'] as num).toDouble()];

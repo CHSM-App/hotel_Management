@@ -49,13 +49,11 @@ function parseBasePriceOverride(raw) {
 
 function parseDateRange(query) {
   const checkInDate = String(query.checkInDate || '');
-  // Optional: no check-out date asks about an open-ended stay.
-  const rawOut = String(query.checkOutDate || '');
-  if (!DATE_RE.test(checkInDate) || (rawOut && !DATE_RE.test(rawOut))) {
+  const checkOutDate = String(query.checkOutDate || '');
+  if (!DATE_RE.test(checkInDate) || !DATE_RE.test(checkOutDate)) {
     throw new ApiError('Choose a valid date range.', 400);
   }
-  const checkOutDate = rawOut || null;
-  if (checkOutDate && checkOutDate <= checkInDate) {
+  if (checkOutDate <= checkInDate) {
     throw new ApiError('Check-out date must be after check-in date.', 400);
   }
   return { checkInDate, checkOutDate };
@@ -84,12 +82,10 @@ async function listAvailableRoomsHandler(req, res, next) {
 
 async function listAvailableRoomsForBookingHandler(req, res, next) {
   try {
-    // Optional: no check-out date asks about an open-ended stay.
-    const rawOut = String(req.query.checkOutDate || '');
-    if (rawOut && !DATE_RE.test(rawOut)) {
+    const checkOutDate = String(req.query.checkOutDate || '');
+    if (!DATE_RE.test(checkOutDate)) {
       throw new ApiError('Choose a valid check-out date.', 400);
     }
-    const checkOutDate = rawOut || null;
     // Optional: an edit that is also moving the arrival asks against the range
     // it is proposing, not the one on file. Omitted keeps the stored date.
     const checkInDate = String(req.query.checkInDate || '');

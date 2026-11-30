@@ -826,18 +826,6 @@ async function scopeBooking(db, lodgeId, booking, scope = null) {
 
   const leaving = target ? [target] : inHouse;
 
-  // A room with no check-out date (an open-ended stay) is billed as if it left
-  // now: dated today and priced for the nights actually stayed. Only the view is
-  // changed here — applyCheckOut writes the same figures when the bill is issued.
-  let settledOpen = false;
-  for (const room of leaving) {
-    if (room.check_out_date != null) continue;
-    settledOpen = true;
-    const priced = await lazyBookings().priceOpenStay(db, lodgeId, room, at);
-    room.check_out_date = priced.checkOutDate;
-    room.total_price = priced.totalPrice;
-    room.nightly_breakdown = priced.nightlyBreakdown;
-  }
   const staying = rooms.filter((r) => r.status !== 'CHECKED_OUT' && !leaving.includes(r));
   if (!target && staying.length > 0) {
     throw new ApiError('Some rooms on this booking have not checked in yet.', 409);
@@ -847,9 +835,6 @@ async function scopeBooking(db, lodgeId, booking, scope = null) {
     return {
       view: {
         ...booking,
-        // Dates and totals re-derived from the rooms, now that any open stay has
-        // been dated and priced above (identical to the stored figures otherwise).
-        ...(settledOpen ? lazyBookings().bookingFiguresFromRooms(rooms) : {}),
         status: 'CHECKED_OUT',
         actual_check_out_at: at,
         // Rooms already out carry theirs on the booking row; the room(s) leaving now add this one.

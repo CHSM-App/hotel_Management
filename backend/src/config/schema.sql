@@ -296,7 +296,7 @@ CREATE TABLE dbo.bookings (
     id_proof_type           NVARCHAR(30) NULL,
     id_proof_document       NVARCHAR(255) NULL,
     check_in_date           DATE NOT NULL,
-    check_out_date          DATE NULL,  -- NULL = open-ended stay (migration 177)
+    check_out_date          DATE NOT NULL,
     total_price             DECIMAL(10,2) NOT NULL,
     status                  NVARCHAR(20) NOT NULL DEFAULT 'BOOKED'
         CONSTRAINT ck_bookings_status CHECK (status IN ('BOOKED', 'CHECKED_IN', 'CHECKED_OUT', 'CANCELLED')),
@@ -2334,7 +2334,7 @@ CREATE TABLE dbo.booking_rooms (
     booking_id            BIGINT NOT NULL REFERENCES dbo.bookings(id),
     room_id               BIGINT NOT NULL REFERENCES dbo.rooms(id),
     check_in_date         DATE NOT NULL,
-    check_out_date        DATE NULL,  -- NULL = open-ended stay (migration 177)
+    check_out_date        DATE NOT NULL,
     status                NVARCHAR(20) NOT NULL
         CONSTRAINT df_booking_rooms_status DEFAULT 'BOOKED'
         CONSTRAINT ck_booking_rooms_status CHECK (status IN ('BOOKED','CHECKED_IN','CHECKED_OUT','CANCELLED')),

@@ -1004,25 +1004,26 @@
   box-sizing: border-box;
   padding: 0 12px;
   border-radius: 999px;
-  background: var(--brand-wash);
-  border: 1px solid var(--brand-wash-edge);
+  /* Amber, the palette's highlight colour, so the totals stand out from the navy/white form around them. */
+  background: #FFF4CC;
+  border: 1px solid var(--accent);
   font-size: 12px;
   font-weight: 600;
-  color: var(--text);
+  color: var(--accent-ink);
 }
 .guest-typeahead__pill b {
   font-size: 15px;
   font-weight: 800;
-  color: var(--brand-ink);
+  color: var(--accent-ink);
   font-variant-numeric: tabular-nums;
 }
 .guest-typeahead__pill--revenue {
-  background: var(--brand-ink);
-  border-color: var(--brand-ink);
-  color: #fff;
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--brand-ink);
 }
 .guest-typeahead__pill--revenue b {
-  color: #fff;
+  color: var(--brand-ink);
 }
 .guest-typeahead__pill small {
   font-size: 10.5px;

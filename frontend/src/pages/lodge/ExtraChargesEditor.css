@@ -15,3 +15,44 @@
   cursor: pointer;
 }
 .extras-suggest__chip:hover { color: var(--brand); border-color: var(--brand); }
+
+/* Inputs match the other form fields (.field input). */
+.extras-editor__row input {
+  width: 100%;
+  min-height: 38px;
+  padding: 8px 11px;
+  border: 1px solid var(--field-border);
+  border-radius: 10px;
+  background: var(--field);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  box-shadow: var(--shadow-well);
+  transition: box-shadow 160ms ease, border-color 160ms ease;
+}
+.extras-editor__row input:hover { border-color: var(--field-border-hover); box-shadow: var(--shadow-well-hover); }
+.extras-editor__row input:focus-visible { outline: none; border-color: var(--focus); box-shadow: var(--shadow-well-focus); }
+.extras-editor__row input::placeholder { color: var(--field-placeholder); }
+.extras-editor__row { align-items: stretch; }
+.extras-editor__row .btn { min-height: 38px; }
+.extras-editor__head { font-size: 12.5px; color: var(--ink); }
+
+/* "+ Add charge" reads as a button, so it's clear the option exists. */
+.extras-editor__head .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 34px;
+  padding: 6px 14px;
+  border: 1px solid var(--brand);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--brand) 10%, transparent);
+  color: var(--brand);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 160ms ease, box-shadow 160ms ease;
+}
+.extras-editor__head .btn:hover { background: color-mix(in srgb, var(--brand) 18%, transparent); }
+.extras-editor__head .btn:focus-visible { outline: none; box-shadow: var(--shadow-well-focus); }

@@ -39,9 +39,7 @@ export function formatDateLong(dateStr) {
   return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 }
 
-// A check-out date for display. A stay with none yet is open-ended, so it reads as that
-// instead of "Invalid Date".
-export const formatCheckOutLong = (dateStr) => (dateStr ? formatDateLong(dateStr) : 'Open-ended');
+export const formatCheckOutLong = (dateStr) => formatDateLong(dateStr);
 
 // When the guest actually walked in or out, as against the dates they booked.
 export function formatDateTime(value) {

@@ -289,13 +289,8 @@ class BookingState {
       ? checkOut!.difference(checkIn!).inDays
       : 0;
 
-  /// A check-in with no check-out: an open-ended stay. The room is held until
-  /// the guest is checked out, and the stay is priced then, from the nights
-  /// actually stayed.
-  bool get openEnded => checkIn != null && checkOut == null;
-
-  /// Either a real range, or an open-ended stay (a check-in and no check-out).
-  bool get datesChosen => checkIn != null && (checkOut == null || nights > 0);
+  /// Both dates, at least one night — a check-out date is always required.
+  bool get datesChosen => nights > 0;
 
   /// A stay starting later than today.
   ///
@@ -487,9 +482,6 @@ class ChartRoom {
       if (s.booking.status == 'CHECKED_OUT' && outDate.isAfter(today)) {
         outDate = today;
       }
-      // An open-ended stay is drawn up to and including today, and grows by a
-      // night each day; the room stays held beyond that on the server.
-      if (s.booking.isOpenEnded) outDate = _openDrawnEnd(s, today);
       if (!day.isBefore(s.inn) && day.isBefore(outDate)) found = s.booking;
     }
     return found;
@@ -504,23 +496,9 @@ class ChartRoom {
   List<_Span> get _spans => _spanCache[this] ??= [
     for (final b in stays)
       if (DateTime.tryParse(b.checkInDate ?? '') case final inn?)
-        // An open-ended stay (no check-out date yet) holds its room until the
-        // guest leaves, so it is drawn on every night from check-in onward.
-        if ((b.isOpenEnded ? _openEnd : DateTime.tryParse(b.checkOutDate ?? '')) case final out?)
+        if (DateTime.tryParse(b.checkOutDate ?? '') case final out?)
           _Span(b, inn, out),
   ];
-
-  /// Where an open-ended stay "ends" in the span list: the far future.
-  static final _openEnd = DateTime(9999, 12, 31);
-
-  /// The (exclusive) end an open-ended stay is drawn to: tomorrow, so today's
-  /// night is its last coloured one — or just its first night when it hasn't
-  /// started yet.
-  static DateTime _openDrawnEnd(_Span s, DateTime today) {
-    final tomorrow = today.add(const Duration(days: 1));
-    final afterFirst = s.inn.add(const Duration(days: 1));
-    return tomorrow.isAfter(afterFirst) ? tomorrow : afterFirst;
-  }
 
   List<_DraftSpan> get _draftSpans => _draftSpanCache[this] ??= [
     for (final d in drafts)
@@ -541,7 +519,6 @@ class ChartRoom {
       if (s.booking.status == 'CHECKED_OUT' && outDate.isAfter(today)) {
         outDate = today;
       }
-      if (s.booking.isOpenEnded) outDate = _openDrawnEnd(s, today);
       if (!day.isBefore(s.inn) && day.isBefore(outDate)) result.add(s.booking);
     }
     return result;
@@ -1108,7 +1085,6 @@ class BookingViewModel extends StateNotifier<BookingState> {
   /// fetched first, and the save restates the invoice in place.
   Future<void> startEdit(Booking booking, {bool revise = false}) async {
     final checkIn = DateTime.tryParse(booking.checkInDate ?? '');
-    // No check-out date is a stay that is still open-ended, which is editable.
     final checkOut = DateTime.tryParse(booking.checkOutDate ?? '');
     if (checkIn == null) return;
 
@@ -1327,7 +1303,7 @@ class BookingViewModel extends StateNotifier<BookingState> {
     }
   }
 
-  /// A date for the server, or null when the stay has no check-out yet.
+  /// A date for the server, or null when none is set.
   static String? _isoOrNull(DateTime? d) => d == null ? null : iso(d);
 
   Future<void> loadRooms() async {
@@ -1842,7 +1818,6 @@ class BookingViewModel extends StateNotifier<BookingState> {
       final multiRoom = state.isMultiRoom;
       final window = multiRoom ? MultiRoomLogic.bookingWindow(state) : null;
       final tripCheckIn = window?.$1 ?? state.checkIn!;
-      // Null for an open-ended stay: no check-out date is sent at all.
       final tripCheckOut = multiRoom ? window?.$2 : state.checkOut;
 
       final formMap = <String, dynamic>{
@@ -2001,7 +1976,6 @@ class BookingViewModel extends StateNotifier<BookingState> {
       final multiRoom = state.isMultiRoom;
       final window = multiRoom ? MultiRoomLogic.bookingWindow(state) : null;
       final tripCheckIn = window?.$1 ?? state.checkIn!;
-      // Null for an open-ended stay: no check-out date is sent at all.
       final tripCheckOut = multiRoom ? window?.$2 : state.checkOut;
 
       final formMap = <String, dynamic>{

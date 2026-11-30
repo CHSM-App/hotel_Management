@@ -298,7 +298,6 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
       !_editing &&
       (_lodge?.canAddPastBookings ?? false) &&
       s.datesChosen &&
-      // An open-ended stay (no check-out yet) is still in the future.
       s.checkOut != null &&
       !s.checkOut!.isAfter(_today());
 
@@ -527,8 +526,6 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
     final problem = paymentLinesError(paid);
     if (problem != null) return problem;
     final s = ref.read(bookingViewModelProvider);
-    // An open-ended stay has no total yet, so there is nothing to cap against.
-    if (s.openEnded) return null;
     final quoteTotal = s.quote?.totalPrice;
     if (quoteTotal == null) return null;
     final total = sumPayments(paid);
@@ -664,11 +661,10 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
     final today = DateTime(now.year, now.month, now.day);
     final checkIn = widget.presetCheckIn ?? day(enquiry?.checkInDate) ?? today;
     final enquiryOut = widget.presetCheckOut ?? day(enquiry?.checkOutDate);
-    // Empty unless the enquiry or the caller already names one: the stay is
-    // open-ended until the desk sets a check-out date.
-    final DateTime? checkOut = enquiryOut != null && enquiryOut.isAfter(checkIn)
+    // The enquiry's or the caller's check-out when it names one, else one night.
+    final DateTime checkOut = enquiryOut != null && enquiryOut.isAfter(checkIn)
         ? enquiryOut
-        : null;
+        : checkIn.add(const Duration(days: 1));
     final roomId = widget.presetRoomId;
 
     final fromQuotation = widget.quotationId != null;
@@ -1652,10 +1648,7 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
               final split = constraints.maxWidth >= 1100;
               _syncPastWindow(state);
               final desktop = AppTheme.isDesktop(context);
-              // No check-out yet: default to one night plus the extras ticked.
-              final autoTotal = state.openEnded
-                  ? state.quote?.nightlyRate
-                  : state.quote?.totalPrice;
+              final autoTotal = state.quote?.totalPrice;
               if (_advanceAuto &&
                   !_advanceTyped &&
                   !_editing &&
@@ -3094,12 +3087,10 @@ class _DatesRow extends ConsumerWidget {
     if (isCheckIn) {
       // A check-out on or before the new check-in is not a stay, so it moves
       // along with it rather than being left behind.
-      // An open-ended stay (no check-out) stays open.
-      final DateTime? checkOut = state.checkOut == null
-          ? null
-          : (state.checkOut!.isAfter(picked)
-                ? state.checkOut!
-                : picked.add(const Duration(days: 1)));
+      final checkOut =
+          (state.checkOut != null && state.checkOut!.isAfter(picked))
+          ? state.checkOut!
+          : picked.add(const Duration(days: 1));
       await vm.setDates(picked, checkOut);
     } else {
       final checkIn = state.checkIn ?? today;
@@ -3123,17 +3114,9 @@ class _DatesRow extends ConsumerWidget {
     );
     final checkOut = _withTime(
       _DateBox(
-        // Optional: left empty, the stay is open-ended — the room is held
-        // (and the chart keeps colouring it) until the guest is checked out.
-        label: 'Check-out (optional)',
+        label: 'Check-out',
+        required: required,
         value: state.checkOut,
-        emptyText: 'Not set · open-ended stay',
-        // A billed stay has to keep a check-out date.
-        onClear: state.revising || state.checkIn == null
-            ? null
-            : () => ref
-                  .read(bookingViewModelProvider.notifier)
-                  .setDates(state.checkIn!, null),
         onTap: (a) => _pick(context, ref, isCheckIn: false, anchor: a),
       ),
       outTime,
@@ -3248,19 +3231,11 @@ class _DateBox extends StatelessWidget {
   final ValueChanged<BuildContext> onTap;
   final bool required;
 
-  /// Shown instead of "Choose" when there is no date.
-  final String? emptyText;
-
-  /// Offers a clear button while a date is set — for a date that is optional.
-  final VoidCallback? onClear;
-
   const _DateBox({
     required this.label,
     required this.value,
     required this.onTap,
     this.required = false,
-    this.emptyText,
-    this.onClear,
   });
 
   @override
@@ -3291,9 +3266,7 @@ class _DateBox extends StatelessWidget {
                   const SizedBox(width: AppTheme.s8),
                   Expanded(
                     child: Text(
-                      value == null
-                          ? (emptyText ?? 'Choose')
-                          : formatDate(value),
+                      value == null ? 'Choose' : formatDate(value),
                       style: Theme.of(context).textTheme.titleSmall?.copyWith(
                         color: value == null
                             ? AppTheme.muted
@@ -3303,22 +3276,6 @@ class _DateBox extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
-                  if (value != null && onClear != null)
-                    Tooltip(
-                      message: 'Clear — leave the stay open-ended',
-                      child: InkWell(
-                        onTap: onClear,
-                        borderRadius: BorderRadius.circular(999),
-                        child: const Padding(
-                          padding: EdgeInsets.all(4),
-                          child: Icon(
-                            Icons.close_rounded,
-                            size: 18,
-                            color: AppTheme.muted,
-                          ),
-                        ),
-                      ),
-                    ),
                 ],
               ),
             ),
@@ -5283,9 +5240,7 @@ class _QuoteCard extends ConsumerWidget {
     for (final line in quote.charges) {
       if (_isBlankAndTouched(line)) deduction += line.amount;
     }
-    // An open-ended stay has no total yet — what is shown is one night's rate.
-    final total =
-        (state.openEnded ? quote.nightlyRate : quote.totalPrice) - deduction;
+    final total = quote.totalPrice - deduction;
     return total < 0 ? 0 : total;
   }
 
@@ -5451,9 +5406,7 @@ class _QuoteCard extends ConsumerWidget {
               children: [
                 Expanded(
                   child: Text(
-                    state.openEnded
-                        ? 'Per night · open-ended stay'
-                        : 'Stay total · ${nightsLabel(stayNightCount ?? quote.nightCount)}',
+                    'Stay total · ${nightsLabel(stayNightCount ?? quote.nightCount)}',
                     style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                       fontWeight: FontWeight.w600,
                       color: AppTheme.heading,
@@ -5491,12 +5444,8 @@ class _QuoteCard extends ConsumerWidget {
           Align(
             alignment: Alignment.centerLeft,
             child: Text(
-              state.openEnded
-                  ? 'No check-out date, so the room stays held until the guest '
-                        'leaves. The total is worked out at check-out, from the '
-                        'nights actually stayed.'
-                  : 'Every figure is the server’s. GST is worked out on the bill, '
-                        'night by night, when it is issued.',
+              'Every figure is the server’s. GST is worked out on the bill, '
+              'night by night, when it is issued.',
               style: const TextStyle(color: AppTheme.muted, fontSize: 11),
             ),
           ),
