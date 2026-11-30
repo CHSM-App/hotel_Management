@@ -13,6 +13,7 @@ import '../credit/credit_screen.dart';
 import '../rooms/room_form_pieces.dart' show ModeToggle;
 import '../theme.dart';
 import 'accounts_kit.dart';
+import 'books_controls.dart';
 import 'ledger_page.dart';
 
 String _iso(DateTime d) =>
@@ -27,6 +28,9 @@ final _duesProvider = FutureProvider.autoDispose<({num total, List<CreditParty> 
     ..sort((a, b) => b.outstanding.compareTo(a.outstanding));
   return (total: (results[0] as CreditAging).total, top: parties.take(3).toList());
 });
+
+/// Unpaid expenses and unreceived manual sales, whatever their date.
+final _openProvider = FutureProvider.autoDispose<AccountDues>((ref) => ref.watch(apiServiceProvider).accountDues());
 
 /// The first page of Accounts: today's or this month's numbers, where the
 /// money came in, what is still to collect and what is still to pay. Every
@@ -56,6 +60,8 @@ class _AccountsHomeState extends ConsumerState<AccountsHome> {
   void _refresh() {
     ref.invalidate(accountsLedgerProvider);
     ref.invalidate(_duesProvider);
+    ref.invalidate(_openProvider);
+    ref.invalidate(booksLockProvider);
   }
 
   @override
@@ -64,6 +70,7 @@ class _AccountsHomeState extends ConsumerState<AccountsHome> {
     final money = ref.watch(accountsLedgerProvider(_q('money')));
     final expenses = ref.watch(accountsLedgerProvider(_q('expenses')));
     final dues = ref.watch(_duesProvider);
+    final open = ref.watch(_openProvider).valueOrNull;
 
     final failed = sales.hasError && money.hasError && expenses.hasError;
     final loading = sales.isLoading || money.isLoading || expenses.isLoading;
@@ -90,6 +97,8 @@ class _AccountsHomeState extends ConsumerState<AccountsHome> {
                   : Row(crossAxisAlignment: CrossAxisAlignment.end, children: [Expanded(child: heading), toggle]);
             },
           ),
+          const SizedBox(height: AppTheme.s8),
+          const BooksLockBar(),
           const SizedBox(height: AppTheme.s16),
           if (failed)
             StateView(
@@ -104,8 +113,12 @@ class _AccountsHomeState extends ConsumerState<AccountsHome> {
             const SizedBox(height: AppTheme.s16),
             _Panels([
               if (money.valueOrNull != null) _modes(money.valueOrNull!),
-              if (expenses.valueOrNull != null) _pendingExpenses(expenses.valueOrNull!),
-              if (dues.valueOrNull != null) _duesCard(dues.valueOrNull!),
+              if (open != null) _pendingExpenses(open.payables),
+              if (dues.valueOrNull != null || open != null) _duesCard(dues.valueOrNull, open),
+              if (open != null && open.refundsDue.items.isNotEmpty)
+                _billPanel('To refund guests', open.refundsDue, refund: true),
+              if (open != null && open.billShortfalls.items.isNotEmpty)
+                _billPanel('Still to collect on bills', open.billShortfalls, refund: false),
             ]),
           ],
         ],
@@ -133,8 +146,9 @@ class _AccountsHomeState extends ConsumerState<AccountsHome> {
         color: accWait,
         onTap: () => _open('expenses', 'Expense book', 'What you spent'),
       ),
-      // Billed minus spent: a quick read, not an accounting profit.
-      AccStat(label: 'Sales less expenses', value: formatPrice(soldAmount - spent), icon: Icons.trending_up_rounded, color: AppTheme.edit),
+      // Billed minus spent: a quick read, not an accounting profit. The label says
+      // so, because sales carry tax and expenses may be unpaid.
+      AccStat(label: 'Billed (with tax) − expenses · not profit', value: formatPrice(soldAmount - spent), icon: Icons.trending_up_rounded, color: AppTheme.edit),
     ]);
   }
 
@@ -157,45 +171,63 @@ class _AccountsHomeState extends ConsumerState<AccountsHome> {
     );
   }
 
-  /// Expenses not yet fully paid, oldest first.
-  Widget _pendingExpenses(LedgerResponse expenses) {
-    final open = [
-      for (final day in expenses.days.reversed)
-        for (final e in day.entries)
-          if (!e.cancelled && (e.paid ?? 0) < e.amount) e,
-    ];
+  /// Expenses not yet fully paid, from any date, oldest first.
+  Widget _pendingExpenses(DueGroup payables) {
     return _Panel(
-      title: 'Still to pay · ${formatPrice(expenses.totals['due'] ?? 0)}',
+      title: 'Still to pay (all dates) · ${formatPrice(payables.total)}',
       icon: Icons.hourglass_bottom_rounded,
       color: accWait,
-      empty: open.isEmpty ? 'Nothing pending in this period.' : null,
+      empty: payables.items.isEmpty ? 'Nothing is waiting to be paid.' : null,
       onTap: () => _open('expenses', 'Expense book', 'What you spent'),
       rows: [
-        for (final e in open.take(3))
+        for (final e in payables.items.take(3))
           (
-            [e.party, e.description].whereType<String>().where((s) => s.isNotEmpty).join(' · ').ifEmpty(e.category),
-            formatPrice(e.amount - (e.paid ?? 0)),
+            [e.party, e.description].whereType<String>().where((s) => s.isNotEmpty).join(' · '),
+            formatPrice(e.due),
           ),
       ],
     );
   }
 
-  Widget _duesCard(({num total, List<CreditParty> top}) d) => _Panel(
-    title: 'To collect · ${formatPrice(d.total)}',
-    icon: Icons.groups_rounded,
-    color: accOut,
-    empty: d.top.isEmpty ? 'No customer owes you money.' : null,
-    onTap: () => Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => Scaffold(appBar: AppBar(title: const Text('Credit accounts')), body: const CreditScreen()),
-      ),
-    ),
-    rows: [for (final p in d.top) (p.name, formatPrice(p.outstanding))],
+  /// Money to move on bills already raised; opens the list to record it.
+  Widget _billPanel(String title, DueGroup group, {required bool refund}) => _Panel(
+    title: '$title · ${formatPrice(group.total)}',
+    icon: refund ? Icons.undo_rounded : Icons.payments_rounded,
+    color: refund ? accOut : accWait,
+    onTap: () async {
+      final changed = await Navigator.of(context).push<bool>(
+        MaterialPageRoute(builder: (_) => BillMoneyList(title: title, items: group.items, refund: refund)),
+      );
+      if (changed == true && mounted) _refresh();
+    },
+    rows: [for (final i in group.items.take(3)) ([i.description, i.party].whereType<String>().join(' · '), formatPrice(i.due))],
   );
-}
 
-extension on String {
-  String ifEmpty(String other) => isEmpty ? other : this;
+  /// Everything owed to the property: billed credit, manual credit sales, other
+  /// income not received, and shortfalls on bills (listed in their own panel).
+  Widget _duesCard(({num total, List<CreditParty> top})? credit, AccountDues? open) {
+    final manual = open?.manualReceivables.total ?? 0;
+    final income = open?.incomeReceivables.total ?? 0;
+    final bills = open?.billShortfalls.total ?? 0;
+    final rows = <(String, String)>[
+      for (final p in credit?.top ?? const <CreditParty>[]) (p.name, formatPrice(p.outstanding)),
+      if (manual > 0) ('Manual credit sales (open each in Sales)', formatPrice(manual)),
+      if (income > 0) ('Other income not received', formatPrice(income)),
+      if (bills > 0) ('On bills already raised', formatPrice(bills)),
+    ];
+    return _Panel(
+      title: 'To collect (all dates) · ${formatPrice((credit?.total ?? 0) + manual + income + bills)}',
+      icon: Icons.groups_rounded,
+      color: accOut,
+      empty: rows.isEmpty ? 'No one owes you money.' : null,
+      onTap: () => Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => Scaffold(appBar: AppBar(title: const Text('Credit accounts')), body: const CreditScreen()),
+        ),
+      ),
+      rows: rows,
+    );
+  }
 }
 
 /// The detail panels: equal-width columns of equal height on a wide window,

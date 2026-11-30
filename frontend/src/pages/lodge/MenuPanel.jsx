@@ -58,6 +58,8 @@ const emptySectionForm = { name: '', sortOrder: '' };
 // the string is its name. Real sections carry a numeric id, so the two can't be
 // confused, and a name can never be mistaken for an id.
 const NEW_SECTION_PREFIX = 'new:';
+// The dropdown's last row: not a section, it turns the box into a name box.
+const ADD_SECTION_OPTION = 'add-section';
 
 // The headings a multi-cuisine Indian menu is normally written under, in the
 // order a menu card is read. Deliberately the same list scripts/seed-menu.js
@@ -460,6 +462,8 @@ export default function MenuPanel() {
   const [itemForm, setItemForm] = useState(emptyItemForm);
   const [editingItemId, setEditingItemId] = useState(null);
   const [showItemForm, setShowItemForm] = useState(false);
+  // The dish form's Section box swaps to a name box, so a section can be added without leaving.
+  const [typingSection, setTypingSection] = useState(false);
 
   // The banner is now only for failures with no field to sit under; anything
   // the server pins to a field goes into the errors map beside it. Rare, but
@@ -555,6 +559,7 @@ export default function MenuPanel() {
 
     setFormError('');
     setItemErrors({});
+    setTypingSection(false);
     setShowItemForm(true);
   };
 
@@ -633,14 +638,21 @@ export default function MenuPanel() {
       // order rather than in the order the dishes happened to be typed.
       let categoryId = itemForm.categoryId;
       if (categoryId.startsWith(NEW_SECTION_PREFIX)) {
-        const name = categoryId.slice(NEW_SECTION_PREFIX.length);
+        const name = categoryId.slice(NEW_SECTION_PREFIX.length).trim();
+        // A typed name the menu already has just files the dish there.
+        const existing = sections?.find((s) => s.name.trim().toLowerCase() === name.toLowerCase());
+        // A suggested heading takes its menu-card place; any other name goes last.
+        const suggested = SECTION_SUGGESTIONS.indexOf(name) + 1;
+        const last = Math.max(0, ...(sections ?? []).map((s) => Number(s.sortOrder) || 0)) + 1;
         try {
-          const created = await apiPost(
-            '/menu/categories',
-            { name, sortOrder: SECTION_SUGGESTIONS.indexOf(name) + 1 },
-            { token: session?.token }
-          );
+          const created =
+            existing ??
+            (await apiPost('/menu/categories', { name, sortOrder: suggested || last }, { token: session?.token }));
           categoryId = String(created.id);
+          // Kept on the form: if saving the dish then fails, a retry must not create the section again.
+          setItemForm((f) => ({ ...f, categoryId }));
+          setTypingSection(false);
+          load();
         } catch (err) {
           // Caught here rather than falling through to the handler below: this
           // failure is about the section, but the server reports it against
@@ -1458,11 +1470,30 @@ export default function MenuPanel() {
                   Section
                   <Req />
                 </label>
+                {typingSection ? (
+                <input
+                  id="itemSection"
+                  autoFocus
+                  maxLength={100}
+                  list="itemSectionIdeas"
+                  placeholder="New section name, e.g. Starters"
+                  value={pendingSectionName ?? ''}
+                  aria-invalid={Boolean(itemErrors.categoryId)}
+                  onChange={(e) => {
+                    const name = e.target.value;
+                    setItemForm((f) => ({ ...f, categoryId: name.trim() ? `${NEW_SECTION_PREFIX}${name}` : '' }));
+                  }}
+                />
+                ) : (
                 <select
                   id="itemSection"
                   value={itemForm.categoryId}
                   aria-invalid={Boolean(itemErrors.categoryId)}
-                  onChange={(e) => setItemForm((f) => ({ ...f, categoryId: e.target.value }))}
+                  onChange={(e) => {
+                    const adding = e.target.value === ADD_SECTION_OPTION;
+                    setTypingSection(adding);
+                    setItemForm((f) => ({ ...f, categoryId: adding ? '' : e.target.value }));
+                  }}
                 >
                   <option value="">Choose a section</option>
                   {sections?.map((s) => (
@@ -1481,7 +1512,29 @@ export default function MenuPanel() {
                       ))}
                     </optgroup>
                   )}
+                  <option value={ADD_SECTION_OPTION} className="menu-section-add">+ Add section</option>
                 </select>
+                )}
+                {typingSection && (
+                  <button
+                    type="button"
+                    className="menu-linkbtn menu-section-back"
+                    disabled={submitting}
+                    onClick={() => {
+                      setItemForm((f) => ({ ...f, categoryId: '' }));
+                      setTypingSection(false);
+                    }}
+                  >
+                    ← Choose from list
+                  </button>
+                )}
+                {typingSection && (
+                  <datalist id="itemSectionIdeas">
+                    {SECTION_SUGGESTIONS.filter((n) => !sections?.some((s) => s.name.trim().toLowerCase() === n.toLowerCase())).map((n) => (
+                      <option key={n} value={n} />
+                    ))}
+                  </datalist>
+                )}
                 {pendingSectionName && (
                   <p className="field__hint">
                     <strong>{pendingSectionName}</strong> will be created and this dish added to it.

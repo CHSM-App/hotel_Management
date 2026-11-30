@@ -13,6 +13,7 @@ const {
 } = require('./billing.service');
 const { paymentLinesOf } = require('../bookings/bookings.schema');
 const eventsService = require('../events/events.service');
+const books = require('../accounts/books');
 
 // The receipt a guest is handed when they pay an advance at the time of
 // booking. Under GST that document is a Receipt Voucher (Rule 50): money taken
@@ -156,8 +157,13 @@ function mapReceipt(row) {
   const amountReceived = Number(row.amount_received);
   const cgstAmount = Number(row.cgst_amount);
   const sgstAmount = Number(row.sgst_amount);
-  const stayTotal = Number(row.stay_total);
-  const roundOff = Number(row.round_off ?? 0);
+  // A live receipt states the stay at today's price, so a reprint after an edit
+  // shows what the guest now owes. A void or cancelled one keeps the figures it
+  // was issued with, as does a preview (which has no subject_total). The money
+  // received never changes.
+  const live = row.status === 'ISSUED' && row.subject_status !== 'CANCELLED' && row.subject_total != null;
+  const stayTotal = live ? Math.round(Number(row.subject_total)) : Number(row.stay_total);
+  const roundOff = live ? round2(stayTotal - Number(row.subject_total)) : Number(row.round_off ?? 0);
   return {
     id: row.id,
     bookingId: row.booking_id ?? null,
@@ -185,9 +191,7 @@ function mapReceipt(row) {
     // inside it. Stated because a receipt voucher has to say what was taxed,
     // and because taxable × rate has to come back to the tax charged.
     taxableValue: round2(amountReceived - cgstAmount - sgstAmount),
-    // The stay as it stood when the receipt was written, and what is left on it.
-    // Frozen at issue: extending the booking afterwards must not restate a
-    // document the guest is already holding.
+    // The stay's total and what is left on it — see `live` above.
     stayTotal,
     // Base rate and each extra (AC, extra bed…) the stay total is made of, the
     // same lines the final bill itemises. Empty for a function.
@@ -203,7 +207,9 @@ function mapReceipt(row) {
     // cover, so a receipt sitting beside an ISSUED invoice is not a debt,
     // it is a payment the bill already accounted for.
     balanceDue:
-      row.subject_status === 'CANCELLED' || row.subject_invoiced ? 0 : round2(stayTotal - amountReceived),
+      row.subject_status === 'CANCELLED' || row.subject_invoiced
+        ? 0
+        : Math.max(0, round2(stayTotal - amountReceived)),
     paymentMethod: row.payment_method,
     paymentReference: row.payment_reference ?? null,
     // Every way this advance was handed over. A receipt taken before split
@@ -307,6 +313,7 @@ const RECEIPT_SELECT = `
          -- below (that path has its own status/cancel_reason columns, not
          -- these aliases, so it reads them all as NULL and is unaffected).
          COALESCE(b.status, eb.status) AS subject_status,
+         COALESCE(b.total_price, eb.total_amount) AS subject_total,
          COALESCE(b.cancel_reason, eb.cancel_reason) AS subject_cancel_reason,
          COALESCE(b.refund_amount, eb.refund_amount) AS subject_refund_amount,
          COALESCE(b.refund_payment_method, eb.refund_payment_method) AS subject_refund_payment_method,
@@ -686,6 +693,12 @@ async function issueEventAdvanceReceipt(lodgeId, userId, eventBookingId, input) 
 // booking with it, so the checkout desk asks for the full amount again.
 async function voidAdvanceReceipt(lodgeId, receiptId, reason) {
   const pool = await getPool();
+  const dated = await pool
+    .request()
+    .input('lodgeId', sql.BigInt, lodgeId)
+    .input('receiptId', sql.BigInt, receiptId)
+    .query('SELECT created_at AS receipt_created_at FROM dbo.advance_receipts WHERE id = @receiptId AND lodge_id = @lodgeId');
+  if (dated.recordset[0]?.receipt_created_at) await books.assertOpen(lodgeId, dated.recordset[0].receipt_created_at);
   const transaction = new sql.Transaction(pool);
   await transaction.begin();
   try {
@@ -759,6 +772,7 @@ async function issueReceiptForHeldAdvance(lodgeId, userId, bookingId) {
 }
 
 module.exports = {
+  mapReceipt,
   issueReceiptForHeldAdvance,
   previewAdvanceReceipt,
   issueAdvanceReceipt,

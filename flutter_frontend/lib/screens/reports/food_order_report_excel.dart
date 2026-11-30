@@ -31,8 +31,15 @@ class FoodOrderReportExcel {
 
     _summarySheet(excel, report);
     _ordersSheet(excel, report);
+    final items = excel['Items sold'];
+    items.appendRow([for (final h in ['Item', 'Portion', 'Quantity', 'Amount']) xl.TextCellValue(h)]);
+    for (final i in report.byItem) {
+      items.appendRow([
+        xl.TextCellValue(i.name), xl.TextCellValue(i.portion), xl.IntCellValue(i.quantity), xl.DoubleCellValue(i.amount),
+      ]);
+    }
 
-    if (defaultSheet != null && defaultSheet != 'Summary' && defaultSheet != 'Orders') {
+    if (defaultSheet != null && defaultSheet != 'Summary' && defaultSheet != 'Orders' && defaultSheet != 'Items sold') {
       excel.delete(defaultSheet);
     }
 

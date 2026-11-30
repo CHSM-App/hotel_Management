@@ -28,7 +28,8 @@ test('event invoices put room, food and service under EVENT; bar stays BAR', () 
   const entries = logic.streamEntries(
     stayInvoice({ booking_id: null, event_booking_id: 3, bar_subtotal: 400, bar_food_subtotal: 0, bar_food_tax_amount: 0 })
   );
-  assert.deepStrictEqual(entries.map((e) => e.category), ['EVENT', 'EVENT', 'BAR']);
+  // One line per section: the function's venue and food together, bar apart.
+  assert.deepStrictEqual(entries.map((e) => e.category), ['EVENT', 'BAR']);
 });
 
 test('a food-only bill is a single RESTAURANT entry carrying its order numbers', () => {
@@ -91,7 +92,9 @@ test('voucher validation: future dates, categories, modes and tax', () => {
   assert.ok(!createVoucherSchema.safeParse({ ...ok, category: 'SPA' }).success, 'sale category is fixed');
   assert.ok(!createVoucherSchema.safeParse({ ...ok, amount: 0 }).success, 'amount above zero');
   assert.ok(!createVoucherSchema.safeParse({ ...ok, taxAmount: 900 }).success, 'tax within amount');
-  const receipt = { type: 'RECEIPT', date: '2026-01-05', category: 'Customer payment', amount: 200 };
+  // A customer paying a credit balance belongs to Credit, never to a new voucher.
+  assert.ok(!createVoucherSchema.safeParse({ type: 'RECEIPT', date: '2026-01-05', category: 'Customer payment', amount: 200, paymentMethod: 'CASH' }).success);
+  const receipt = { type: 'RECEIPT', date: '2026-01-05', category: 'Other', amount: 200 };
   assert.ok(!createVoucherSchema.safeParse(receipt).success, 'money in needs a mode');
   assert.ok(createVoucherSchema.safeParse({ ...receipt, paymentMethod: 'CASH' }).success);
 });

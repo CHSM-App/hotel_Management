@@ -1,6 +1,15 @@
 import { isIndianMobile } from './quotationKinds';
 
-// "Guest name" + "Mobile", both optional — shared by the three non-room panels.
+// A number as keyed or pasted ("+91 98765 43210", "098765 43210") brought down
+// to its ten digits.
+const toMobileDigits = (value) => {
+  let digits = value.replace(/\D/g, '');
+  if (digits.length > 10 && digits.startsWith('91')) digits = digits.slice(2);
+  else if (digits.length > 10 && digits.startsWith('0')) digits = digits.slice(1);
+  return digits.slice(0, 10);
+};
+
+// "Guest name" + "Mobile", both optional — shared by every quotation panel.
 export default function GuestFields({ name, setName, phone, setPhone }) {
   const bad = phone !== '' && !isIndianMobile(phone);
   return (
@@ -15,8 +24,7 @@ export default function GuestFields({ name, setName, phone, setPhone }) {
           id="quote-guest-phone"
           inputMode="numeric"
           value={phone}
-          maxLength={10}
-          onChange={(e) => setPhone(e.target.value.replace(/\D/g, ''))}
+          onChange={(e) => setPhone(toMobileDigits(e.target.value))}
         />
         {bad && <small className="field__error">Enter a valid 10-digit mobile number.</small>}
       </div>

@@ -151,23 +151,22 @@ class _EventBillingScreenState extends ConsumerState<EventBillingScreen> {
                     ],
                   )
                 : null,
+            dates: _tab != _EventBillingTab.issued
+                ? null
+                : BillingDateFilterRow(
+                    from: _customFrom,
+                    to: _customTo,
+                    onFromChanged: (v) => setState(() {
+                      _customFrom = v;
+                      _dateFilterKey = 'custom';
+                    }),
+                    onToChanged: (v) => setState(() {
+                      _customTo = v;
+                      _dateFilterKey = 'custom';
+                    }),
+                  ),
           ),
           const SizedBox(height: AppTheme.s12),
-          if (_tab == _EventBillingTab.issued) ...[
-            BillingDateFilterRow(
-              from: _customFrom,
-              to: _customTo,
-              onFromChanged: (v) => setState(() {
-                _customFrom = v;
-                _dateFilterKey = 'custom';
-              }),
-              onToChanged: (v) => setState(() {
-                _customTo = v;
-                _dateFilterKey = 'custom';
-              }),
-            ),
-            const SizedBox(height: AppTheme.s12),
-          ],
           if (_tab == _EventBillingTab.ready) ..._ready(billing),
           if (_tab == _EventBillingTab.issued) ..._issued(billing),
         ],

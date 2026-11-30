@@ -173,6 +173,9 @@ class _AdvanceReceiptScreenState extends ConsumerState<AdvanceReceiptScreen> {
                   child: PdfPreview(
                     key: ValueKey(r.id),
                     build: (format) => AdvanceReceiptPdf.build(r),
+                    maxPageWidth: 560,
+                    // Sets the preview's resolution; unset it assumes A4.
+                    initialPageFormat: ReceiptPaperSize.byId(ReceiptPaperSize.defaultId).format,
                     canChangePageFormat: false,
                     canChangeOrientation: false,
                     canDebug: false,

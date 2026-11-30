@@ -68,14 +68,15 @@ export default function ExpensesReportPanel({ expenses: allExpenses, onClose }) 
   // per month" shape TrendChart already draws for revenue, so this reads as
   // the same chart language rather than a new one invented for expenses.
   const monthlyTrend = useMemo(() => {
-    const year = new Date().getFullYear();
+    // The year of the dates being looked at, not always this year.
+    const year = Number((toDate || fromDate || '').slice(0, 4)) || new Date().getFullYear();
     const totalsByMonth = Array(12).fill(0);
     for (const e of expenses) {
       const d = new Date(e.expenseDate);
       if (d.getFullYear() === year) totalsByMonth[d.getMonth()] += Number(e.amount || 0);
     }
     return totalsByMonth.map((total, i) => ({ date: `${year}-${String(i + 1).padStart(2, '0')}-01`, total }));
-  }, [expenses]);
+  }, [expenses, fromDate, toDate]);
 
   const donutSlices = byCategory.slice(0, 6).map((c, i) => ({ ...c, color: CATEGORY_COLORS[i % CATEGORY_COLORS.length] }));
 

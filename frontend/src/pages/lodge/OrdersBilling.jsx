@@ -81,7 +81,7 @@ export default function OrdersBilling({ lodge, permissions = [], initialView = n
         ))}
         <div className="subtabs__tools">
           <span className="orders-billing__host" ref={setToolsHost} />
-          {(tab === 'open' || (tab === 'history' && shows('restaurant') && hasRest)) && <ViewToggle view={listView} onChange={setListView} />}
+          {(tab === 'open' || tab === 'history') && <ViewToggle view={listView} onChange={setListView} />}
           {sides.length > 1 && (
             <div className="bar-seg" role="group" aria-label="Show">
               {[['all', 'All'], ['restaurant', 'Restaurant'], ['bar', 'Bar']].map(([key, label]) => (

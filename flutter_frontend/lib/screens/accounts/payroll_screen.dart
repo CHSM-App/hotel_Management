@@ -6,6 +6,7 @@ import '../../core/network/dio_provider.dart';
 import '../../domain/models/expense.dart' show kPaymentMethods, kPaymentMethodLabel;
 import '../../domain/models/payroll.dart';
 import '../../presentation/providers/payroll_provider.dart';
+import '../../presentation/providers/view_model_provider.dart';
 import '../../widgets/app_dialog.dart';
 import '../../widgets/compact_date_picker.dart';
 import '../../widgets/desk_table.dart';
@@ -17,6 +18,7 @@ import '../../widgets/pill_tabs.dart';
 import '../expenses/expense_form_screen.dart';
 import '../rooms/room_form_pieces.dart' show OptionDropdown, RequiredLabel;
 import '../theme.dart';
+import 'accounts_export.dart';
 import 'accounts_kit.dart';
 
 String _iso(DateTime d) =>
@@ -111,6 +113,8 @@ class _SheetTabState extends ConsumerState<_SheetTab> {
     try {
       var entryId = r.entryId;
       num remaining = r.remaining;
+      // Saved only to be able to pay it; dropped again if Pay is cancelled.
+      var savedForPay = false;
       if (entryId == null) {
         // Nothing saved for this month yet. If an advance is owed, ask whether to cut it first;
         // otherwise save the defaults and go straight to paying.
@@ -123,6 +127,7 @@ class _SheetTabState extends ConsumerState<_SheetTab> {
           entryId = saved.entryId;
           remaining = saved.net;
         } else {
+          savedForPay = true;
           entryId = await ref.read(apiServiceProvider).savePayrollEntry(r.employeeId, _key, {
             'bonus': 0,
             'deductions': 0,
@@ -136,6 +141,9 @@ class _SheetTabState extends ConsumerState<_SheetTab> {
         context,
         builder: (_) => _PayDialog(entryId: entryId!, name: r.name, remaining: remaining),
       );
+      if (paid != true && savedForPay) {
+        await ref.read(apiServiceProvider).discardPayrollEntry(entryId);
+      }
       _refresh();
       if (paid == true && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Paid ${r.name}.')));
@@ -165,6 +173,8 @@ class _SheetTabState extends ConsumerState<_SheetTab> {
 
     final top = <Widget>[
       Center(child: _monthStepper()),
+      const SizedBox(height: AppTheme.s12),
+      AccExportButtons(table: data == null || data.rows.isEmpty ? null : () => _exportTable(data)),
       const SizedBox(height: AppTheme.s16),
     ];
     final Widget body = async.when(
@@ -194,6 +204,33 @@ class _SheetTabState extends ConsumerState<_SheetTab> {
       ),
     );
   }
+
+  AccExportTable _exportTable(SalarySheet s) => AccExportTable(
+    title: 'Salary sheet',
+    period: _monthTitle(_key),
+    fileName: 'Salary-sheet-$_key',
+    lodgeName: ref.read(authViewModelProvider).me?.lodge.name,
+    columns: const [
+      (label: 'Employee', flex: 2, money: false),
+      (label: 'Designation', flex: 1.4, money: false),
+      (label: 'Base', flex: 1, money: true),
+      (label: 'Bonus', flex: 1, money: true),
+      (label: 'Deductions', flex: 1, money: true),
+      (label: 'Advance cut', flex: 1, money: true),
+      (label: 'Net', flex: 1, money: true),
+      (label: 'Paid', flex: 1, money: true),
+      (label: 'Remaining', flex: 1, money: true),
+      (label: 'Status', flex: 0.9, money: false),
+    ],
+    rows: [
+      for (final r in s.rows)
+        [
+          r.name, r.designation, r.baseSalary, r.bonus, r.deductions,
+          r.advanceRecovered, r.net, r.paid, r.remaining, _statusLabel(r),
+        ],
+    ],
+    totals: ['Total', '', '', '', '', '', s.payable, s.paid, s.pending, ''],
+  );
 
   Widget _monthStepper() {
     return Container(
@@ -289,6 +326,11 @@ class _SheetTabState extends ConsumerState<_SheetTab> {
                             'Advance ${formatPrice(r.advanceOutstanding)} owed',
                             style: const TextStyle(color: accWait, fontSize: 11, fontWeight: FontWeight.w600),
                           )
+                        else if (r.proratedDays != null)
+                          Text(
+                            'Part month: ${r.proratedDays} of ${r.daysInMonth} days',
+                            style: const TextStyle(color: accWait, fontSize: 11, fontWeight: FontWeight.w600),
+                          )
                         else if (r.designation.isNotEmpty)
                           Text(r.designation, style: const TextStyle(color: AppTheme.text, fontSize: 12)),
                       ],
@@ -376,6 +418,7 @@ class _SheetTabState extends ConsumerState<_SheetTab> {
                     children: [
                       Text(r.name, style: const TextStyle(color: AppTheme.heading, fontSize: 15, fontWeight: FontWeight.w600)),
                       if (r.designation.isNotEmpty) Text(r.designation, style: sub),
+                      if (r.proratedDays != null) Text('Part month: ${r.proratedDays} of ${r.daysInMonth} days', style: sub),
                     ],
                   ),
                 ),
@@ -803,8 +846,20 @@ class _EmployeesTab extends ConsumerWidget {
   }
 
   Future<void> _toggle(BuildContext context, WidgetRef ref, Employee e) async {
+    final now = DateTime.now();
+    // The real day matters: pay for that month is worked out from it.
+    final day = await showAppDatePicker(
+      context: context,
+      initialDate: now,
+      firstDate: DateTime(now.year - 5),
+      lastDate: now,
+    );
+    if (day == null || !context.mounted) return;
     try {
-      await ref.read(apiServiceProvider).updatePayrollEmployee(e.id, {'isActive': !e.isActive});
+      await ref.read(apiServiceProvider).updatePayrollEmployee(e.id, {
+        'isActive': !e.isActive,
+        e.isActive ? 'leftDate' : 'rejoinDate': _iso(day),
+      });
       ref.invalidate(payrollEmployeesProvider);
       ref.invalidate(payrollSheetProvider);
     } catch (err) {
@@ -896,7 +951,7 @@ class _EmployeesTab extends ConsumerWidget {
                             ],
                           ),
                           IconButton(
-                            tooltip: e.isActive ? 'Mark as left' : 'Back on payroll',
+                            tooltip: e.isActive ? 'Mark as left (pick the last day)' : 'Back on payroll (pick the first day)',
                             icon: Icon(e.isActive ? Icons.person_off_outlined : Icons.person_add_alt_1_rounded, color: AppTheme.muted),
                             onPressed: () => _toggle(context, ref, e),
                           ),
@@ -1122,6 +1177,19 @@ class _AdvancesTab extends ConsumerWidget {
                             ),
                           ),
                           Text(formatPrice(a.amount), style: accAmountStyle),
+                          if (a.settledKind != null)
+                            AccPill(a.settledKind == 'REPAID' ? 'Repaid' : 'Written off')
+                          else if (r.summary.any((s) => s.employeeId == a.employeeId && s.outstanding > 0))
+                            TextButton(
+                              onPressed: () async {
+                                final saved = await showAppDialog<bool>(context, builder: (_) => _SettleDialog(advance: a));
+                                if (saved == true) {
+                                  ref.invalidate(payrollAdvancesProvider);
+                                  ref.invalidate(payrollSheetProvider);
+                                }
+                              },
+                              child: const Text('Settle'),
+                            ),
                         ],
                       ),
                     ),
@@ -1132,6 +1200,56 @@ class _AdvancesTab extends ConsumerWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Closes what is left of an advance without cutting salary.
+class _SettleDialog extends ConsumerStatefulWidget {
+  final SalaryAdvance advance;
+
+  const _SettleDialog({required this.advance});
+
+  @override
+  ConsumerState<_SettleDialog> createState() => _SettleDialogState();
+}
+
+class _SettleDialogState extends ConsumerState<_SettleDialog> with _Submitting {
+  String _kind = 'REPAID';
+  String _method = 'CASH';
+  DateTime _date = DateTime.now();
+
+  @override
+  Widget build(BuildContext context) {
+    return _FormShell(
+      title: 'Settle advance · ${widget.advance.employee}',
+      action: 'Settle',
+      busy: busy,
+      error: error,
+      onSubmit: () => run(() async {
+        await ref.read(apiServiceProvider).settlePayrollAdvance(widget.advance.id, {
+          'kind': _kind,
+          'date': _iso(_date),
+          if (_kind == 'REPAID') 'paymentMethod': _method,
+        });
+        return null;
+      }),
+      children: [
+        OptionDropdown(
+          values: const ['REPAID', 'WRITE_OFF'],
+          labels: const {'REPAID': 'Repaid in money', 'WRITE_OFF': 'Write off (becomes a cost)'},
+          selected: _kind,
+          onSelect: (v) => setState(() => _kind = v),
+        ),
+        if (_kind == 'REPAID') _ModeField(value: _method, onChanged: (v) => setState(() => _method = v)),
+        _DateField(
+          label: 'Date',
+          value: _date,
+          first: DateTime.tryParse(widget.advance.date) ?? DateTime(_date.year - 2),
+          last: DateTime.now(),
+          onPick: (d) => setState(() => _date = d),
+        ),
+      ],
     );
   }
 }

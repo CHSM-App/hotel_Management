@@ -1,4 +1,5 @@
 const { Router } = require('express');
+const { noDoubleSubmit } = require('../../middleware/noDoubleSubmit');
 const { authenticate, requirePermission } = require('../../middleware/authenticate');
 const { incomeReceiptUpload } = require('../../middleware/incomeReceiptUpload');
 const {
@@ -43,17 +44,17 @@ router.get('/summary', authenticate, canAccess, getSummaryHandler);
 router.get('/recurring', authenticate, canAccess, listTemplatesHandler);
 router.post('/recurring', authenticate, canAccess, createTemplateHandler);
 router.patch('/recurring/:id', authenticate, canAccess, updateTemplateHandler);
-router.post('/recurring/:id/log', authenticate, canAccess, incomeReceiptUpload, logOccurrenceHandler);
+router.post('/recurring/:id/log', authenticate, canAccess, incomeReceiptUpload, noDoubleSubmit, logOccurrenceHandler);
 
 router.get('/', authenticate, canAccess, listIncomeHandler);
-router.post('/', authenticate, canAccess, incomeReceiptUpload, createIncomeHandler);
+router.post('/', authenticate, canAccess, incomeReceiptUpload, noDoubleSubmit, createIncomeHandler);
 router.get('/:id', authenticate, canAccess, getIncomeHandler);
 router.get('/:id/receipt', authenticate, canAccess, getIncomeReceiptFileHandler);
 router.patch('/:id', authenticate, canAccess, incomeReceiptUpload, updateIncomeHandler);
 router.delete('/:id', authenticate, canAccess, deleteIncomeHandler);
 
 router.get('/:id/receipts', authenticate, canAccess, listReceiptsHandler);
-router.post('/:id/receipts', authenticate, canAccess, addReceiptHandler);
+router.post('/:id/receipts', authenticate, canAccess, noDoubleSubmit, addReceiptHandler);
 router.delete('/:id/receipts/:receiptId', authenticate, canAccess, deleteReceiptHandler);
 
 module.exports = router;

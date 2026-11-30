@@ -568,7 +568,7 @@ function MenuView({ menu, token, run }) {
               <div className="bar-stack">
                 {prod.sizes.map((s, i) => (
                   <div className="bar-size-row" key={i}>
-                    <div className="bar-flex"><SizePicker value={s} bottleMl={prod.bottleMl} onChange={(v) => setSize(i, v)} /></div>
+                    <SizePicker value={s} bottleMl={prod.bottleMl} onChange={(v) => setSize(i, v)} />
                     <Field label="Price (₹)"><input type="number" min="0" value={s.price} onChange={(e) => setSize(i, { price: e.target.value })} /></Field>
                     <button type="button" className="bar-btn bar-btn--danger" onClick={() => setProd((p) => ({ ...p, sizes: p.sizes.filter((_, j) => j !== i) }))} aria-label="Remove size">Remove</button>
                   </div>

@@ -160,7 +160,12 @@ class TableSheet extends StatelessWidget {
   static double maxScaleFor(BuildContext context) =>
       AppTheme.tier(context) == Tier.wide ? 2.2 : 3;
 
-  const TableSheet({super.key, required this.width, required this.child});
+  /// Below 1, columns may also shrink this far to fit a window that is a
+  /// little too narrow, instead of scrolling sideways. Such a sheet's [width]
+  /// includes the rows' unscaled [AppTheme.s8] left inset.
+  final double minScale;
+
+  const TableSheet({super.key, required this.width, required this.child, this.minScale = 1});
 
   @override
   Widget build(BuildContext context) {
@@ -168,12 +173,18 @@ class TableSheet extends StatelessWidget {
         context.dependOnInheritedWidgetOfExactType<_TableViewport>()?.width ?? 0;
     // Room for the rows' scrollbar lane.
     final available = viewport - 14;
-    final scale = available > width
+    var scale = available > width
         ? (available / width).clamp(1.0, maxScaleFor(context))
         : 1.0;
+    var sheet = width * scale;
+    if (minScale < 1 && viewport > 0 && available < width) {
+      const inset = AppTheme.s8;
+      scale = ((available - inset) / (width - inset)).clamp(minScale, 1.0);
+      sheet = inset + (width - inset) * scale;
+    }
     return _TableScale(
       scale: scale,
-      child: SizedBox(width: width * scale, child: child),
+      child: SizedBox(width: sheet, child: child),
     );
   }
 }

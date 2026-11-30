@@ -44,44 +44,70 @@ class GstReportExcel {
     sheet.appendRow([t('GST summary'), t(period)]);
     if (gstin != null) sheet.appendRow([t('GSTIN'), t(gstin)]);
     sheet.appendRow([t('Bills issued'), xl.IntCellValue(totals.count)]);
-    sheet.appendRow([t('Room charges'), m(totals.roomSubtotal)]);
+    sheet.appendRow([t('Taxable value'), m(totals.taxableValue)]);
+    sheet.appendRow([t('Liquor / drinks (non-GST)'), m(totals.nonGstValue)]);
     sheet.appendRow([t('CGST'), m(totals.cgstAmount)]);
     sheet.appendRow([t('SGST'), m(totals.sgstAmount)]);
-    sheet.appendRow([t('Total revenue'), m(totals.totalAmount)]);
+    sheet.appendRow([t('Round off'), m(totals.roundOff)]);
+    sheet.appendRow([t('Total billed'), m(totals.totalAmount)]);
+    if (totals.nonGstBillValue > 0) {
+      sheet.appendRow([t('In taxable value: non-GST bills'), m(totals.nonGstBillValue)]);
+    }
+    if (report.manualSalesCount > 0) {
+      sheet.appendRow([t('Not included: Accounts sale vouchers (amount, tax)'), m(report.manualSalesAmount), m(report.manualSalesTax)]);
+    }
+    sheet.appendRow([]);
+
+    bold([t('Section'), t('Bills'), t('Taxable value'), t('GST'), t('Non-GST'), t('Total billed')]);
+    for (final r in report.byStream.active) {
+      sheet.appendRow([t(r.label), xl.IntCellValue(r.bills), m(r.taxable), m(r.gst), m(r.nonGst), m(r.billed)]);
+    }
+    if (report.byStream.roundOff != 0) {
+      sheet.appendRow([t('Round off'), t(''), t(''), t(''), t(''), m(report.byStream.roundOff)]);
+    }
+    bold([t('Total of all bills'), t(''), t(''), t(''), t(''), m(report.byStream.totalBilled)]);
     sheet.appendRow([]);
 
     if (report.byDocumentType.isNotEmpty) {
-      bold([t('Document'), t('Bills'), t('Room charges'), t('CGST'), t('SGST'), t('Total')]);
+      bold([t('Document'), t('Bills'), t('Taxable value'), t('Non-GST'), t('CGST'), t('SGST'), t('Round off'), t('Total')]);
       const types = ['TAX_INVOICE', 'BILL_OF_SUPPLY', 'CASH_RECEIPT'];
       for (final type in types) {
         final d = report.byDocumentType[type];
         if (d == null || d.count == 0) continue;
         sheet.appendRow([
-          t(kDocumentTypeLabel[type] ?? type), xl.IntCellValue(d.count), m(d.roomSubtotal), m(d.cgstAmount),
-          m(d.sgstAmount), m(d.totalAmount),
+          t(kDocumentTypeLabel[type] ?? type), xl.IntCellValue(d.count), m(d.taxableValue), m(d.nonGstValue),
+          m(d.cgstAmount), m(d.sgstAmount), m(d.roundOff), m(d.totalAmount),
         ]);
       }
       bold([
-        t('Total'), xl.IntCellValue(totals.count), m(totals.roomSubtotal), m(totals.cgstAmount),
-        m(totals.sgstAmount), m(totals.totalAmount),
+        t('Total'), xl.IntCellValue(totals.count), m(totals.taxableValue), m(totals.nonGstValue),
+        m(totals.cgstAmount), m(totals.sgstAmount), m(totals.roundOff), m(totals.totalAmount),
       ]);
       sheet.appendRow([]);
     }
 
-    bold([t('Bill no.'), t('Document'), t('Guest'), t('Date'), t('CGST'), t('SGST'), t('Total')]);
+    bold([
+      t('Bill no.'), t('Document'), t('Guest'), t('Date'), t('Section'), t('Taxable value'), t('Non-GST'), t('CGST'),
+      t('SGST'), t('Round off'), t('Total'),
+    ]);
     for (final inv in report.invoices) {
       sheet.appendRow([
         t(inv.invoiceNumber ?? ''),
         t(kDocumentTypeLabel[inv.documentType] ?? inv.documentType ?? ''),
         t(inv.guestName ?? ''),
         t(_dateOfTimestamp(inv.createdAt)),
+        t(inv.sections.join(', ')),
+        m(inv.taxableValue),
+        m(inv.nonGstValue),
         m(inv.cgstAmount),
         m(inv.sgstAmount),
+        m(inv.roundOff),
         m(inv.totalAmount),
       ]);
     }
     bold([
-      t('Total'), t(''), t(''), t(''), m(totals.cgstAmount), m(totals.sgstAmount), m(totals.totalAmount),
+      t('Total'), t(''), t(''), t(''), t(''), m(totals.taxableValue), m(totals.nonGstValue), m(totals.cgstAmount),
+      m(totals.sgstAmount), m(totals.roundOff), m(totals.totalAmount),
     ]);
 
     if (defaultSheet != null && defaultSheet != 'GST summary') excel.delete(defaultSheet);

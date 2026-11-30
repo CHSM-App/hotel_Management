@@ -23,15 +23,13 @@ const STRINGS_EN = {
   cashMemo: 'Cash Memo',
   mob: 'Mob.',
   gstin: 'GSTIN No.',
-  no: 'No.-',
   date: 'Date -',
   onIssue: 'allocated on issue',
   name: 'Name',
   mobNo: 'Mob. No.',
   billNo: 'Bill No.',
-  table: 'Table',
-  covers: 'Covers -',
-  counter: 'Counter / takeaway',
+  table: 'Order For',
+  covers: 'Covers',
   roomNo: 'Room No.',
   bedTag: 'Bed',
   dormitory: 'Dormitory bed',
@@ -960,12 +958,12 @@ const BillDocument = forwardRef(function BillDocument({ invoice, lang = 'en' }, 
           issue time to keep the series gapless, and the date is the date it is
           issued on. A preview that filled them in would be showing the desk a
           number the bill will not actually carry. */}
-      <div className="memo__row">
+      <div className={`memo__row memo__row--split${isFoodBill ? ' memo__row--top' : ''}`}>
         {/* Function bills don't print a bill number at all — the desk asked
             for it to stay off the sheet, not just moved elsewhere. */}
         {!isEventBill && (
           <>
-            <span className="memo__label">{T.no}</span>
+            <span className="memo__label">{T.billNo}</span>
             <Filled narrow>
               {invoice.invoiceNumber || (isPreview ? <em className="memo__pending">{T.onIssue}</em> : null)}
             </Filled>
@@ -975,15 +973,24 @@ const BillDocument = forwardRef(function BillDocument({ invoice, lang = 'en' }, 
         <Filled narrow>
           {formatDate(invoice.createdAt) || (isPreview ? <em className="memo__pending">{T.onIssue}</em> : null)}
         </Filled>
+        {isFoodBill && (
+          <>
+            <span className="memo__label">{T.table}</span>
+            <Filled>{invoice.tableLabel}</Filled>
+            {invoice.numGuests > 0 && (
+              <>
+                <span className="memo__label">{T.covers}</span>
+                <Filled narrow>{invoice.numGuests}</Filled>
+              </>
+            )}
+          </>
+        )}
       </div>
 
       <div className="memo__row">
         <span className="memo__label">{T.name}</span>
-        {/* A room tab is running for whoever is actually staying there, and a
-            counter/takeaway order carries whatever name staff typed in at
-            the till — both print like a stay bill's guest. Only a table tab
-            has no guest behind it at all, and falls back to naming the table. */}
-        <Filled>{isFoodBill ? invoice.guestName || invoice.tableLabel || T.counter : invoice.guestName}</Filled>
+        {/* Blank when no name was entered; the table or counter is already under "Order For". */}
+        <Filled>{invoice.guestName}</Filled>
         <span className="memo__label">{T.mobNo}</span>
         <Filled narrow>{invoice.guestPhone}</Filled>
       </div>
@@ -1000,27 +1007,17 @@ const BillDocument = forwardRef(function BillDocument({ invoice, lang = 'en' }, 
         </div>
       )}
 
-      {/* The register strip. A food bill has no room or stay behind it, so it
-          names the table and covers instead of leaving two rules blank.
-          The printed book has a "Reg. No." rule here for the guest register
+      {/* The register strip, for stays and functions (a food bill says what it was
+          for on the top rule). The printed book has a "Reg. No." rule here for the guest register
           serial. Nothing in this system keeps that register, and the booking's
           own id is not it — a number that doesn't continue the book's sequence
           under a caption claiming it does is worse than no rule at all. */}
-      <div className="memo__row memo__row--split">
+      {!isFoodBill && <div className="memo__row memo__row--split">
         {isEventBill ? (
           <>
             <span className="memo__label">{T.venue}</span>
             <Filled narrow>{invoice.venueName}</Filled>
             <span className="memo__label">{T.plates}</span>
-            <Filled narrow>{invoice.numGuests}</Filled>
-          </>
-        ) : isFoodBill ? (
-          <>
-            <span className="memo__label">{T.billNo}</span>
-            <Filled narrow>{invoice.invoiceNumber}</Filled>
-            <span className="memo__label">{T.table}</span>
-            <Filled narrow>{invoice.tableLabel}</Filled>
-            <span className="memo__label">{T.covers}</span>
             <Filled narrow>{invoice.numGuests}</Filled>
           </>
         ) : (
@@ -1035,7 +1032,7 @@ const BillDocument = forwardRef(function BillDocument({ invoice, lang = 'en' }, 
             <Filled narrow>{formatHeadCount(invoice.numGuests, invoice.childCount, T) ?? invoice.numGuests}</Filled>
           </>
         )}
-      </div>
+      </div>}
 
       {/* A dormitory stay is billed for one bed in a shared room, not the
           room outright — said plainly right under the room line, or a guest
@@ -1319,7 +1316,7 @@ const BillDocument = forwardRef(function BillDocument({ invoice, lang = 'en' }, 
               {/* Bar orders posted to the room: drinks at the bar's own tax rate, dishes at food GST. */}
               {barSubtotal > 0 && (
                 <div className="memo__misc">
-                  <div className="memo__misc-head">Bar</div>
+                  <div className="memo__misc-head">{invoice.barHeading || 'Bar'}</div>
                   {invoice.barItems?.map((item, index) => (
                     <div className="memo__misc-line" key={`${item.name}-${item.size}-${index}`}>
                       <span>
@@ -1366,7 +1363,7 @@ const BillDocument = forwardRef(function BillDocument({ invoice, lang = 'en' }, 
               value={-generalDiscount}
             />
           )}
-          <Money label={isGst ? T.taxableValue : T.totalAmount} value={round2(roomTaxable + foodTaxable + serviceTaxable + barTaxable)} rule strong total />
+          <Money label={invoice.totalLabel || (isGst ? T.taxableValue : T.totalAmount)} value={round2(roomTaxable + foodTaxable + serviceTaxable + barTaxable)} rule strong total />
           {invoice.cgstAmount > 0 && <Money label={`CGST ${invoice.cgstRatePercent} %`} value={invoice.cgstAmount} />}
           {invoice.sgstAmount > 0 && <Money label={`SGST ${invoice.sgstRatePercent} %`} value={invoice.sgstAmount} />}
           {invoice.foodCgstAmount > 0 && (

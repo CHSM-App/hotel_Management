@@ -27,6 +27,8 @@ const createEmployeeSchema = z.object({
 
 const updateEmployeeSchema = z.object({
   ...Object.fromEntries(Object.entries(employeeFields).map(([k, v]) => [k, v.optional()])),
+  leftDate: z.preprocess(blankToUndefined, isoDate.refine((d) => d <= todayIst(), 'The leaving date cannot be in the future.').optional()),
+  rejoinDate: z.preprocess(blankToUndefined, isoDate.refine((d) => d <= todayIst(), 'The rejoining date cannot be in the future.').optional()),
   isActive: z.preprocess((v) => (v === undefined ? undefined : v === true || v === 'true'), z.boolean().optional()),
 });
 
@@ -54,4 +56,12 @@ const advanceSchema = z.object({
   reason: optionalText(200),
 });
 
-module.exports = { monthQuery, createEmployeeSchema, updateEmployeeSchema, entrySchema, paySchema, advanceSchema };
+const settleSchema = z
+  .object({
+    kind: z.enum(['REPAID', 'WRITE_OFF']),
+    date: isoDate.refine((d) => d <= todayIst(), 'This cannot be dated in the future.'),
+    paymentMethod: z.preprocess(blankToUndefined, z.enum(MODES).optional()),
+  })
+  .refine((v) => v.kind !== 'REPAID' || v.paymentMethod, { message: 'Choose how it was repaid.', path: ['paymentMethod'] });
+
+module.exports = { settleSchema, monthQuery, createEmployeeSchema, updateEmployeeSchema, entrySchema, paySchema, advanceSchema };

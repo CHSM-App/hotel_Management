@@ -82,6 +82,8 @@ class SalaryRow {
   final String status; // NOT_SET | UNPAID | PART_PAID | PAID
   final int? expenseId; // the expense the salary was booked as
   final String notes;
+  final int? proratedDays; // set when the base is a part month's pay
+  final int daysInMonth;
 
   const SalaryRow({
     required this.employeeId,
@@ -99,9 +101,12 @@ class SalaryRow {
     this.status = 'NOT_SET',
     this.expenseId,
     this.notes = '',
+    this.proratedDays,
+    this.daysInMonth = 0,
   });
 
-  /// Once it is in Expenses the figures are changed there, not here.
+  /// Once it is in Expenses the figures are locked; deleting that expense
+  /// unlocks them.
   bool get locked => expenseId != null;
 
   factory SalaryRow.fromJson(Map<String, dynamic> json) => SalaryRow(
@@ -120,6 +125,8 @@ class SalaryRow {
     status: asStringOrNull(json['status']) ?? 'NOT_SET',
     expenseId: asIntOrNull(json['expenseId']),
     notes: asStringOrNull(json['notes']) ?? '',
+    proratedDays: asIntOrNull(json['proratedDays']),
+    daysInMonth: asInt(json['daysInMonth']),
   );
 }
 
@@ -152,8 +159,12 @@ class SalaryAdvance {
   final num amount;
   final String reason;
   final int? expenseId;
+  final num settledAmount; // closed without a salary cut
+  final String? settledKind; // REPAID | WRITE_OFF
 
   const SalaryAdvance({
+    this.settledAmount = 0,
+    this.settledKind,
     required this.id,
     required this.employeeId,
     required this.employee,
@@ -164,6 +175,8 @@ class SalaryAdvance {
   });
 
   factory SalaryAdvance.fromJson(Map<String, dynamic> json) => SalaryAdvance(
+    settledAmount: asNum(json['settledAmount']),
+    settledKind: asStringOrNull(json['settledKind']),
     id: asInt(json['id']),
     employeeId: asInt(json['employeeId']),
     employee: asStringOrNull(json['employee']) ?? '',

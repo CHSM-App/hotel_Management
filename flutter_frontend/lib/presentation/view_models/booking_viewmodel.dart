@@ -695,36 +695,16 @@ class BookingViewModel extends StateNotifier<BookingState> {
     }
   }
 
-  /// Snap the window back to whatever the current calendar month is right
-  /// now — [BookingState]'s own default only ever runs once, the moment the
-  /// provider is first created, so a chart left open (or a session merely
-  /// signed out and back into) across a month boundary would otherwise keep
-  /// showing the month it happened to open on rather than today's. Called
-  /// fresh each time the tape chart screen mounts, so leaving it and coming
-  /// back — another page, or a logout/login — reopens on today's month
-  /// exactly the way a cold app start does, while a prev/next the desk had
-  /// already made mid-visit still resets, the same as any other remount.
+  /// Opens the window at [from] — the chart asks for a few nights before today.
   ///
-  /// Silent, like a near-edge grow: this fires automatically on every
-  /// remount, not from the desk tapping prev/next, so it should revalidate
-  /// quietly rather than flashing a spinner. That flash was also swapping
-  /// the whole chart tree for one frame, which tore down and rebuilt every
-  /// row's `ScrollController` — the tape chart's own scroll-to-today, timed
-  /// against the pre-fetch render, would land the *old* controllers on
-  /// today just before they were replaced by fresh ones back at the start
-  /// of the month, leaving the desk to scroll there by hand. Keeping the
-  /// previous render (and its controllers) on screen until the fetch
-  /// resolves means there is only ever one set of controllers for
-  /// scroll-to-today to land on.
-  Future<void> resetChartToCurrentMonth() {
-    final now = DateTime.now();
-    final from = DateTime(now.year, now.month, 1);
-    return setChartRange(
-      from,
-      DateTime(from.year, from.month + 1, 1),
-      silent: true,
-    );
-  }
+  /// Silent, like a near-edge grow: this fires on every remount, so it
+  /// revalidates quietly. A spinner here would tear down the chart tree and
+  /// every row's `ScrollController` with it.
+  Future<void> resetChartFrom(DateTime from) => setChartRange(
+    from,
+    from.add(const Duration(days: chartWindowDays)),
+    silent: true,
+  );
 
   /// Slide the chart to a different window and refetch.
   Future<void> setChartRange(
@@ -1111,6 +1091,9 @@ class BookingViewModel extends StateNotifier<BookingState> {
 
     state = state.copyWith(
       editBookingId: booking.id,
+      // A draft opened earlier must not follow into a real booking: its banner
+      // would show, and "Delete draft" would delete that other draft.
+      clearDraftId: true,
       editWindow: window,
       clearEditWindow: window == null,
       checkIn: checkIn,
@@ -1963,6 +1946,8 @@ class BookingViewModel extends StateNotifier<BookingState> {
     XFile? idProofFile,
     List<GuestDraft> guests = const [],
     List<VehicleDraft> vehicles = const [],
+    // Null leaves the advance on file alone; a zero amount clears it.
+    PaymentDraft? advance,
   }) async {
     if (state.submitting) return null;
     final room = state.room;
@@ -2001,6 +1986,15 @@ class BookingViewModel extends StateNotifier<BookingState> {
         // agreed gets taken back, and that has to reach the server as an
         // explicit 0 rather than being read as "leave it alone".
         'discountAmount': '${discount ?? 0}',
+        // An edit SETS the advance; blank is how the server is told to clear it.
+        if (advance != null) ...{
+          'advanceAmount': advance.value > 0 ? '${advance.value}' : '',
+          'advancePaymentMethod': advance.value > 0 ? advance.method ?? '' : '',
+          'advanceReference':
+              advance.value > 0 && needsPaymentReference(advance.method)
+              ? advance.reference.trim()
+              : '',
+        },
         if (idProofType != null) 'idProofType': idProofType,
         if (idProofNumber != null && idProofNumber.trim().isNotEmpty)
           'idProofNumber': idProofNumber.trim(),

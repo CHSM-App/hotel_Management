@@ -11,6 +11,7 @@ import '../../domain/models/saved_quotation.dart';
 import '../../presentation/providers/view_model_provider.dart';
 import '../../presentation/view_models/rooms_viewmodel.dart';
 import '../../widgets/adaptive_grid.dart';
+import '../../widgets/app_dialog.dart';
 import '../../widgets/format.dart';
 import '../../widgets/neu.dart';
 import '../bar/bar_take_order_screen.dart';
@@ -89,11 +90,9 @@ class SavedQuotationsPanelState extends ConsumerState<SavedQuotationsPanel> {
     try {
       final full = await ref.read(apiServiceProvider).savedQuotation(summary.id);
       if (!mounted) return;
-      final changed = await showModalBottomSheet<bool>(
-        context: context,
-        isScrollControlled: true,
-        backgroundColor: AppTheme.card,
-        shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(AppTheme.rLarge))),
+      final changed = await showAppDialog<bool>(
+        context,
+        width: AppDialogWidth.form,
         builder: (_) => _QuotationDetail(quotation: full),
       );
       if (changed == true) load();
@@ -169,56 +168,7 @@ class SavedQuotationsPanelState extends ConsumerState<SavedQuotationsPanel> {
                   NeuCard(
                     radius: AppTheme.rLarge,
                     padding: const EdgeInsets.all(AppTheme.s12),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        NeuField(
-                          controller: _search,
-                          label: '',
-                          hint: 'Search by guest, phone, reference or items',
-                          dense: true,
-                          suffix: const Padding(padding: EdgeInsets.only(right: 8), child: Icon(Icons.search_rounded, color: AppTheme.muted, size: 20)),
-                          onChanged: (_) {
-                            _debounce?.cancel();
-                            _debounce = Timer(const Duration(milliseconds: 350), load);
-                          },
-                        ),
-                        const SizedBox(height: AppTheme.s12),
-                        Wrap(
-                          spacing: AppTheme.s24,
-                          runSpacing: AppTheme.s8,
-                          children: [
-                        if (widget.kind == null && widget.kinds.length > 1)
-                          _chipRow<String?>(
-                            [
-                              (null, 'All kinds'),
-                              for (final k in kQuotationKinds)
-                                if (widget.kinds.contains(k.$1)) (k.$1, k.$2),
-                            ],
-                            _kindFilter,
-                            (v) {
-                              setState(() {
-                                _kindFilter = v;
-                                _items = null;
-                              });
-                              load();
-                            },
-                          ),
-                        _chipRow<String>(
-                          [for (final (key, label) in _filters) (key, label)],
-                          _state,
-                          (v) {
-                            setState(() {
-                              _state = v;
-                              _items = null;
-                            });
-                            load();
-                          },
-                        ),
-                          ],
-                        ),
-                      ],
-                    ),
+                    child: _filterBar(),
                   ),
                   const SizedBox(height: AppTheme.s12),
                   if (items != null && items.isNotEmpty)
@@ -259,27 +209,104 @@ class SavedQuotationsPanelState extends ConsumerState<SavedQuotationsPanel> {
     );
   }
 
-  Widget _chipRow<T>(List<(T, String)> options, T selected, ValueChanged<T> onSelect) {
-    return Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      children: [
-        for (final (key, label) in options)
-          ChoiceChip(
-            label: Text(label),
-            selected: selected == key,
-            selectedColor: AppTheme.sidebarBrand,
-            backgroundColor: AppTheme.card,
-            side: BorderSide(color: selected == key ? AppTheme.sidebarBrand : AppTheme.border),
-            labelStyle: TextStyle(
-              color: selected == key ? Colors.white : AppTheme.text,
-              fontWeight: FontWeight.w600,
-              fontSize: 13,
+  /// Search, type and status in one row; on a phone the two dropdowns move
+  /// under the search, which would otherwise be too narrow to read.
+  Widget _filterBar() {
+    final search = TextField(
+      controller: _search,
+      textInputAction: TextInputAction.search,
+      style: const TextStyle(fontSize: 14, color: AppTheme.text),
+      decoration: _fieldStyle(
+        hint: 'Search by guest, phone, reference or items',
+        prefix: const Icon(Icons.search_rounded, color: AppTheme.muted, size: 20),
+      ),
+      onChanged: (_) {
+        _debounce?.cancel();
+        _debounce = Timer(const Duration(milliseconds: 350), load);
+      },
+    );
+    final type = widget.kind == null && widget.kinds.length > 1
+        ? _dropdown<String?>(
+            'Quotation type',
+            [
+              (null, 'All kinds'),
+              for (final k in kQuotationKinds)
+                if (widget.kinds.contains(k.$1)) (k.$1, k.$2),
+            ],
+            _kindFilter,
+            (v) => _kindFilter = v,
+          )
+        : null;
+    final status = _dropdown<String>('Status', _filters, _state, (v) => _state = v!);
+
+    return LayoutBuilder(
+      builder: (_, box) {
+        if (box.maxWidth >= 640) {
+          return Row(
+            children: [
+              Expanded(child: search),
+              if (type != null) ...[const SizedBox(width: AppTheme.s12), SizedBox(width: 200, child: type)],
+              const SizedBox(width: AppTheme.s12),
+              SizedBox(width: 170, child: status),
+            ],
+          );
+        }
+        return Column(
+          children: [
+            search,
+            const SizedBox(height: AppTheme.s16),
+            Row(
+              children: [
+                if (type != null) ...[Expanded(child: type), const SizedBox(width: AppTheme.s8)],
+                Expanded(child: status),
+              ],
             ),
-            showCheckmark: false,
-            onSelected: (_) => onSelect(key),
-          ),
+          ],
+        );
+      },
+    );
+  }
+
+  /// One look for all three filter controls, so they line up.
+  InputDecoration _fieldStyle({String? hint, String? label, Widget? prefix}) {
+    OutlineInputBorder border(Color color) => OutlineInputBorder(
+      borderRadius: BorderRadius.circular(AppTheme.rMedium),
+      borderSide: BorderSide(color: color),
+    );
+    return InputDecoration(
+      hintText: hint,
+      hintStyle: const TextStyle(fontSize: 14, color: AppTheme.muted, overflow: TextOverflow.ellipsis),
+      labelText: label,
+      floatingLabelBehavior: FloatingLabelBehavior.always,
+      prefixIcon: prefix,
+      isDense: true,
+      filled: true,
+      fillColor: AppTheme.card,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+      border: border(AppTheme.border),
+      enabledBorder: border(AppTheme.border),
+      focusedBorder: border(AppTheme.sidebarBrand),
+    );
+  }
+
+  Widget _dropdown<T>(String label, List<(T, String)> options, T selected, ValueChanged<T?> assign) {
+    return DropdownButtonFormField<T>(
+      initialValue: selected,
+      isExpanded: true,
+      decoration: _fieldStyle(label: label),
+      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppTheme.text),
+      items: [
+        for (final (key, text) in options)
+          DropdownMenuItem<T>(value: key, child: Text(text, overflow: TextOverflow.ellipsis)),
       ],
+      // A null value is a real choice here ("All kinds").
+      onChanged: (v) {
+        setState(() {
+          assign(v);
+          _items = null;
+        });
+        load();
+      },
     );
   }
 
@@ -317,7 +344,6 @@ class SavedQuotationsPanelState extends ConsumerState<SavedQuotationsPanel> {
 
   Widget _card(SavedQuotation q) {
     final color = kindColor(q.kind);
-    final status = _statusStyle(q.status);
     final who = (q.guestName ?? '').isNotEmpty ? q.guestName! : 'Walk-in enquiry';
     final when = q.isRoom
         ? '${formatDate(DateTime.tryParse(q.checkInDate))} → ${formatDate(DateTime.tryParse(q.lastCheckOutDate))}'
@@ -370,18 +396,7 @@ class SavedQuotationsPanelState extends ConsumerState<SavedQuotationsPanel> {
                       const SizedBox(height: AppTheme.s8),
                       Row(
                         children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                            decoration: BoxDecoration(color: status.$3.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(999)),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(status.$2, size: 14, color: status.$3),
-                                const SizedBox(width: 4),
-                                Text(status.$1, style: TextStyle(color: status.$3, fontSize: 12, fontWeight: FontWeight.w700)),
-                              ],
-                            ),
-                          ),
+                          _statusPill(q.status),
                           const SizedBox(width: AppTheme.s8),
                           const Icon(Icons.event_rounded, size: 14, color: AppTheme.muted),
                           const SizedBox(width: 4),
@@ -400,12 +415,27 @@ class SavedQuotationsPanelState extends ConsumerState<SavedQuotationsPanel> {
     );
   }
 
-  /// Label, icon and colour — the state is never carried by colour alone.
-  (String, IconData, Color) _statusStyle(String status) => switch (status) {
+}
+
+/// Label, icon and colour — the state is never carried by colour alone.
+Widget _statusPill(String status) {
+  final (label, icon, color) = switch (status) {
     'ACTIVE' => ('Active', Icons.check_circle_outline_rounded, AppTheme.vacant),
     'BOOKED' => ('Booked', Icons.event_available_rounded, AppTheme.sidebarBrand),
     _ => ('Expired', Icons.schedule_rounded, AppTheme.muted),
   };
+  return Container(
+    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+    decoration: BoxDecoration(color: color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(999)),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 14, color: color),
+        const SizedBox(width: 4),
+        Text(label, style: TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.w700)),
+      ],
+    ),
+  );
 }
 
 /// One saved quotation opened: the frozen breakdown per room, and what can be
@@ -521,70 +551,84 @@ class _QuotationDetailState extends ConsumerState<_QuotationDetail> {
 
   num _n(dynamic v) => v is num ? v : num.tryParse('$v') ?? 0;
 
-  Widget _row(String a, String b, {bool bold = false}) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 2),
-    child: Row(
+  Widget _row(String a, String b, {bool bold = false}) {
+    final style = TextStyle(fontSize: 13.5, color: AppTheme.text, fontWeight: bold ? FontWeight.w700 : FontWeight.w400);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(child: Text(a, style: style)),
+          const SizedBox(width: AppTheme.s12),
+          Text(b, style: style.copyWith(fontWeight: bold ? FontWeight.w700 : FontWeight.w600)),
+        ],
+      ),
+    );
+  }
+
+  /// One boxed part of the breakdown: what it is, when, and its priced lines.
+  Widget _section({required String title, String? subtitle, required List<Widget> rows}) => Container(
+    margin: const EdgeInsets.only(bottom: AppTheme.s12),
+    padding: const EdgeInsets.all(AppTheme.s12),
+    decoration: BoxDecoration(
+      borderRadius: BorderRadius.circular(AppTheme.rMedium),
+      border: Border.all(color: AppTheme.border),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Expanded(child: Text(a, style: TextStyle(fontSize: 13, fontWeight: bold ? FontWeight.w700 : FontWeight.w400))),
-        Text(b, style: TextStyle(fontSize: 13, fontWeight: bold ? FontWeight.w700 : FontWeight.w600)),
+        Text(title, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppTheme.heading)),
+        if (subtitle != null) ...[
+          const SizedBox(height: 2),
+          Text(subtitle, style: const TextStyle(color: AppTheme.muted, fontSize: 12.5)),
+        ],
+        const Divider(height: 18, color: AppTheme.border),
+        ...rows,
       ],
     ),
   );
 
-  /// The frozen lines of one part (or of a whole event / food / bar quotation).
-  List<Widget> _partRows(String kind, dynamic payload) {
-    final rows = <Widget>[];
-    if (kind == 'ROOM') {
-      for (final r in (payload as List? ?? const [])) {
-        final m = Map<String, dynamic>.from(r as Map);
-        final res = Map<String, dynamic>.from((m['result'] as Map?) ?? const {});
-        rows.add(Padding(
-          padding: const EdgeInsets.only(top: 4, bottom: 2),
-          child: Text(
-            'Room ${m['roomNumber']}${'${m['categoryName'] ?? ''}'.isEmpty ? '' : ' · ${m['categoryName']}'} · ${formatDate(DateTime.tryParse('${m['fromDate']}'))} → ${formatDate(DateTime.tryParse('${m['toDate']}'))}',
-            style: const TextStyle(color: AppTheme.muted, fontSize: 13),
-          ),
-        ));
-        for (final l in (res['lines'] as List? ?? const [])) {
-          final lm = Map<String, dynamic>.from(l as Map);
-          rows.add(_row(lm['label']?.toString() ?? '', formatPrice(_n(lm['amount']))));
-        }
-        rows.add(_row('Room total', formatPrice(_n(res['total'])), bold: true));
-      }
-      return rows;
-    }
-    final d = Map<String, dynamic>.from((payload as Map?) ?? const {});
-    if (kind == 'EVENT') {
-      final input = Map<String, dynamic>.from((d['input'] as Map?) ?? const {});
-      final p = Map<String, dynamic>.from((d['pricing'] as Map?) ?? const {});
-      rows.add(Text(
-        '${d['venueName'] ?? ''} · ${formatDateTime('${input['startAt']}')} → ${formatDateTime('${input['endAt']}')} · ${_n(p['billablePax']).toInt()} guests',
-        style: const TextStyle(color: AppTheme.muted, fontSize: 13),
-      ));
-      rows.add(const SizedBox(height: 6));
-      for (final l in (p['lines'] as List? ?? const [])) {
-        final m = Map<String, dynamic>.from(l as Map);
-        rows.add(_row(m['label']?.toString() ?? '', formatPrice(_n(m['amount']))));
-      }
-      if (_n(p['discountAmount']) > 0) rows.add(_row('Concession', '− ${formatPrice(_n(p['discountAmount']))}'));
-    } else {
-      for (final l in (d['lines'] as List? ?? const [])) {
-        final m = Map<String, dynamic>.from(l as Map);
-        rows.add(_row('${m['itemName']} × ${_n(m['quantity']).toInt()}', formatPrice(_n(m['lineTotal']))));
-      }
-      if (_n(d['discount']) > 0) rows.add(_row('Discount', '− ${formatPrice(_n(d['discount']))}'));
-    }
-    if ((d['note']?.toString() ?? '').isNotEmpty) {
-      rows.add(Padding(
-        padding: const EdgeInsets.only(top: 6),
-        child: Text('Note: ${d['note']}', style: const TextStyle(color: AppTheme.muted, fontSize: 13)),
-      ));
-    }
-    return rows;
-  }
+  Widget _roomSection(SavedQuotationRoom r) => _section(
+    title: 'Room ${r.roomNumber}${r.categoryName.isEmpty ? '' : ' · ${r.categoryName}'}',
+    subtitle:
+        '${formatDate(DateTime.tryParse(r.fromDate))} → ${formatDate(DateTime.tryParse(r.toDate))} · ${r.result.nightCount} night${r.result.nightCount == 1 ? '' : 's'}',
+    rows: [
+      for (final line in r.result.lines) _row(line.label, formatPrice(line.amount)),
+      const Divider(height: 14, color: AppTheme.border),
+      _row('Room total', formatPrice(r.result.total), bold: true),
+    ],
+  );
 
   /// The frozen breakdown of an event / food / bar quotation.
-  List<Widget> _otherBody() => [..._partRows(q.kind, q.details), const Divider(height: 18, color: AppTheme.sidebarBorder)];
+  Widget _otherSection() {
+    final d = q.details;
+    final isEvent = q.kind == 'EVENT';
+    final input = Map<String, dynamic>.from((d['input'] as Map?) ?? const {});
+    final pricing = Map<String, dynamic>.from((d['pricing'] as Map?) ?? const {});
+    final lines = [
+      for (final l in ((isEvent ? pricing : d)['lines'] as List? ?? const [])) Map<String, dynamic>.from(l as Map),
+    ];
+    final off = _n(isEvent ? pricing['discountAmount'] : d['discount']);
+    final note = d['note']?.toString() ?? '';
+    return _section(
+      title: isEvent ? '${d['venueName'] ?? 'Function'}' : 'Items',
+      subtitle: isEvent
+          ? '${formatDateTime('${input['startAt']}')} → ${formatDateTime('${input['endAt']}')} · ${_n(pricing['billablePax']).toInt()} guests'
+          : null,
+      rows: [
+        for (final m in lines)
+          isEvent
+              ? _row(m['label']?.toString() ?? '', formatPrice(_n(m['amount'])))
+              : _row('${m['itemName']} × ${_n(m['quantity']).toInt()}', formatPrice(_n(m['lineTotal']))),
+        if (off > 0) _row(isEvent ? 'Concession' : 'Discount', '− ${formatPrice(off)}'),
+        if (note.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text('Note: $note', style: const TextStyle(color: AppTheme.muted, fontSize: 13)),
+          ),
+      ],
+    );
+  }
 
   /// Opens the function form (event) or an order screen (food / bar) from a
   /// frozen payload. Returns what the screen popped, and a saved event's id.
@@ -664,144 +708,183 @@ class _QuotationDetailState extends ConsumerState<_QuotationDetail> {
     if (booked == true && mounted) Navigator.pop(context, true);
   }
 
+  Widget _header() {
+    final color = SavedQuotationsPanelState.kindColor(q.kind);
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          width: 44,
+          height: 44,
+          decoration: BoxDecoration(color: color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(AppTheme.rMedium)),
+          child: Icon(SavedQuotationsPanelState.kindIcon(q.kind), color: color, size: 22),
+        ),
+        const SizedBox(width: AppTheme.s12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Wrap(
+                spacing: AppTheme.s8,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(
+                    (q.guestName ?? '').isNotEmpty ? q.guestName! : 'Walk-in enquiry',
+                    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: AppTheme.heading),
+                  ),
+                  _statusPill(q.status),
+                ],
+              ),
+              const SizedBox(height: 2),
+              Text(
+                '${quotationKindLabel(q.kind)} · ${q.referenceCode}${(q.guestPhone ?? '').isNotEmpty ? ' · ${q.guestPhone}' : ''}',
+                style: const TextStyle(color: AppTheme.muted, fontSize: 13),
+              ),
+            ],
+          ),
+        ),
+        IconButton(
+          tooltip: 'Close',
+          visualDensity: VisualDensity.compact,
+          onPressed: () => Navigator.pop(context),
+          icon: const Icon(Icons.close_rounded, color: AppTheme.muted),
+        ),
+      ],
+    );
+  }
+
+  /// Delete apart on the left, the main action ending the row; on a phone they
+  /// stack with the main action on top and Delete last.
+  Widget _actions() {
+    const green = Color(0xFF128C7E);
+    const size = Size(0, 42);
+    const padding = EdgeInsets.symmetric(horizontal: 14);
+    final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppTheme.rMedium));
+
+    Widget outlined(String label, IconData icon, VoidCallback onTap, {Color color = AppTheme.text, Color edge = AppTheme.border}) =>
+        OutlinedButton.icon(
+          style: OutlinedButton.styleFrom(
+            minimumSize: size,
+            padding: padding,
+            shape: shape,
+            foregroundColor: color,
+            side: BorderSide(color: edge),
+          ),
+          onPressed: _busy ? null : onTap,
+          icon: Icon(icon, size: 18),
+          label: Text(label),
+        );
+
+    final primary = !q.isActive
+        ? null
+        : FilledButton.icon(
+            style: FilledButton.styleFrom(
+              backgroundColor: AppTheme.sidebarBrand,
+              foregroundColor: Colors.white,
+              minimumSize: size,
+              padding: padding,
+              shape: shape,
+            ),
+            onPressed: _busy ? null : _convert,
+            icon: const Icon(Icons.event_available_rounded, size: 18),
+            label: Text(q.isRoom ? 'Convert to booking' : (q.kind == 'EVENT' ? 'Convert to function' : 'Convert to order')),
+          );
+    final whatsApp = outlined('WhatsApp', Icons.chat_rounded, _whatsApp, color: green, edge: green);
+    final pdf = outlined('PDF', Icons.picture_as_pdf_rounded, _download);
+    final share = q.isRoom ? null : outlined('Share', Icons.share_rounded, () => _downloadDoc(share: true));
+    final delete = TextButton.icon(
+      style: TextButton.styleFrom(minimumSize: size, padding: padding, shape: shape, foregroundColor: AppTheme.danger),
+      onPressed: _busy ? null : _delete,
+      icon: const Icon(Icons.delete_outline_rounded, size: 18),
+      label: const Text('Delete'),
+    );
+
+    return LayoutBuilder(
+      builder: (_, box) {
+        if (box.maxWidth >= 520) {
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              delete,
+              const SizedBox(width: AppTheme.s8),
+              Expanded(
+                child: Wrap(
+                  alignment: WrapAlignment.end,
+                  spacing: AppTheme.s8,
+                  runSpacing: AppTheme.s8,
+                  children: [pdf, if (share != null) share, whatsApp, if (primary != null) primary],
+                ),
+              ),
+            ],
+          );
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (primary != null) ...[primary, const SizedBox(height: AppTheme.s8)],
+            whatsApp,
+            const SizedBox(height: AppTheme.s8),
+            Row(
+              children: [
+                Expanded(child: pdf),
+                if (share != null) ...[const SizedBox(width: AppTheme.s8), Expanded(child: share)],
+              ],
+            ),
+            const SizedBox(height: 4),
+            delete,
+          ],
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    return DraggableScrollableSheet(
-      expand: false,
-      initialChildSize: 0.85,
-      maxChildSize: 0.95,
-      builder: (_, scroll) => ListView(
-        controller: scroll,
-        padding: const EdgeInsets.all(AppTheme.s16),
+    return Padding(
+      padding: const EdgeInsets.all(AppTheme.s16),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            (q.guestName ?? '').isNotEmpty ? q.guestName! : 'Quotation',
-            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: AppTheme.heading),
-          ),
-          Text(
-            '${q.referenceCode}${(q.guestPhone ?? '').isNotEmpty ? ' · ${q.guestPhone}' : ''}',
-            style: const TextStyle(color: AppTheme.muted, fontSize: 13),
-          ),
+          _header(),
           if (q.isExpired)
-            Padding(
-              padding: const EdgeInsets.only(top: AppTheme.s8),
+            Container(
+              margin: const EdgeInsets.only(top: AppTheme.s12),
+              padding: const EdgeInsets.all(AppTheme.s12),
+              decoration: BoxDecoration(
+                color: AppTheme.checkout.withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(AppTheme.rMedium),
+              ),
               child: Text(
                 q.isRoom
                     ? 'Expired — its check-in date has passed. The prices below are as quoted.'
                     : 'Expired — the prices below are as quoted and may have changed.',
-                style: TextStyle(color: AppTheme.checkout, fontSize: 13, fontWeight: FontWeight.w600),
+                style: const TextStyle(color: AppTheme.checkout, fontSize: 13, fontWeight: FontWeight.w600),
               ),
             ),
-          const SizedBox(height: AppTheme.s12),
-          if (!q.isRoom) ..._otherBody(),
-          for (final r in q.rooms) ...[
-            Container(
-              padding: const EdgeInsets.all(AppTheme.s12),
-              decoration: BoxDecoration(
-                color: AppTheme.sidebarBrandWash.withValues(alpha: 0.5),
-                borderRadius: BorderRadius.circular(AppTheme.rMedium),
-                border: Border.all(color: AppTheme.sidebarBrandWashEdge),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Room ${r.roomNumber}${r.categoryName.isEmpty ? '' : ' · ${r.categoryName}'}',
-                    style: const TextStyle(fontWeight: FontWeight.w700, color: AppTheme.heading),
-                  ),
-                  Text(
-                    '${formatDate(DateTime.tryParse(r.fromDate))} → ${formatDate(DateTime.tryParse(r.toDate))} · ${r.result.nightCount} night${r.result.nightCount == 1 ? '' : 's'}',
-                    style: const TextStyle(color: AppTheme.muted, fontSize: 13),
-                  ),
-                  const SizedBox(height: 6),
-                  for (final line in r.result.lines)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 2),
-                      child: Row(
-                        children: [
-                          Expanded(child: Text(line.label, style: const TextStyle(fontSize: 13, color: AppTheme.text))),
-                          Text(formatPrice(line.amount), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-                        ],
-                      ),
-                    ),
-                  const Divider(height: 14, color: AppTheme.sidebarBorder),
-                  Row(
-                    children: [
-                      const Expanded(child: Text('Room total', style: TextStyle(fontWeight: FontWeight.w700))),
-                      Text(formatPrice(r.result.total), style: const TextStyle(fontWeight: FontWeight.w700)),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: AppTheme.s8),
-          ],
-          Row(
-            children: [
-              const Expanded(child: Text('Grand total', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15))),
-              Text(formatPrice(q.total), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 17, color: AppTheme.sidebarBrand)),
-            ],
-          ),
           const SizedBox(height: AppTheme.s16),
-          if (q.isActive)
-            FilledButton.icon(
-              style: FilledButton.styleFrom(
-                backgroundColor: AppTheme.sidebarBrand,
-                minimumSize: const Size.fromHeight(46),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
-              ),
-              onPressed: _busy ? null : _convert,
-              icon: const Icon(Icons.event_available_rounded, size: 18),
-              label: Text(q.isRoom ? 'Convert to booking' : (q.kind == 'EVENT' ? 'Convert to function' : 'Convert to order')),
-            ),
-          const SizedBox(height: AppTheme.s8),
-          OutlinedButton.icon(
-            style: OutlinedButton.styleFrom(
-              minimumSize: const Size.fromHeight(44),
-              foregroundColor: const Color(0xFF128C7E),
-              side: const BorderSide(color: Color(0xFF128C7E)),
-            ),
-            onPressed: _busy ? null : _whatsApp,
-            icon: const Icon(Icons.chat_rounded, size: 18),
-            label: Text((q.guestPhone ?? '').isEmpty ? 'Send on WhatsApp (choose contact)' : 'Send on WhatsApp'),
-          ),
-          const SizedBox(height: AppTheme.s8),
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(44)),
-                  onPressed: _busy ? null : _download,
-                  icon: const Icon(Icons.picture_as_pdf_rounded, size: 18),
-                  label: const Text('Download PDF'),
+          if (q.isRoom)
+            for (final r in q.rooms) _roomSection(r)
+          else
+            _otherSection(),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: AppTheme.s12, vertical: AppTheme.s12),
+            decoration: BoxDecoration(color: AppTheme.sidebarBrandWash, borderRadius: BorderRadius.circular(AppTheme.rMedium)),
+            child: Row(
+              children: [
+                const Expanded(
+                  child: Text('Grand total', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15, color: AppTheme.heading)),
                 ),
-              ),
-              if (!q.isRoom) ...[
-                const SizedBox(width: AppTheme.s8),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(44)),
-                    onPressed: _busy ? null : () => _downloadDoc(share: true),
-                    icon: const Icon(Icons.share_rounded, size: 18),
-                    label: const Text('Share'),
-                  ),
+                Text(
+                  formatPrice(q.total),
+                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 19, color: AppTheme.sidebarBrand),
                 ),
               ],
-              const SizedBox(width: AppTheme.s8),
-              Expanded(
-                child: OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    minimumSize: const Size.fromHeight(44),
-                    foregroundColor: AppTheme.danger,
-                    side: const BorderSide(color: AppTheme.danger),
-                  ),
-                  onPressed: _busy ? null : _delete,
-                  icon: const Icon(Icons.delete_outline_rounded, size: 18),
-                  label: const Text('Delete'),
-                ),
-              ),
-            ],
+            ),
           ),
+          const SizedBox(height: AppTheme.s16),
+          _actions(),
         ],
       ),
     );

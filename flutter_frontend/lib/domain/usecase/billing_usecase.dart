@@ -82,6 +82,13 @@ class BillingUsecase {
     String? phone,
   }) => repository.shareInvoiceWhatsApp(invoiceId, pdfBytes, filename, phone: phone);
 
+  /// Send an already-built receipt PDF to the guest on WhatsApp.
+  Future<WhatsAppShareResult> shareAdvanceReceiptWhatsApp(
+    int receiptId,
+    Uint8List pdfBytes,
+    String filename,
+  ) => repository.shareAdvanceReceiptWhatsApp(receiptId, pdfBytes, filename);
+
   /// Every advance receipt written against this stay.
   Future<List<AdvanceReceipt>> advanceReceipts(int bookingId) =>
       repository.advanceReceipts(bookingId);

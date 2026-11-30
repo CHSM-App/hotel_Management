@@ -62,6 +62,7 @@ class FoodOrderReportPdf {
     final doc = pw.Document();
     doc.addPage(
       pw.MultiPage(
+        maxPages: 2000,
         pageFormat: PdfPageFormat.a4.copyWith(
           marginLeft: ReportPdfStyle.margin,
           marginRight: ReportPdfStyle.margin,
@@ -150,6 +151,26 @@ class FoodOrderReportPdf {
                 style: pw.TextStyle(fontSize: 8, color: ReportPdfStyle.muted))
           else
             _registerTable(report),
+          if (report.byItem.isNotEmpty) ...[
+            pw.SizedBox(height: 14),
+            ReportPdfStyle.heading('Items sold - ${report.byItem.length}'),
+            ReportPdfStyle.table(
+              columns: const [
+                ReportPdfColumn('Item', flex: 140),
+                ReportPdfColumn('Portion', flex: 60),
+                ReportPdfColumn('Quantity', flex: 40, align: pw.TextAlign.right),
+                ReportPdfColumn('Amount', flex: 60, align: pw.TextAlign.right),
+              ],
+              rows: [
+                for (final i in report.byItem)
+                  [ReportPdfStyle.ascii(i.name), i.portion, '${i.quantity}', ReportPdfStyle.amount(i.amount)],
+              ],
+              totals: [
+                'Total', '', '${report.byItem.fold<int>(0, (t, i) => t + i.quantity)}',
+                ReportPdfStyle.amount(report.byItem.fold<num>(0, (t, i) => t + i.amount)),
+              ],
+            ),
+          ],
         ],
       ),
     );

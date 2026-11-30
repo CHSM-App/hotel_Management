@@ -3462,6 +3462,40 @@ label.order-card__item { padding: 3px 6px; }
   font-size: 12px;
 }
 
+/* One dish per line: side-by-side columns squeezed names to a word per line.
+   Name takes the slack; price and status line up at the right. */
+.history-row__items,
+.history-row__items .order-card__sublist {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.history-row__items li + li {
+  border-top: 1px dashed var(--border);
+}
+
+.history-row__items li {
+  flex-wrap: nowrap;
+  padding: 5px 0;
+}
+
+.history-row__items .order-card__item-price {
+  flex: none;
+}
+
+.history-row__items li > .history-row__ready {
+  flex: none;
+  min-width: 76px;
+  text-align: center;
+}
+
+/* The customer gets its own line, so the total stays on the top row of every card. */
+.history-row__head .order-customer {
+  order: 1;
+  flex-basis: 100%;
+  padding-left: 0;
+  border-left: none;
+}
+
 /* Save row stays inside the card, right-aligned under the settings. */
 .food-settings .menu-panel__modal-actions {
   justify-content: flex-end;

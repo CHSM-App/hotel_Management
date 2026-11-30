@@ -3,6 +3,8 @@ const { ApiError } = require('../../middleware/errorHandler');
 const expensesService = require('../expenses/expenses.service');
 const { toIsoDate } = require('./accounts.logic');
 const logic = require('./payroll.logic');
+const books = require('./books');
+const { todayIst } = require('./accounts.schema');
 
 // Staff salaries. Employees, a monthly salary sheet and advances live in their
 // own tables; money only ever moves through ordinary expenses (category
@@ -20,6 +22,8 @@ function mapEmployee(row) {
     phone: row.phone ?? '',
     monthlySalary: num(row.monthly_salary),
     joiningDate: toIsoDate(row.joining_date),
+    leftDate: toIsoDate(row.left_date ?? null),
+    rejoinedDate: toIsoDate(row.rejoined_date ?? null),
     isActive: !!row.is_active,
     notes: row.notes ?? '',
   };
@@ -110,15 +114,33 @@ const EMPLOYEE_COLUMNS = {
 
 async function updateEmployee(lodgeId, id, input) {
   const pool = await getPool();
-  await getEmployeeRow(pool, lodgeId, id);
+  const current = await getEmployeeRow(pool, lodgeId, id);
   const sets = [];
   const req = pool.request().input('lodgeId', sql.BigInt, lodgeId).input('id', sql.BigInt, id);
+  // A new salary applies from this month; earlier months keep the old rate.
+  if (input.monthlySalary !== undefined && Number(input.monthlySalary) !== num(current.monthly_salary)) {
+    const before = `${todayIst().slice(0, 7)}-01`;
+    const history = JSON.parse(current.salary_history || '[]');
+    if (!history.some((h) => h.before === before)) history.push({ before, salary: num(current.monthly_salary) });
+    sets.push('salary_history = @salaryHistory');
+    req.input('salaryHistory', sql.NVarChar(sql.MAX), JSON.stringify(history));
+  }
   for (const [key, [column, type]] of Object.entries(EMPLOYEE_COLUMNS)) {
     if (input[key] === undefined) continue;
     sets.push(`${column} = @${key}`);
     req.input(key, type, input[key]);
   }
   if (sets.length === 0) return mapEmployee(await getEmployeeRow(pool, lodgeId, id));
+  // Marking someone as left records the day; bringing them back clears it.
+  // The leaving day is kept when someone comes back, so the months away are not paid.
+  if (input.isActive === false && current.is_active !== false && current.is_active !== 0) {
+    sets.push('left_date = @leftDate', 'rejoined_date = NULL');
+    req.input('leftDate', sql.Date, input.leftDate ?? todayIst());
+  }
+  if (input.isActive === true && !current.is_active) {
+    sets.push('rejoined_date = @rejoinedDate');
+    req.input('rejoinedDate', sql.Date, input.rejoinDate ?? todayIst());
+  }
   const result = await req.query(`
     UPDATE dbo.acc_employees SET ${sets.join(', ')}, updated_at = SYSDATETIMEOFFSET()
     OUTPUT inserted.*
@@ -140,12 +162,38 @@ async function advancePositions(pool, lodgeId, period) {
     .input('period', sql.Date, period)
     .query(`
       SELECT e.id AS employee_id,
-             ISNULL((SELECT SUM(a.amount) FROM dbo.acc_salary_advances a WHERE a.employee_id = e.id), 0) AS given,
+             ISNULL((SELECT SUM(a.amount - a.settled_amount) FROM dbo.acc_salary_advances a
+                     WHERE a.employee_id = e.id AND a.advance_date <= EOMONTH(@period)), 0) AS given_by_end,
+             ISNULL((SELECT SUM(a.amount - a.settled_amount) FROM dbo.acc_salary_advances a WHERE a.employee_id = e.id), 0) AS given,
+             ISNULL((SELECT SUM(s.advance_recovered) FROM dbo.acc_salary_entries s
+                     WHERE s.employee_id = e.id AND s.period < @period), 0) AS recovered_earlier,
              ISNULL((SELECT SUM(s.advance_recovered) FROM dbo.acc_salary_entries s
                      WHERE s.employee_id = e.id AND s.period <> @period), 0) AS recovered
       FROM dbo.acc_employees e WHERE e.lodge_id = @lodgeId
     `);
-  return new Map(result.recordset.map((r) => [Number(r.employee_id), logic.advanceOutstanding(r.given, r.recovered)]));
+  return new Map(
+    result.recordset.map((r) => [
+      Number(r.employee_id),
+      logic.advanceAvailable({
+        givenByMonthEnd: r.given_by_end,
+        givenEver: r.given,
+        recoveredEarlier: r.recovered_earlier,
+        recoveredOtherMonths: r.recovered,
+      }),
+    ])
+  );
+}
+
+// An employee's default base pay for one month.
+function defaultBase(employee, period, end) {
+  const rate = logic.salaryFor(period, num(employee.monthly_salary), JSON.parse(employee.salary_history || '[]'));
+  return logic.proratedSalary(rate, {
+    period,
+    end,
+    joiningDate: toIsoDate(employee.joining_date),
+    leftDate: toIsoDate(employee.left_date ?? null),
+    rejoinedDate: toIsoDate(employee.rejoined_date ?? null),
+  });
 }
 
 async function salarySheet(lodgeId, month) {
@@ -157,7 +205,7 @@ async function salarySheet(lodgeId, month) {
     req().query(`
       SELECT e.* FROM dbo.acc_employees e
       WHERE e.lodge_id = @lodgeId
-        AND ((e.is_active = 1 AND (e.joining_date IS NULL OR e.joining_date <= @end))
+        AND (((e.is_active = 1 OR e.left_date >= @period) AND (e.joining_date IS NULL OR e.joining_date <= @end))
              OR EXISTS (SELECT 1 FROM dbo.acc_salary_entries s WHERE s.employee_id = e.id AND s.period = @period))
       ORDER BY e.name ASC
     `),
@@ -171,9 +219,13 @@ async function salarySheet(lodgeId, month) {
   ]);
   const entryOf = new Map(entries.recordset.map((s) => [Number(s.employee_id), s]));
 
-  const rows = people.recordset.map((p) => {
+  const rows = people.recordset
+    // A month spent entirely away has nothing to pay unless it was saved.
+    .filter((p) => entryOf.has(Number(p.id)) || defaultBase(p, period, end).days > 0)
+    .map((p) => {
     const e = entryOf.get(Number(p.id));
-    const base = e ? num(e.base_salary) : num(p.monthly_salary);
+    const share = defaultBase(p, period, end);
+    const base = e ? num(e.base_salary) : share.salary;
     const bonus = e ? num(e.bonus) : 0;
     const deductions = e ? num(e.deductions) : 0;
     const advanceRecovered = e ? num(e.advance_recovered) : 0;
@@ -186,6 +238,9 @@ async function salarySheet(lodgeId, month) {
       isActive: !!p.is_active,
       entryId: e ? Number(e.id) : null,
       baseSalary: base,
+      // Set only for a part month with nothing saved yet.
+      proratedDays: !e && share.days < share.daysInMonth ? share.days : null,
+      daysInMonth: share.daysInMonth,
       bonus,
       deductions,
       advanceRecovered,
@@ -221,13 +276,14 @@ async function entryFor(pool, lodgeId, employeeId, period) {
 async function saveEntry(lodgeId, employeeId, month, input) {
   const pool = await getPool();
   const employee = await getEmployeeRow(pool, lodgeId, employeeId);
-  const { period } = logic.monthBounds(month);
+  const { period, end } = logic.monthBounds(month);
+  await books.assertOpen(lodgeId, end);
   const existing = await entryFor(pool, lodgeId, employeeId, period);
   if (existing?.expense_id) {
-    throw new ApiError('This salary is already in Expenses. Change it there.', 409);
+    throw new ApiError('This salary is already in Expenses. To change it, delete that expense first, then edit it here.', 409);
   }
 
-  const baseSalary = input.baseSalary ?? (existing ? num(existing.base_salary) : num(employee.monthly_salary));
+  const baseSalary = input.baseSalary ?? (existing ? num(existing.base_salary) : defaultBase(employee, period, end).salary);
   const outstanding = (await advancePositions(pool, lodgeId, period)).get(Number(employeeId)) ?? 0;
   if (input.advanceRecovered > outstanding + 0.005) {
     throw new ApiError(
@@ -298,6 +354,10 @@ async function payEntry(lodgeId, entryId, input, userId) {
   if (expenseId == null) {
     const categoryId = await expensesService.resolveStaffSalaryCategoryId(pool, lodgeId);
     const month = toIsoDate(entry.period).slice(0, 7);
+    const { end } = logic.monthBounds(month);
+    // The cost belongs to the month worked; the payment keeps its own date.
+    const earnedOn = end <= input.paidDate ? end : input.paidDate;
+    await books.assertOpen(lodgeId, input.paidDate);
     const expense = await expensesService.createExpense(
       lodgeId,
       {
@@ -305,7 +365,7 @@ async function payEntry(lodgeId, entryId, input, userId) {
         title: `Salary · ${entry.name} · ${logic.monthLabel(month)}`,
         amount: net,
         paymentMethod: input.paymentMethod,
-        expenseDate: input.paidDate,
+        expenseDate: earnedOn,
         paymentStatus: 'PENDING',
       },
       userId
@@ -336,6 +396,28 @@ async function payEntry(lodgeId, entryId, input, userId) {
     throw err;
   }
   return { expenseId, paid: logic.round2(num(entry.paid) + amount), remaining: logic.round2(remaining - amount) };
+}
+
+// Removes a saved month that was never paid, so backing out of Pay leaves nothing
+// behind. A month already booked in Expenses is left alone.
+async function discardEntry(lodgeId, entryId) {
+  const pool = await getPool();
+  const saved = await pool
+    .request()
+    .input('lodgeId', sql.BigInt, lodgeId)
+    .input('entryId', sql.BigInt, entryId)
+    .query('SELECT EOMONTH(period) AS month_end FROM dbo.acc_salary_entries WHERE id = @entryId AND lodge_id = @lodgeId');
+  if (saved.recordset[0]) await books.assertOpen(lodgeId, saved.recordset[0].month_end);
+  const result = await pool
+    .request()
+    .input('lodgeId', sql.BigInt, lodgeId)
+    .input('entryId', sql.BigInt, entryId)
+    .query(`
+      DELETE FROM dbo.acc_salary_entries
+      WHERE id = @entryId AND lodge_id = @lodgeId
+        AND NOT EXISTS (SELECT 1 FROM dbo.expenses x WHERE x.salary_entry_id = @entryId AND x.lodge_id = @lodgeId)
+    `);
+  return { discarded: result.rowsAffected[0] > 0 };
 }
 
 // ---------------------------------------------------------------------------
@@ -395,12 +477,51 @@ async function giveAdvance(lodgeId, input, userId) {
   return { id: advanceId, expenseId };
 }
 
+// Closes what is left of an advance without cutting salary: repaid in money
+// (a leaver paying it back) or written off (it becomes a cost).
+async function settleAdvance(lodgeId, advanceId, input) {
+  await books.assertOpen(lodgeId, input.date);
+  const pool = await getPool();
+  const found = await pool
+    .request()
+    .input('lodgeId', sql.BigInt, lodgeId)
+    .input('id', sql.BigInt, advanceId)
+    .query(`
+      SELECT a.employee_id, a.amount, a.settled_amount, a.advance_date,
+             ISNULL((SELECT SUM(x.amount - x.settled_amount) FROM dbo.acc_salary_advances x WHERE x.employee_id = a.employee_id), 0) AS open_total,
+             ISNULL((SELECT SUM(s.advance_recovered) FROM dbo.acc_salary_entries s WHERE s.employee_id = a.employee_id), 0) AS recovered
+      FROM dbo.acc_salary_advances a WHERE a.id = @id AND a.lodge_id = @lodgeId
+    `);
+  const row = found.recordset[0];
+  if (!row) throw new ApiError('Advance not found.', 404);
+  if (num(row.settled_amount) > 0) throw new ApiError('This advance is already settled.', 409);
+  if (input.date < toIsoDate(row.advance_date)) throw new ApiError('It cannot be settled before it was given.', 400, 'date');
+  const amount = logic.round2(Math.min(num(row.amount), num(row.open_total) - num(row.recovered)));
+  if (amount <= 0) throw new ApiError('Salary cuts have already recovered this advance.', 409);
+  const result = await pool
+    .request()
+    .input('lodgeId', sql.BigInt, lodgeId)
+    .input('id', sql.BigInt, advanceId)
+    .input('amount', sql.Decimal(12, 2), amount)
+    .input('kind', sql.NVarChar, input.kind)
+    .input('date', sql.Date, input.date)
+    .input('method', sql.NVarChar, input.kind === 'REPAID' ? input.paymentMethod : null)
+    .query(`
+      UPDATE dbo.acc_salary_advances
+      SET settled_amount = @amount, settled_kind = @kind, settled_date = @date, settled_method = @method
+      OUTPUT inserted.id
+      WHERE id = @id AND lodge_id = @lodgeId AND settled_amount = 0
+    `);
+  if (result.recordset.length === 0) throw new ApiError('This advance is already settled.', 409);
+  return { settled: amount };
+}
+
 async function listAdvances(lodgeId, employeeId) {
   const pool = await getPool();
   const req = () => pool.request().input('lodgeId', sql.BigInt, lodgeId).input('employeeId', sql.BigInt, employeeId ?? null);
   const [advances, summary] = await Promise.all([
     req().query(`
-      SELECT a.id, a.employee_id, e.name, a.advance_date, a.amount, a.reason, x.id AS expense_id
+      SELECT a.id, a.employee_id, e.name, a.advance_date, a.amount, a.reason, a.settled_amount, a.settled_kind, x.id AS expense_id
       FROM dbo.acc_salary_advances a
       JOIN dbo.acc_employees e ON e.id = a.employee_id
       LEFT JOIN dbo.expenses x ON x.salary_advance_id = a.id
@@ -409,7 +530,7 @@ async function listAdvances(lodgeId, employeeId) {
     `),
     req().query(`
       SELECT e.id AS employee_id, e.name,
-             ISNULL((SELECT SUM(a.amount) FROM dbo.acc_salary_advances a WHERE a.employee_id = e.id), 0) AS given,
+             ISNULL((SELECT SUM(a.amount - a.settled_amount) FROM dbo.acc_salary_advances a WHERE a.employee_id = e.id), 0) AS given,
              ISNULL((SELECT SUM(s.advance_recovered) FROM dbo.acc_salary_entries s WHERE s.employee_id = e.id), 0) AS recovered
       FROM dbo.acc_employees e
       WHERE e.lodge_id = @lodgeId AND (@employeeId IS NULL OR e.id = @employeeId)
@@ -424,6 +545,8 @@ async function listAdvances(lodgeId, employeeId) {
       date: toIsoDate(a.advance_date),
       amount: num(a.amount),
       reason: a.reason ?? '',
+      settledAmount: num(a.settled_amount),
+      settledKind: a.settled_kind ?? null,
       expenseId: a.expense_id == null ? null : Number(a.expense_id),
     })),
     summary: summary.recordset
@@ -444,7 +567,9 @@ module.exports = {
   updateEmployee,
   salarySheet,
   saveEntry,
+  discardEntry,
   payEntry,
   giveAdvance,
+  settleAdvance,
   listAdvances,
 };

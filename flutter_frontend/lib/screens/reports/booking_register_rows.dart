@@ -11,29 +11,36 @@ class RegisterColumn {
   final String label;
   final bool rightAlign;
 
-  const RegisterColumn(this.label, {this.rightAlign = false});
+  /// On-screen grid width; the PDF and Excel exports ignore it.
+  final double width;
+
+  const RegisterColumn(this.label, this.width, {this.rightAlign = false});
 }
 
 const List<RegisterColumn> kRegisterColumns = [
-  RegisterColumn('Bill no.'),
-  RegisterColumn('Type'),
-  RegisterColumn('Guest'),
-  RegisterColumn('Rm'),
-  RegisterColumn('Check-in'),
-  RegisterColumn('In'),
-  RegisterColumn('Check-out'),
-  RegisterColumn('Out'),
-  RegisterColumn('Nts', rightAlign: true),
-  RegisterColumn('Status'),
-  RegisterColumn('Discount', rightAlign: true),
-  RegisterColumn('Taxable', rightAlign: true),
-  RegisterColumn('CGST', rightAlign: true),
-  RegisterColumn('SGST', rightAlign: true),
-  RegisterColumn('R/off', rightAlign: true),
-  RegisterColumn('Billed', rightAlign: true),
-  RegisterColumn('Advance', rightAlign: true),
-  RegisterColumn('Balance', rightAlign: true),
-  RegisterColumn('Paid by'),
+  RegisterColumn('Bill no.', 76),
+  RegisterColumn('Type', 68),
+  RegisterColumn('Guest', 120),
+  RegisterColumn('Rm', 52),
+  RegisterColumn('Check-in', 78),
+  RegisterColumn('In', 62),
+  RegisterColumn('Check-out', 78),
+  RegisterColumn('Out', 62),
+  RegisterColumn('Nts', 40, rightAlign: true),
+  RegisterColumn('Status', 76),
+  RegisterColumn('Discount', 74, rightAlign: true),
+  RegisterColumn('Taxable', 78, rightAlign: true),
+  RegisterColumn('CGST', 70, rightAlign: true),
+  RegisterColumn('SGST', 70, rightAlign: true),
+  RegisterColumn('R/off', 60, rightAlign: true),
+  RegisterColumn('Billed', 78, rightAlign: true),
+  RegisterColumn('Advance', 76, rightAlign: true),
+  // billed = advance - adv. to F&B + balance + credit + due
+  RegisterColumn('Adv. to F&B', 86, rightAlign: true),
+  RegisterColumn('Balance', 76, rightAlign: true),
+  RegisterColumn('Credit', 70, rightAlign: true),
+  RegisterColumn('Due', 70, rightAlign: true),
+  RegisterColumn('Paid by', 90),
 ];
 
 const Map<String, String> kStatusShort = {
@@ -98,7 +105,7 @@ List<String> registerRow(ReportBooking b) {
     actualStamp(b.actualCheckInAt, b.checkInDate),
     ReportPdfStyle.dateOnly(b.checkOutDate),
     actualStamp(b.actualCheckOutAt, b.checkOutDate),
-    isCancelled ? '—' : '${b.nights}',
+    isCancelled ? '—' : '${b.roomNights > 0 ? b.roomNights : b.nights}',
     kStatusShort[b.status] ?? b.status,
     bill(b.discountAmount),
     bill(b.taxableValue),
@@ -107,15 +114,22 @@ List<String> registerRow(ReportBooking b) {
     bill(b.roundOff),
     bill(b.billedAmount),
     !isCancelled && b.advanceAmount > 0 ? ReportPdfStyle.amount(b.advanceAmount) : '—',
+    billed && b.advanceToOtherSections > 0 ? ReportPdfStyle.amount(b.advanceToOtherSections) : '—',
     billed && (b.balanceCollected ?? 0) > 0 ? ReportPdfStyle.amount(b.balanceCollected) : '—',
+    billed && (b.creditAmount ?? 0) > 0 ? ReportPdfStyle.amount(b.creditAmount) : '—',
+    billed ? ReportPdfStyle.amount(b.balanceDue ?? 0) : '—',
     isCancelled ? '—' : (paidByLabel(b).isEmpty ? '—' : paidByLabel(b)),
   ];
 }
 
 /// Foots the register's own money columns — Nts, Discount, Taxable, CGST,
-/// SGST, R/off, Billed, Advance, Balance — in [kRegisterColumns] order, so it
-/// can be appended straight to the row list.
-List<String> registerTotalsRow(BookingsReportSummary summary, ReportBillTotals bills) => [
+/// SGST, R/off, Billed and the settlement columns — in [kRegisterColumns]
+/// order, so it can be appended straight to the row list.
+List<String> registerTotalsRow(BookingsReportSummary summary, ReportBillTotals bills, List<ReportBooking> bookings) {
+  num sum(num? Function(ReportBooking b) read) => bookings
+      .where((b) => b.status != 'CANCELLED' && b.billedAmount != null)
+      .fold<num>(0, (total, b) => total + (read(b) ?? 0));
+  return [
   'Total', '', '', '', '', '', '', '',
   '${summary.roomNights}',
   '',
@@ -125,7 +139,11 @@ List<String> registerTotalsRow(BookingsReportSummary summary, ReportBillTotals b
   ReportPdfStyle.amount(bills.sgstAmount),
   ReportPdfStyle.amount(bills.roundOff),
   ReportPdfStyle.amount(bills.totalAmount),
-  ReportPdfStyle.amount(summary.stayAdvance),
-  ReportPdfStyle.amount(summary.stayBalance),
-  '',
-];
+    ReportPdfStyle.amount(summary.stayAdvance),
+    ReportPdfStyle.amount(sum((b) => b.advanceToOtherSections)),
+    ReportPdfStyle.amount(summary.stayBalance),
+    ReportPdfStyle.amount(sum((b) => b.creditAmount)),
+    ReportPdfStyle.amount(summary.stayBalanceDue),
+    '',
+  ];
+}

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { apiGet, apiGetBlob, apiPost, apiPostForm, ApiError } from '../../lib/api';
 import { useUrlState } from '../../lib/urlState';
 import { getSession } from '../../lib/auth';
@@ -29,6 +29,9 @@ import './forms.css';
 import './chartSections.css';
 import './stayDetails.css';
 import './Billing.css';
+import useMeasuredHeight from './useMeasuredHeight';
+import { BillLangSelect, PaperSelect } from './BillSelects';
+import ListViewToggle from './ListViewToggle';
 
 // The paper, the fit maths and the print/PDF plumbing — shared with the advance
 // receipt, which prints on the same stock out of the same tray. See billPaper.js
@@ -310,44 +313,6 @@ function billMatchesSearch(inv, query) {
 // and is shrunk with a transform. Restyling it per paper would mean the
 // preview and the printed sheet disagreed about line breaks, which is the one
 // thing a preview exists to rule out.
-// The rendered height of a document node, kept current for as long as the
-// node exists.
-//
-// Watched rather than measured once. The thumbnails stretch the memo's open
-// stay block by exactly the slack between the bill's natural height and the
-// sheet, so the figure has to be right *and* current: read a moment too early
-// (before the webfonts settle, on the first paint) or left stale (the language
-// toggle re-wraps every line; the draft re-prices as the form changes) and the
-// stretched bill overshoots the sheet by the difference — which the sheet then
-// clips, taking the signature row and the thank-you off the bottom. An
-// observer reports every one of those changes; a one-shot effect keyed on the
-// props it happened to know about missed all of them.
-//
-// Returns a callback ref, because the node it watches is mounted and unmounted
-// with the fold it lives in — and the node itself, for the caller that needs
-// to hand the same copy to the PDF capture.
-//
-// The observer fires its first report on observe(), so nothing is read
-// synchronously here; a browser without it reads once, a frame after mount.
-function useMeasuredHeight() {
-  const [node, setNode] = useState(null);
-  const [height, setHeight] = useState(0);
-  const attach = useCallback((el) => setNode(el), []);
-
-  useEffect(() => {
-    if (!node) return undefined;
-    if (typeof ResizeObserver === 'undefined') {
-      const frame = requestAnimationFrame(() => setHeight(node.offsetHeight));
-      return () => cancelAnimationFrame(frame);
-    }
-    const observer = new ResizeObserver(() => setHeight(node.offsetHeight));
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [node]);
-
-  return [attach, height, node];
-}
-
 function PaperPreview({ paper, invoice, width, billHeight, lang }) {
   const [pw, ph] = paper.pt;
   // Every sheet is drawn at one scale, not each fitted to the same box. Drawn
@@ -433,43 +398,6 @@ function PaperPreview({ paper, invoice, width, billHeight, lang }) {
 // it now hangs in two places — the issued bill's detail modal, and the issue
 // form while the bill is still being put together — and the two must offer
 // the same choice the same way.
-// The compact dropdown form of the same choice. One component for the same
-// reason as the grid below: it appears beside the Print button and inside the
-// issue form's paper fold, and the two must always list the same stocks.
-function PaperSelect({ value, onChange }) {
-  return (
-    <label className="billing-panel__paper">
-      <span className="billing-panel__paper-label">Paper</span>
-      <select
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        aria-label="Paper size for printing and PDF"
-      >
-        {PAPER_SIZES.map((p) => (
-          <option key={p.id} value={p.id}>
-            {p.label} · {p.hint}
-          </option>
-        ))}
-      </select>
-    </label>
-  );
-}
-
-// English or Marathi masthead. A dropdown rather than a flag toggle so the
-// control names both states — a lone "मराठी" button reads as decoration to
-// staff who don't know it is a switch.
-function BillLangSelect({ value, onChange }) {
-  return (
-    <label className="billing-panel__paper">
-      <span className="billing-panel__paper-label">Language</span>
-      <select value={value} onChange={(e) => onChange(e.target.value)} aria-label="Bill masthead language">
-        <option value="en">English</option>
-        <option value="mr">मराठी</option>
-      </select>
-    </label>
-  );
-}
-
 function PaperSizeGrid({ invoice, billHeight, value, onChange, lang }) {
   return (
     <div className="paper-preview__grid">
@@ -4080,31 +4008,6 @@ export default function Billing({ lodge, billNowBookingId = null, billNowEventId
 
 // Spreadsheet or cards for the bills lists. The spreadsheet is the default: a
 // bill list is read down a column, and the totals row adds it up.
-function ListViewToggle({ view, onChange }) {
-  return (
-    <div className="billing-view-toggle" role="group" aria-label="View">
-      {[
-        ['sheet', 'Spreadsheet view', <path key="p" d="M3 5h18v14H3zM3 10h18M3 15h18M9 5v14M15 5v14" />],
-        ['cards', 'Card view', <path key="p" d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z" />],
-      ].map(([key, label, icon]) => (
-        <button
-          key={key}
-          type="button"
-          className={`billing-view-toggle__btn${view === key ? ' billing-view-toggle__btn--on' : ''}`}
-          aria-pressed={view === key}
-          aria-label={label}
-          title={label}
-          onClick={() => onChange(key)}
-        >
-          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" aria-hidden="true">
-            {icon}
-          </svg>
-        </button>
-      ))}
-    </div>
-  );
-}
-
 // "29 Sep" — the year is on the bill; the queue only needs the day.
 function shortDay(iso) {
   return new Date(`${iso}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
@@ -4220,13 +4123,16 @@ export function BillsReport({ lodge }) {
 
   useEffect(() => {
     let stale = false;
-    apiGet('/billing/invoices', { token })
+    setInvoices(null);
+    // Ask for the dates on screen, so the server returns every bill of them
+    // rather than only the latest 200.
+    apiGet(`/billing/invoices?from=${from || '2000-01-01'}&to=${to || '2999-12-31'}`, { token })
       .then((data) => !stale && setInvoices(data.invoices))
       .catch((err) => !stale && setError(err instanceof ApiError ? err.message : 'Could not load bills.'));
     return () => {
       stale = true;
     };
-  }, [token]);
+  }, [token, from, to]);
 
   const needle = search.trim().toLowerCase();
   const inRange = (inv) => {

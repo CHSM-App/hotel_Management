@@ -15,6 +15,7 @@ import '../../widgets/page_kit.dart';
 import '../../widgets/neu.dart';
 import '../expenses/expense_form_screen.dart';
 import '../theme.dart';
+import 'accounts_export.dart';
 import 'accounts_kit.dart';
 import 'voucher_form_screen.dart';
 
@@ -229,6 +230,8 @@ class _LedgerPageState extends ConsumerState<LedgerPage> {
             if (filters != null) ...[const SizedBox(width: AppTheme.s8), filters],
           ],
         ),
+      const SizedBox(height: AppTheme.s8),
+      AccExportButtons(table: data == null || data.days.isEmpty ? null : () => _exportTable(data)),
       if (data != null) ...[..._categoryChips(data), const SizedBox(height: AppTheme.s16), _summary(data)],
       const SizedBox(height: AppTheme.s16),
     ];
@@ -303,6 +306,32 @@ class _LedgerPageState extends ConsumerState<LedgerPage> {
                 ),
               ),
       ),
+    );
+  }
+
+  /// The download holds exactly what is on screen: same dates, filters and columns.
+  AccExportTable _exportTable(LedgerResponse r) {
+    final cols = _columns;
+    // A money cell back to a number, so Excel can add the column up.
+    Object value(_Col c, String shown) =>
+        c.right ? (num.tryParse(shown.replaceAll(RegExp('[₹,]'), '')) ?? shown) : shown;
+    final filtered = _q.isNotEmpty || _category != null || _categoryId != null || _activeFilters > 0;
+    return AccExportTable(
+      title: widget.title,
+      // A filtered file must not pass for the whole book.
+      period: '$_rangeText${filtered ? ' (filtered)' : ''}',
+      fileName: '${widget.title.replaceAll('&', 'and').replaceAll(' ', '-')}-${_iso(_from)}-to-${_iso(_to)}',
+      lodgeName: ref.read(authViewModelProvider).me?.lodge.name,
+      columns: [
+        (label: 'Date', flex: 80, money: false),
+        for (final c in cols) (label: c.label, flex: c.width, money: c.right),
+      ],
+      rows: [
+        for (final d in r.days)
+          for (final e in d.entries)
+            [d.date, for (final c in cols) value(c, c.label == 'Status' ? _statusLabel(c.cell(e)) : c.cell(e))],
+      ],
+      totals: ['Total', for (final c in cols) value(c, c.total?.call(r.totals) ?? '')],
     );
   }
 
@@ -418,7 +447,8 @@ class _LedgerPageState extends ConsumerState<LedgerPage> {
     'EVENT' => 'Event',
     'RESTAURANT' => 'Restaurant',
     'BAR' => 'Bar',
-    'OTHER' => 'Other',
+    // The sales and GST books use OTHER for the other-services section.
+    'OTHER' => 'Other services',
     'OTHER_INCOME' => 'Other income',
     'CREDIT' => 'Credit recovery',
     'EXPENSE' => 'Expenses',
@@ -434,6 +464,8 @@ class _LedgerPageState extends ConsumerState<LedgerPage> {
       'sales' => [
         AccStat(label: 'Sales', value: formatPrice(v('amount')), icon: Icons.sell_rounded),
         AccStat(label: 'GST in sales', value: formatPrice(v('tax')), icon: Icons.receipt_rounded, color: AppTheme.edit),
+        if (v('nonGst') != 0)
+          AccStat(label: 'Liquor / drinks (non-GST)', value: formatPrice(v('nonGst')), icon: Icons.local_bar_rounded),
       ],
       'money' => [
         AccStat(label: 'Money in', value: formatPrice(v('in')), icon: Icons.south_west_rounded, color: accIn),
@@ -449,6 +481,15 @@ class _LedgerPageState extends ConsumerState<LedgerPage> {
         AccStat(label: 'Taxable value', value: formatPrice(v('taxable')), icon: Icons.request_quote_rounded),
         AccStat(label: 'CGST', value: formatPrice(v('cgst')), icon: Icons.receipt_rounded, color: AppTheme.edit),
         AccStat(label: 'SGST', value: formatPrice(v('sgst')), icon: Icons.receipt_rounded, color: AppTheme.edit),
+        if (v('nonGst') != 0)
+          AccStat(label: 'Liquor / drinks (non-GST)', value: formatPrice(v('nonGst')), icon: Icons.local_bar_rounded),
+        if (v('nonGstBillValue') != 0)
+          AccStat(
+            label: 'In taxable value: non-GST bills',
+            value: formatPrice(v('nonGstBillValue')),
+            icon: Icons.info_outline_rounded,
+            color: accWait,
+          ),
       ],
     };
     final count = v('count').toInt();
@@ -533,16 +574,20 @@ class _LedgerPageState extends ConsumerState<LedgerPage> {
           _Col('CGST', 100, (e) => _money(e.cgst), right: true, total: (t) => _money(t['cgst'] ?? 0)),
           _Col('SGST', 100, (e) => _money(e.sgst), right: true, total: (t) => _money(t['sgst'] ?? 0)),
           _Col('Total GST', 110, (e) => _money(e.tax), right: true, total: (t) => _money(t['tax'] ?? 0)),
+          _Col('Non-GST', 100, (e) => _money(e.nonGst), right: true, total: (t) => _money(t['nonGst'] ?? 0)),
+          _Col('Round off', 90, (e) => _money(e.roundOff), right: true, total: (t) => _money(t['roundOff'] ?? 0)),
           _Col('Bill amount', 120, (e) => _money(e.amount), right: true, total: (t) => _money(t['amount'] ?? 0)),
         ];
       default:
         return [
-          _Col('Bill no.', 140, (e) => e.docNo ?? ''),
+          _Col('Bill no.', 150, (e) => e.docNo ?? ''),
           _Col('Customer', 140, (e) => e.party ?? ''),
           _Col('Category', 100, (e) => _chipLabel(e.category)),
-          _Col('Details', 140, (e) => e.description ?? ''),
+          _Col('Details', 130, (e) => e.description ?? ''),
           _Col('Taxable value', 115, (e) => _money(e.taxable), right: true, total: (t) => _money(t['taxable'] ?? 0)),
           _Col('GST', 90, (e) => _money(e.tax), right: true, total: (t) => _money(t['tax'] ?? 0)),
+          _Col('Non-GST', 100, (e) => _money(e.nonGst), right: true, total: (t) => _money(t['nonGst'] ?? 0)),
+          _Col('Round off', 90, (e) => _money(e.roundOff), right: true, total: (t) => _money(t['roundOff'] ?? 0)),
           _Col('Amount', 110, (e) => _money(e.amount), right: true, total: (t) => _money(t['amount'] ?? 0)),
           _Col('Paid by', 130, _paidBy),
           _Col('Origin', 90, _origin),
@@ -597,7 +642,8 @@ class _LedgerPageState extends ConsumerState<LedgerPage> {
       final n = d.entries.length;
       rows.add(
         DeskRow(
-          color: AppTheme.sidebarBrandWash.withValues(alpha: 0.7),
+          // Darker than the header and the stripes, so each day's block stands apart.
+          color: AppTheme.sidebarBrandWashEdge,
           cells: [
             for (var i = 0; i < cols.length; i++)
               total(
@@ -620,6 +666,7 @@ class _LedgerPageState extends ConsumerState<LedgerPage> {
       }
     }
     return DeskTable(
+      minScale: 0.85,
       columns: [for (final c in cols) DeskColumn(c.label, c.width, align: c.right ? TextAlign.right : TextAlign.left)],
       rows: rows,
       headerStyle: accTableHeader,
@@ -675,10 +722,16 @@ class _LedgerPageState extends ConsumerState<LedgerPage> {
       if (e.reference != null) 'Ref ${e.reference}',
     ];
     final extra = switch (widget.kind) {
-      'gst' => 'Taxable ${formatPrice(e.taxable)} · CGST ${formatPrice(e.cgst)} · SGST ${formatPrice(e.sgst)}',
+      'gst' => [
+        'Taxable ${formatPrice(e.taxable)} · CGST ${formatPrice(e.cgst)} · SGST ${formatPrice(e.sgst)}',
+        if (e.nonGst != 0) 'Non-GST ${formatPrice(e.nonGst)}',
+        if (e.roundOff != 0) 'Round off ${formatPrice(e.roundOff)}',
+      ].join(' · '),
       'expenses' => 'Paid ${formatPrice(e.paid ?? 0)} of ${formatPrice(e.amount)}',
       'sales' => [
         if (e.tax > 0) 'incl. GST ${formatPrice(e.tax)}',
+        if (e.nonGst != 0) 'Non-GST ${formatPrice(e.nonGst)}',
+        if (e.roundOff != 0) 'Round off ${formatPrice(e.roundOff)}',
         if (_paidBy(e).isNotEmpty) 'Paid by ${_paidBy(e)}',
       ].join(' · '),
       _ => null,

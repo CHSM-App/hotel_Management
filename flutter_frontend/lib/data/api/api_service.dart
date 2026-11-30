@@ -7,7 +7,6 @@ import 'package:image_picker/image_picker.dart' show XFile;
 import '../../domain/models/asset.dart';
 import '../../domain/models/bar.dart';
 import '../../domain/models/booking.dart';
-import '../../domain/models/booking_edit.dart';
 import '../../domain/models/category.dart';
 import '../../domain/models/checkout_policy.dart';
 import '../../domain/models/saved_quotation.dart';
@@ -502,15 +501,6 @@ class ApiService {
     return BookingRevision.fromJson(_map(res.data));
   }
 
-  /// The edit log of one booking, newest first.
-  Future<List<BookingEdit>> bookingEdits(int id) async {
-    final res = await _dio.get('/bookings/$id/edits');
-    return [
-      for (final e in (_map(res.data)['edits'] as List? ?? const []))
-        BookingEdit.fromJson(e as Map<String, dynamic>),
-    ];
-  }
-
   /// Dates a billed stay may move within; null if it has no issued invoice.
   Future<InvoiceEditWindow?> invoiceEditWindow(int id) async {
     final res = await _dio.get('/bookings/$id/edit-window');
@@ -834,8 +824,13 @@ class ApiService {
   }
 
   /// Bills already issued.
-  Future<List<Invoice>> invoices() async {
-    final res = await _dio.get('/billing/invoices');
+  Future<List<Invoice>> invoices({String? from, String? to}) async {
+    // With both dates the server returns every bill of those days; without
+    // them, only the latest 200.
+    final res = await _dio.get(
+      '/billing/invoices',
+      queryParameters: {if (from != null && to != null) 'from': from, if (from != null && to != null) 'to': to},
+    );
     return (_map(res.data)['invoices'] as List? ?? [])
         .map((e) => Invoice.fromJson(e as Map<String, dynamic>))
         .toList();
@@ -903,6 +898,22 @@ class ApiService {
     final res = await _dio.post(
       '/billing/invoices/$invoiceId/share/whatsapp',
       data: form,
+    );
+    return WhatsAppShareResult.fromJson(_map(res.data));
+  }
+
+  /// [shareInvoiceWhatsApp] for an advance receipt. The server sends it to the
+  /// number on file.
+  Future<WhatsAppShareResult> shareAdvanceReceiptWhatsApp(
+    int receiptId,
+    Uint8List pdfBytes,
+    String filename,
+  ) async {
+    final res = await _dio.post(
+      '/billing/advance-receipts/$receiptId/share/whatsapp',
+      data: FormData.fromMap({
+        'receipt': MultipartFile.fromBytes(pdfBytes, filename: filename),
+      }),
     );
     return WhatsAppShareResult.fromJson(_map(res.data));
   }
@@ -2249,6 +2260,38 @@ class ApiService {
   }
 
   // ── Staff salaries ────────────────────────────────────────────────────────
+
+  /// Money received later against a sale left on credit.
+  Future<void> receiveAccountVoucher(int id, Map<String, dynamic> body) async {
+    await _dio.post('/accounts/vouchers/$id/receive', data: body);
+  }
+
+  Future<AccountDues> accountDues() async => AccountDues.fromJson(_map((await _dio.get('/accounts/dues')).data));
+
+  /// A refund paid to, or money collected from, a guest after their bill.
+  Future<void> recordGuestPayment(Map<String, dynamic> body) async {
+    await _dio.post('/accounts/guest-payments', data: body);
+  }
+
+  Future<String?> booksLock() async => _map((await _dio.get('/accounts/lock')).data)['lockedUntil']?.toString();
+
+  Future<void> setBooksLock(String? until) async {
+    await _dio.put('/accounts/lock', data: {'lockedUntil': until});
+  }
+
+  /// Closes an advance without a salary cut: repaid in money, or written off.
+  Future<void> settlePayrollAdvance(int id, Map<String, dynamic> body) async {
+    await _dio.post('/accounts/payroll/advances/$id/settle', data: body);
+  }
+
+  Future<void> voidBarBill(int id, String reason) async {
+    await _dio.post('/bar/bills/$id/void', data: {'reason': reason});
+  }
+
+  /// Drops a saved salary month that was never paid.
+  Future<void> discardPayrollEntry(int entryId) async {
+    await _dio.delete('/accounts/payroll/entries/$entryId');
+  }
 
   Future<EmployeesResponse> payrollEmployees() async =>
       EmployeesResponse.fromJson(_map((await _dio.get('/accounts/payroll/employees')).data));

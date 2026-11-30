@@ -5,6 +5,7 @@ const billing = require('../billing/billing.service');
 const creditService = require('../credit/credit.service');
 const { checkCreditSplit } = require('../credit/credit.logic');
 const { cleanTag, customerKey } = require('../orders/customerTag');
+const books = require('../accounts/books');
 
 // Bar module. Everything lives in bar_* tables so no restaurant report can pick
 // a bar sale up. Stock is a single number per product, in ml; bottles are
@@ -812,7 +813,7 @@ async function listOrders(lodgeId, { status = 'OPEN', from = null, to = null } =
          LEFT JOIN dbo.rooms r ON r.id = o.room_id
          LEFT JOIN dbo.bar_bills bb ON bb.id = o.bill_id
          LEFT JOIN dbo.invoices inv ON inv.id = o.invoice_id
-         WHERE o.lodge_id=@lodgeId AND ${where} ORDER BY o.id DESC`
+         WHERE o.lodge_id=@lodgeId AND ${where} ORDER BY o.id ${status === 'OPEN' ? 'ASC' : 'DESC'}`
       )
   ).recordset;
   if (!orders.length) return [];
@@ -1102,6 +1103,61 @@ async function lodgeCode(pool, lodgeId) {
   return r.recordset[0]?.booking_code || '';
 }
 
+// What each bill was for, from the orders it settled: tables, rooms, counter or parcel orders.
+// `where` narrows dbo.bar_orders (alias o) / dbo.bar_bills (alias b); `bind` adds its inputs.
+async function billTargets(lodgeId, where, bind) {
+  const request = (await getPool()).request().input('lodgeId', sql.BigInt, lodgeId);
+  bind(request);
+  const r = await request.query(
+    `SELECT o.bill_id, o.source, o.is_parcel, o.order_number, o.table_id, o.room_id, t.label AS table_label, r.room_number
+     FROM dbo.bar_orders o
+     JOIN dbo.bar_bills b ON b.id = o.bill_id
+     LEFT JOIN dbo.dining_tables t ON t.id = o.table_id
+     LEFT JOIN dbo.rooms r ON r.id = o.room_id
+     WHERE o.lodge_id = @lodgeId AND ${where} ORDER BY o.id`
+  );
+  const by = new Map();
+  const add = (list, v) => list.includes(v) || list.push(v);
+  for (const o of r.recordset) {
+    const key = String(o.bill_id);
+    const t = by.get(key) || { types: [], names: [], rooms: [] };
+    const room = o.source === 'ROOM' ? String(o.room_number ?? o.room_id) : null;
+    const type = o.source === 'TABLE' ? 'Table' : room ? 'Room' : o.is_parcel ? 'Parcel' : 'Counter';
+    add(t.types, type);
+    add(t.names, type === 'Table' ? `Table ${o.table_label ?? o.table_id}` : room ? `Room ${room}` : `${type} #${o.order_number}`);
+    if (room) add(t.rooms, room);
+    by.set(key, t);
+  }
+  return new Map(
+    [...by].map(([id, t]) => [id, { billedFor: t.types.join(', '), tableLabel: t.names.join(', '), roomNumber: t.rooms.join(', ') || null }])
+  );
+}
+
+// Liquor is outside GST, so a bar bill is a GST tax invoice only when it charged food GST
+// and the property has a GSTIN to print on it.
+const billDocumentType = (foodTaxAmount, gstin) => (Number(foodTaxAmount) > 0 && gstin ? 'TAX_INVOICE' : 'CASH_RECEIPT');
+
+// The letterhead a bar bill prints on, the same fields a restaurant bill carries.
+async function lodgeHeader(lodgeId) {
+  const l = (
+    await (await getPool()).request().input('lodgeId', sql.BigInt, lodgeId).query(
+      `SELECT name, phone, address, city, state, name_mr, address_mr, logo_path, show_logo_on_receipt, gstin
+       FROM dbo.lodges WHERE id = @lodgeId`
+    )
+  ).recordset[0];
+  return {
+    lodgeName: l.name,
+    lodgePhone: l.phone,
+    lodgeAddress: l.address,
+    lodgeCity: l.city,
+    lodgeState: l.state,
+    lodgeNameMr: l.name_mr ?? null,
+    lodgeAddressMr: l.address_mr ?? null,
+    lodgeLogoUrl: l.show_logo_on_receipt && l.logo_path ? `/hotel-logos/${l.logo_path}` : null,
+    gstin: l.gstin,
+  };
+}
+
 async function getBill(lodgeId, billId) {
   const pool = await getPool();
   const b = (
@@ -1125,6 +1181,7 @@ async function getBill(lodgeId, billId) {
     ),
     pool.request().input('b', sql.BigInt, billId).query('SELECT method, amount, reference FROM dbo.bar_bill_payments WHERE bill_id=@b ORDER BY id'),
   ]);
+  const header = await lodgeHeader(lodgeId);
   let extraCharges = [];
   try {
     extraCharges = billing.cleanExtraCharges(JSON.parse(b.extra_charges || '[]'));
@@ -1135,6 +1192,9 @@ async function getBill(lodgeId, billId) {
     id: b.id,
     billNumber: billNumber(b.bill_seq, await lodgeCode(pool, lodgeId)),
     billDate: b.bill_date,
+    lodge: header,
+    documentType: billDocumentType(b.food_tax_amount, header.gstin),
+    tableLabel: (await billTargets(lodgeId, 'b.id = @id', (q) => q.input('id', sql.BigInt, billId))).get(String(billId))?.tableLabel ?? null,
     subtotal: Number(b.subtotal),
     discountAmount: Number(b.discount_amount ?? 0),
     extraCharges,
@@ -1150,6 +1210,8 @@ async function getBill(lodgeId, billId) {
     customerName: b.customer_name,
     customerPhone: b.customer_phone,
     createdAt: b.created_at,
+    voidedAt: b.voided_at ?? null,
+    voidReason: b.void_reason ?? null,
     // Free-text extras ride with the drinks as plain lines, so every reader of a bill
     // (print, history, the app's PDF) shows them without knowing about them.
     items: [
@@ -1185,9 +1247,13 @@ async function listBills(lodgeId, { from, to }) {
     .query(
       `SELECT id, bill_seq, bill_date, total, discount_amount, tax_amount, food_subtotal, food_tax_amount, customer_name, created_at,
               credit_amount
-       FROM dbo.bar_bills WHERE lodge_id=@lodgeId AND bill_date BETWEEN @f AND @t ORDER BY id DESC`
+       FROM dbo.bar_bills WHERE lodge_id=@lodgeId AND voided_at IS NULL AND bill_date BETWEEN @f AND @t ORDER BY id DESC`
     );
+  const targets = await billTargets(lodgeId, 'b.bill_date BETWEEN @f AND @t', (q) => q.input('f', sql.Date, from).input('t', sql.Date, to));
+  const { gstin } = await lodgeHeader(lodgeId);
   return r.recordset.map((b) => ({
+    ...targets.get(String(b.id)),
+    documentType: billDocumentType(b.food_tax_amount, gstin),
     id: b.id,
     billNumber: billNumber(b.bill_seq, code),
     billDate: b.bill_date,
@@ -1200,6 +1266,36 @@ async function listBills(lodgeId, { from, to }) {
     customerName: b.customer_name,
     createdAt: b.created_at,
   }));
+}
+
+// A wrong bar bill is voided, never deleted: it leaves sales and tax, its credit
+// is cancelled, and money already taken stays on the books until its refund is
+// recorded. Its orders and stock are left as they were served.
+async function voidBill(lodgeId, billId, reason) {
+  const pool = await getPool();
+  const found = await pool
+    .request()
+    .input('lodgeId', sql.BigInt, lodgeId)
+    .input('id', sql.BigInt, billId)
+    .query('SELECT bill_date, voided_at FROM dbo.bar_bills WHERE id = @id AND lodge_id = @lodgeId');
+  if (found.recordset.length === 0) throw new ApiError('Bill not found.', 404);
+  if (found.recordset[0].voided_at) throw new ApiError('This bill is already void.', 409);
+  await books.assertOpen(lodgeId, found.recordset[0].bill_date);
+  const tx = await begin();
+  try {
+    await creditService.voidEntryForBillTx(tx, lodgeId, { barBillId: billId });
+    await new sql.Request(tx)
+      .input('lodgeId', sql.BigInt, lodgeId)
+      .input('id', sql.BigInt, billId)
+      .input('reason', sql.NVarChar, reason)
+      .query(`UPDATE dbo.bar_bills SET voided_at = SYSDATETIMEOFFSET(), void_reason = @reason
+              WHERE id = @id AND lodge_id = @lodgeId AND voided_at IS NULL`);
+    await tx.commit();
+  } catch (err) {
+    await tx.rollback().catch(() => {});
+    throw err;
+  }
+  return getBill(lodgeId, billId);
 }
 
 // ----------------------------------------------------------------- reports
@@ -1227,27 +1323,27 @@ async function salesReport(lodgeId, { from, to }) {
       `SELECT COUNT(*) AS bills, ISNULL(SUM(total),0) AS total, ISNULL(SUM(tax_amount),0) AS tax,
               ISNULL(SUM(food_subtotal),0) AS food, ISNULL(SUM(food_tax_amount),0) AS food_tax,
               ISNULL(SUM(discount_amount),0) AS discount, ISNULL(SUM(credit_amount),0) AS credit
-       FROM dbo.bar_bills WHERE lodge_id=@lodgeId AND bill_date BETWEEN @f AND @t`
+       FROM dbo.bar_bills WHERE lodge_id=@lodgeId AND voided_at IS NULL AND bill_date BETWEEN @f AND @t`
     ),
     rq().query(
       `SELECT bill_date, COUNT(*) AS bills, SUM(total) AS total FROM dbo.bar_bills
-       WHERE lodge_id=@lodgeId AND bill_date BETWEEN @f AND @t GROUP BY bill_date ORDER BY bill_date`
+       WHERE lodge_id=@lodgeId AND voided_at IS NULL AND bill_date BETWEEN @f AND @t GROUP BY bill_date ORDER BY bill_date`
     ),
     rq().query(
       `SELECT p.method, SUM(p.amount) AS amount FROM dbo.bar_bill_payments p JOIN dbo.bar_bills b ON b.id = p.bill_id
-       WHERE b.lodge_id=@lodgeId AND b.bill_date BETWEEN @f AND @t GROUP BY p.method`
+       WHERE b.lodge_id=@lodgeId AND b.voided_at IS NULL AND b.bill_date BETWEEN @f AND @t GROUP BY p.method`
     ),
     rq().query(
       `SELECT i.item_name, i.size_label, SUM(i.quantity) AS qty, SUM(i.quantity * i.ml_per_unit) AS ml, SUM(i.line_total) AS amount
        FROM dbo.bar_order_items i JOIN dbo.bar_orders o ON o.id = i.order_id JOIN dbo.bar_bills b ON b.id = o.bill_id
-       WHERE b.lodge_id=@lodgeId AND b.bill_date BETWEEN @f AND @t AND i.is_cancelled=0
+       WHERE b.lodge_id=@lodgeId AND b.voided_at IS NULL AND b.bill_date BETWEEN @f AND @t AND i.is_cancelled=0
        GROUP BY i.item_name, i.size_label ORDER BY SUM(i.line_total) DESC`
     ),
     rq().query(
       `SELECT ISNULL(c.name, 'Uncategorised') AS category, SUM(i.quantity * i.ml_per_unit) AS ml, SUM(i.line_total) AS amount
        FROM dbo.bar_order_items i JOIN dbo.bar_orders o ON o.id = i.order_id JOIN dbo.bar_bills b ON b.id = o.bill_id
        JOIN dbo.bar_products p ON p.id = i.product_id LEFT JOIN dbo.bar_categories c ON c.id = p.category_id
-       WHERE b.lodge_id=@lodgeId AND b.bill_date BETWEEN @f AND @t AND i.is_cancelled=0
+       WHERE b.lodge_id=@lodgeId AND b.voided_at IS NULL AND b.bill_date BETWEEN @f AND @t AND i.is_cancelled=0
        GROUP BY c.name ORDER BY SUM(i.line_total) DESC`
     ),
     // Restaurant food ordered on bar orders: counted here, never in the restaurant report.
@@ -1291,6 +1387,30 @@ async function salesReport(lodgeId, { from, to }) {
   ]);
   const t = totals.recordset[0];
   const rt = roomTotals.recordset[0];
+  const roomByDay = await rq().query(
+    `SELECT CAST(SWITCHOFFSET(i.created_at, '+05:30') AS date) AS bill_date,
+            SUM(i.bar_subtotal + i.bar_food_subtotal - ISNULL(i.bar_discount_amount, 0)) AS total
+     FROM dbo.invoices i
+     WHERE i.lodge_id=@lodgeId AND i.status='ISSUED' AND (i.bar_subtotal + i.bar_food_subtotal) > 0
+       AND ISNULL(i.number_series, '') <> 'FOOD'
+       AND CAST(SWITCHOFFSET(i.created_at, '+05:30') AS date) BETWEEN @f AND @t
+     GROUP BY CAST(SWITCHOFFSET(i.created_at, '+05:30') AS date)`
+  );
+  const days = new Map();
+  const dayRow = (date) => {
+    const key = new Date(date).toISOString().slice(0, 10);
+    if (!days.has(key)) days.set(key, { date, bills: 0, total: 0 });
+    return days.get(key);
+  };
+  for (const d of byDay.recordset) {
+    const row = dayRow(d.bill_date);
+    row.bills += d.bills;
+    row.total = round2(row.total + Number(d.total));
+  }
+  for (const d of roomByDay.recordset) {
+    const row = dayRow(d.bill_date);
+    row.total = round2(row.total + Number(d.total));
+  }
   // Paid later against bar bills put on credit: cash of this period, whenever the bill was written.
   const recovered = await rq().query(
     `SELECT r.method, SUM(a.amount) AS amount
@@ -1298,7 +1418,7 @@ async function salesReport(lodgeId, { from, to }) {
      JOIN dbo.credit_receipts r ON r.id = a.receipt_id
      JOIN dbo.credit_entries e ON e.id = a.credit_entry_id
      WHERE r.lodge_id=@lodgeId AND e.lodge_id=@lodgeId AND r.status='ACTIVE' AND e.source_type='BAR'
-       AND CAST(r.received_at AS date) BETWEEN @f AND @t
+       AND CAST(SWITCHOFFSET(r.received_at, '+05:30') AS date) BETWEEN @f AND @t
      GROUP BY r.method`
   );
   const roomSales = round2(Number(rt.drinks) + Number(rt.food) - Number(rt.discount));
@@ -1316,7 +1436,7 @@ async function salesReport(lodgeId, { from, to }) {
     food: round2(Number(t.food) + Number(rt.food)),
     foodTax: round2(Number(t.food_tax) + Number(rt.food_tax)),
     onRoomBill: { invoices: rt.invoices, total: roomSales },
-    byDay: byDay.recordset.map((d) => ({ date: d.bill_date, bills: d.bills, total: Number(d.total) })),
+    byDay: [...days.keys()].sort().map((key) => days.get(key)),
     byPayment: byPay.recordset.map((p) => ({ method: p.method, amount: Number(p.amount) })),
     // Billed but left on credit in the period (not money received), and what was paid back against bar
     // credit in the period, by method. paid + creditGiven add up to the bar bills' total.
@@ -1352,11 +1472,11 @@ async function stockReport(lodgeId, { from, to }) {
     .input('t', sql.Date, to)
     .query(
       `SELECT p.id, p.name, p.brand, p.bottle_ml, p.stock_ml, p.low_stock_ml,
-         ISNULL(SUM(CASE WHEN CAST(m.created_at AS DATE) > @t THEN m.change_ml END), 0) AS after_ml,
-         ISNULL(SUM(CASE WHEN CAST(m.created_at AS DATE) BETWEEN @f AND @t AND m.reason IN ('OPENING','PURCHASE') THEN m.change_ml END), 0) AS in_ml,
-         ISNULL(SUM(CASE WHEN CAST(m.created_at AS DATE) BETWEEN @f AND @t AND m.reason IN ('SALE','REVERSAL') THEN -m.change_ml END), 0) AS sold_ml,
-         ISNULL(SUM(CASE WHEN CAST(m.created_at AS DATE) BETWEEN @f AND @t AND m.reason = 'WASTAGE' THEN -m.change_ml END), 0) AS wastage_ml,
-         ISNULL(SUM(CASE WHEN CAST(m.created_at AS DATE) BETWEEN @f AND @t AND m.reason = 'ADJUSTMENT' THEN m.change_ml END), 0) AS adjust_ml
+         ISNULL(SUM(CASE WHEN CAST(SWITCHOFFSET(m.created_at, '+05:30') AS DATE) > @t THEN m.change_ml END), 0) AS after_ml,
+         ISNULL(SUM(CASE WHEN CAST(SWITCHOFFSET(m.created_at, '+05:30') AS DATE) BETWEEN @f AND @t AND m.reason IN ('OPENING','PURCHASE') THEN m.change_ml END), 0) AS in_ml,
+         ISNULL(SUM(CASE WHEN CAST(SWITCHOFFSET(m.created_at, '+05:30') AS DATE) BETWEEN @f AND @t AND m.reason IN ('SALE','REVERSAL') THEN -m.change_ml END), 0) AS sold_ml,
+         ISNULL(SUM(CASE WHEN CAST(SWITCHOFFSET(m.created_at, '+05:30') AS DATE) BETWEEN @f AND @t AND m.reason = 'WASTAGE' THEN -m.change_ml END), 0) AS wastage_ml,
+         ISNULL(SUM(CASE WHEN CAST(SWITCHOFFSET(m.created_at, '+05:30') AS DATE) BETWEEN @f AND @t AND m.reason = 'ADJUSTMENT' THEN m.change_ml END), 0) AS adjust_ml
        FROM dbo.bar_products p LEFT JOIN dbo.bar_stock_movements m ON m.product_id = p.id
        WHERE p.lodge_id=@lodgeId GROUP BY p.id, p.name, p.brand, p.bottle_ml, p.stock_ml, p.low_stock_ml ORDER BY p.name`
     );
@@ -1418,7 +1538,9 @@ module.exports = {
   listTabs,
   issueBill,
   getBill,
+  voidBill,
   listBills,
+  lodgeHeader,
   salesReport,
   stockReport,
 };

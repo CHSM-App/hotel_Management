@@ -1,5 +1,7 @@
 const { getPool, sql } = require('../../config/connection');
 const { ApiError } = require('../../middleware/errorHandler');
+const { istDate } = require('../reports/sales');
+const books = require('../accounts/books');
 const { round2, allocateReceipt, entryStatus, ageBucket, dueDateFor } = require('./credit.logic');
 
 function partyRow(r) {
@@ -19,7 +21,7 @@ const OUTSTANDING_SQL = `
   COALESCE((SELECT SUM(e.amount - e.paid_amount) FROM dbo.credit_entries e
             WHERE e.party_id = p.id AND e.status <> 'VOID'), 0) AS outstanding,
   COALESCE((SELECT SUM(e.amount - e.paid_amount) FROM dbo.credit_entries e
-            WHERE e.party_id = p.id AND e.status <> 'VOID' AND e.due_date < CAST(SYSDATETIMEOFFSET() AS DATE)), 0) AS overdue`;
+            WHERE e.party_id = p.id AND e.status <> 'VOID' AND e.due_date < ${istDate('SYSDATETIMEOFFSET()')}), 0) AS overdue`;
 
 // ---- parties ---------------------------------------------------------------------------------
 
@@ -245,6 +247,7 @@ async function voidEntryForBillTx(tx, lodgeId, { invoiceId = null, barBillId = n
 // ---- receiving payment -----------------------------------------------------------------------
 
 async function createReceipt(lodgeId, userId, partyId, input) {
+  await books.assertOpen(lodgeId, input.receivedAt ? new Date(input.receivedAt) : new Date());
   const pool = await getPool();
   const tx = new sql.Transaction(pool);
   await tx.begin();
@@ -314,6 +317,12 @@ async function createReceipt(lodgeId, userId, partyId, input) {
 
 async function voidReceipt(lodgeId, receiptId, reason) {
   const pool = await getPool();
+  const dated = await pool
+    .request()
+    .input('lodgeId', sql.BigInt, lodgeId)
+    .input('id', sql.BigInt, receiptId)
+    .query('SELECT received_at AS credit_received_at FROM dbo.credit_receipts WHERE id = @id AND lodge_id = @lodgeId');
+  if (dated.recordset[0]?.credit_received_at) await books.assertOpen(lodgeId, dated.recordset[0].credit_received_at);
   const tx = new sql.Transaction(pool);
   await tx.begin();
   try {
@@ -351,7 +360,7 @@ async function outstandingReport(lodgeId) {
     .input('lodgeId', sql.BigInt, lodgeId)
     .query(`
       SELECT p.id AS party_id, p.name, p.phone, e.amount - e.paid_amount AS balance,
-             DATEDIFF(DAY, COALESCE(e.due_date, CAST(e.created_at AS DATE)), CAST(SYSDATETIMEOFFSET() AS DATE)) AS days_over
+             DATEDIFF(DAY, COALESCE(e.due_date, ${istDate('e.created_at')}), ${istDate('SYSDATETIMEOFFSET()')}) AS days_over
       FROM dbo.credit_entries e JOIN dbo.credit_parties p ON p.id = e.party_id
       WHERE e.lodge_id = @lodgeId AND e.status IN ('OPEN', 'PARTIAL')`);
   const byParty = new Map();
@@ -385,14 +394,14 @@ async function periodSummary(lodgeId, from, to) {
     .input('f', sql.Date, fromDate)
     .input('t', sql.Date, toDate)
     .query(`SELECT source_type, SUM(amount) AS total FROM dbo.credit_entries
-            WHERE lodge_id = @lodgeId AND status <> 'VOID' AND CAST(created_at AS DATE) BETWEEN @f AND @t GROUP BY source_type`);
+            WHERE lodge_id = @lodgeId AND status <> 'VOID' AND ${istDate('created_at')} BETWEEN @f AND @t GROUP BY source_type`);
   const recovered = await pool
     .request()
     .input('lodgeId', sql.BigInt, lodgeId)
     .input('f', sql.Date, fromDate)
     .input('t', sql.Date, toDate)
     .query(`SELECT method, SUM(amount) AS total FROM dbo.credit_receipts
-            WHERE lodge_id = @lodgeId AND status = 'ACTIVE' AND CAST(received_at AS DATE) BETWEEN @f AND @t GROUP BY method`);
+            WHERE lodge_id = @lodgeId AND status = 'ACTIVE' AND ${istDate('received_at')} BETWEEN @f AND @t GROUP BY method`);
   const bySource = Object.fromEntries(sales.recordset.map((r) => [r.source_type, Number(r.total)]));
   const byMethod = Object.fromEntries(recovered.recordset.map((r) => [r.method, Number(r.total)]));
   const sum = (o) => round2(Object.values(o).reduce((a, b) => a + b, 0));
@@ -421,19 +430,19 @@ async function creditRegister(lodgeId, { from, to, partyId, source } = {}) {
     SELECT e.id, e.party_id, p.name AS party_name, p.phone, e.source_type, e.amount, e.paid_amount,
            e.due_date, e.status, e.created_at,
            COALESCE(i.invoice_number, CONCAT('BAR-', e.bar_bill_id)) AS bill_number,
-           DATEDIFF(DAY, COALESCE(e.due_date, CAST(e.created_at AS DATE)), CAST(SYSDATETIMEOFFSET() AS DATE)) AS days_over
+           DATEDIFF(DAY, COALESCE(e.due_date, ${istDate('e.created_at')}), ${istDate('SYSDATETIMEOFFSET()')}) AS days_over
     FROM dbo.credit_entries e
     JOIN dbo.credit_parties p ON p.id = e.party_id
     LEFT JOIN dbo.invoices i ON i.id = e.invoice_id
     WHERE e.lodge_id = @lodgeId AND e.status <> 'VOID'
-      AND CAST(e.created_at AS DATE) BETWEEN @f AND @t
+      AND ${istDate('e.created_at')} BETWEEN @f AND @t
       AND (@partyId IS NULL OR e.party_id = @partyId) AND (@source IS NULL OR e.source_type = @source)
     ORDER BY e.created_at DESC`);
 
   const receipts = await rq().query(`
     SELECT r.id, r.party_id, p.name AS party_name, r.receipt_number, r.amount, r.method, r.reference, r.received_at
     FROM dbo.credit_receipts r JOIN dbo.credit_parties p ON p.id = r.party_id
-    WHERE r.lodge_id = @lodgeId AND r.status = 'ACTIVE' AND CAST(r.received_at AS DATE) BETWEEN @f AND @t
+    WHERE r.lodge_id = @lodgeId AND r.status = 'ACTIVE' AND ${istDate('r.received_at')} BETWEEN @f AND @t
       AND (@partyId IS NULL OR r.party_id = @partyId)
     ORDER BY r.received_at DESC`);
 

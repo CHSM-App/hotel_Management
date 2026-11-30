@@ -302,6 +302,11 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
     _load(silent: true);
   }
 
+  Future<void> _openDraft(BookingDraft d) async {
+    await Navigator.of(context).push(FullWidthRoute(builder: (_) => TakeBookingScreen(draft: d)));
+    _load(silent: true);
+  }
+
   @override
   Widget build(BuildContext context) {
     final filtered = _filtered;
@@ -315,14 +320,16 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
       child: RefreshIndicator(
       onRefresh: _load,
       color: AppTheme.accent,
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(
+      // In table view the toolbar stays put and the table takes the rest of the
+      // window; otherwise the page scrolls as one.
+      child: TablePageBody(
+        table: AppTheme.isDesktop(context) && _asTable,
+        padding: EdgeInsets.fromLTRB(
           AppTheme.s16,
           AppTheme.s12,
           AppTheme.s16,
-          AppTheme.s32,
+          AppTheme.isDesktop(context) && _asTable ? AppTheme.s12 : AppTheme.s32,
         ),
-        physics: const AlwaysScrollableScrollPhysics(),
         children: [
           _RangeAndSearch(
             fromDate: _fromDate,
@@ -334,8 +341,9 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
             onFromTo: _setRange,
             onSearch: (v) => setState(() => _search = v),
             onToggleFilter: _openFilter,
+            viewSwitch: _ViewSwitch(asTable: _asTable, onChanged: (v) => setState(() => _asTable = v)),
           ),
-          const SizedBox(height: AppTheme.s16),
+          const SizedBox(height: AppTheme.s12),
           if (_loading)
             const ReportLoading()
           else if (_error != null)
@@ -348,40 +356,47 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
               )
             else ...[
               if (AppTheme.isDesktop(context))
-                _RegisterHeader(
-                  count: visibleBookings.length,
-                  asTable: _asTable,
-                  onChanged: (v) => setState(() => _asTable = v),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(AppTheme.s4, 0, 0, AppTheme.s8),
+                  child: Text(
+                    [
+                      '${visibleBookings.length} ${visibleBookings.length == 1 ? 'stay' : 'stays'}',
+                      if (visibleDrafts.isNotEmpty)
+                        '${visibleDrafts.length} ${visibleDrafts.length == 1 ? 'draft' : 'drafts'}',
+                    ].join(' · '),
+                    style: const TextStyle(color: AppTheme.muted, fontSize: 13, fontWeight: FontWeight.w600),
+                  ),
                 ),
               if (AppTheme.isDesktop(context) && _asTable)
-                _RegisterTable(bookings: visibleBookings, onOpen: _open)
-              else
+                _RegisterTable(
+                  bookings: visibleBookings,
+                  drafts: visibleDrafts,
+                  onOpen: _open,
+                  onOpenDraft: _openDraft,
+                )
+              else ...[
+                // Ahead of the stays: under a long register nobody finds them.
+                if (visibleDrafts.isNotEmpty) ...[
+                  _SectionLabel('DRAFTS (${visibleDrafts.length})'),
+                  AdaptiveGrid(
+                    minTileWidth: 440,
+                    children: [
+                      for (final d in visibleDrafts) _DraftRegisterCard(draft: d, onTap: () => _openDraft(d)),
+                    ],
+                  ),
+                  if (visibleBookings.isNotEmpty) ...[
+                    const SizedBox(height: AppTheme.s4),
+                    _SectionLabel('STAYS (${visibleBookings.length})'),
+                  ],
+                ],
                 AdaptiveGrid(
                   minTileWidth: 440,
                   children: [
-                    for (final b in visibleBookings)
-                      _RegisterCard(booking: b, onTap: () => _open(b)),
+                    for (final b in visibleBookings) _RegisterCard(booking: b, onTap: () => _open(b)),
                   ],
                 ),
+              ],
             ],
-            if (visibleDrafts.isNotEmpty)
-              AdaptiveGrid(
-                minTileWidth: 440,
-                children: [
-                  for (final d in visibleDrafts)
-                    _DraftRegisterCard(
-                      draft: d,
-                      onTap: () async {
-                        await Navigator.of(context).push(
-                          FullWidthRoute(
-                            builder: (_) => TakeBookingScreen(draft: d),
-                          ),
-                        );
-                        _load(silent: true);
-                      },
-                    ),
-                ],
-              ),
           ],
         ],
       ),
@@ -416,6 +431,17 @@ const _kStatusIcon = <String, IconData>{
 
 // ── Range + search ───────────────────────────────────────────────────────────
 
+/// Dates, search, filter and the view switch share one height and one frame, so
+/// the toolbar reads as a single row of controls.
+const double _kControlHeight = 44;
+
+BoxDecoration _controlBox(BuildContext context) => BoxDecoration(
+  color: AppTheme.card,
+  borderRadius: AppTheme.searchRadius(context),
+  border: AppTheme.searchBorder(context),
+  boxShadow: AppTheme.subtle,
+);
+
 class _RangeAndSearch extends StatelessWidget {
   final String fromDate;
   final String toDate;
@@ -437,7 +463,11 @@ class _RangeAndSearch extends StatelessWidget {
     required this.onFromTo,
     required this.onSearch,
     required this.onToggleFilter,
+    required this.viewSwitch,
   });
+
+  /// Table / cards, shown at the end of the row on a desktop.
+  final Widget viewSwitch;
 
   @override
   Widget build(BuildContext context) {
@@ -453,30 +483,12 @@ class _RangeAndSearch extends StatelessWidget {
       onPick: (v) => onFromTo(fromDate, v),
     );
     final search = Container(
-                height: 40,
-                padding: const EdgeInsets.symmetric(horizontal: AppTheme.s4),
-                decoration: BoxDecoration(
-                  color: AppTheme.card,
-                  borderRadius: AppTheme.searchRadius(context),
-                  border: AppTheme.searchBorder(context),
-                  boxShadow: AppTheme.subtle,
-                ),
+                height: _kControlHeight,
+                padding: const EdgeInsets.symmetric(horizontal: AppTheme.s12),
+                decoration: _controlBox(context),
                 child: Row(
                   children: [
-                    Container(
-                      width: 28,
-                      height: 28,
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: AppTheme.accent.withValues(alpha: 0.10),
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(
-                        Icons.search_rounded,
-                        size: 15,
-                        color: AppTheme.accent,
-                      ),
-                    ),
+                    const Icon(Icons.search_rounded, size: 18, color: AppTheme.muted),
                     const SizedBox(width: AppTheme.s8),
                     Expanded(
                       child: TextField(
@@ -533,13 +545,15 @@ class _RangeAndSearch extends StatelessWidget {
       return Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          SizedBox(width: 220, child: from),
+          SizedBox(width: 180, child: from),
           const SizedBox(width: AppTheme.s8),
-          SizedBox(width: 220, child: to),
+          SizedBox(width: 180, child: to),
           const SizedBox(width: AppTheme.s12),
           Expanded(child: search),
           const SizedBox(width: AppTheme.s8),
           filter,
+          const SizedBox(width: AppTheme.s8),
+          viewSwitch,
         ],
       );
     }
@@ -584,8 +598,8 @@ class _FilterButton extends StatelessWidget {
     return GestureDetector(
       onTap: onTap,
       child: Container(
-        width: 40,
-        height: 40,
+        width: _kControlHeight,
+        height: _kControlHeight,
         alignment: Alignment.center,
         decoration: BoxDecoration(
           gradient: on
@@ -594,10 +608,8 @@ class _FilterButton extends StatelessWidget {
                 )
               : null,
           color: on ? null : AppTheme.card,
-          shape: BoxShape.circle,
-          border: on
-              ? null
-              : Border.all(color: AppTheme.shadowDark, width: 1.3),
+          borderRadius: AppTheme.searchRadius(context),
+          border: on ? null : AppTheme.searchBorder(context),
           boxShadow: on
               ? [
                   BoxShadow(
@@ -700,73 +712,53 @@ class _DateField extends StatelessWidget {
           if (picked == null) return;
           onPick(_RegisterScreenState._iso(picked));
         },
-        borderRadius: BorderRadius.circular(999),
-        highlightColor: AppTheme.accent.withValues(alpha: 0.05),
-        splashColor: AppTheme.accent.withValues(alpha: 0.08),
         child: Container(
-          height: 42,
-          padding: const EdgeInsets.symmetric(horizontal: AppTheme.s4),
-          decoration: BoxDecoration(
-            color: AppTheme.card,
-            borderRadius: BorderRadius.circular(999),
-            border: Border.all(
-              color: AppTheme.accent.withValues(alpha: 0.4),
-              width: 1.3,
-            ),
-            boxShadow: AppTheme.subtle,
-          ),
+          height: _kControlHeight,
+          padding: const EdgeInsets.symmetric(horizontal: AppTheme.s12),
+          decoration: _controlBox(context),
           child: Row(
             children: [
-              Container(
-                width: 26,
-                height: 26,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: AppTheme.accent.withValues(alpha: 0.14),
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(
-                  Icons.calendar_today_rounded,
-                  size: 13,
-                  color: AppTheme.accent,
-                ),
-              ),
+              const Icon(Icons.calendar_today_rounded, size: 16, color: AppTheme.accent),
               const SizedBox(width: AppTheme.s8),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
+                  mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     Text(
                       label,
-                      style: const TextStyle(
-                        color: AppTheme.muted,
-                        fontSize: 9,
-                        fontWeight: FontWeight.w600,
-                      ),
+                      style: const TextStyle(color: AppTheme.muted, fontSize: 10, height: 1.2, fontWeight: FontWeight.w600),
                     ),
                     Text(
-                      parsed == null
-                          ? value
-                          : '${parsed.day} ${_months[parsed.month]} ${parsed.year}',
+                      parsed == null ? value : '${parsed.day} ${_months[parsed.month]} ${parsed.year}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: AppTheme.heading,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                      ),
+                      style: const TextStyle(color: AppTheme.heading, fontSize: 13, height: 1.25, fontWeight: FontWeight.w700),
                     ),
                   ],
                 ),
               ),
-              const SizedBox(width: AppTheme.s4),
             ],
           ),
         ),
       ),
     );
   }
+}
+
+class _SectionLabel extends StatelessWidget {
+  final String text;
+
+  const _SectionLabel(this.text);
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(AppTheme.s4, 0, 0, AppTheme.s8),
+    child: Text(
+      text,
+      style: const TextStyle(color: AppTheme.muted, fontSize: 12, fontWeight: FontWeight.w700, letterSpacing: 0.6),
+    ),
+  );
 }
 
 class _DraftRegisterCard extends StatelessWidget {
@@ -782,7 +774,7 @@ class _DraftRegisterCard extends StatelessWidget {
     final dates = [
       draft.checkInDate,
       draft.checkOutDate,
-    ].whereType<String>().join(' – ');
+    ].whereType<String>().where((d) => d.isNotEmpty).map(formatIsoDate).join(' – ');
     return GestureDetector(
       onTap: onTap,
       child: NeuCard(
@@ -835,16 +827,11 @@ class _DraftRegisterCard extends StatelessWidget {
 
 // ── Desktop: count + cards/table toggle, and the register table ─────────────
 
-class _RegisterHeader extends StatelessWidget {
-  final int count;
+class _ViewSwitch extends StatelessWidget {
   final bool asTable;
   final ValueChanged<bool> onChanged;
 
-  const _RegisterHeader({
-    required this.count,
-    required this.asTable,
-    required this.onChanged,
-  });
+  const _ViewSwitch({required this.asTable, required this.onChanged});
 
   @override
   Widget build(BuildContext context) {
@@ -857,49 +844,27 @@ class _RegisterHeader extends StatelessWidget {
           onTap: () => onChanged(table),
           child: AnimatedContainer(
             duration: AppMotion.short,
-            width: 34,
-            height: 34,
+            width: 36,
+            height: _kControlHeight - 8,
             decoration: BoxDecoration(
               color: on ? AppTheme.accent : Colors.transparent,
               borderRadius: BorderRadius.circular(AppTheme.rSmall),
             ),
-            child: Icon(
-              icon,
-              size: 18,
-              color: on ? Colors.white : AppTheme.muted,
-            ),
+            child: Icon(icon, size: 18, color: on ? Colors.white : AppTheme.muted),
           ),
         ),
       );
     }
 
-    return Padding(
-      padding: const EdgeInsets.only(bottom: AppTheme.s12),
+    return Container(
+      height: _kControlHeight,
+      padding: const EdgeInsets.symmetric(horizontal: 3),
+      decoration: _controlBox(context),
       child: Row(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Text(
-            '$count ${count == 1 ? 'stay' : 'stays'}',
-            style: const TextStyle(
-              color: AppTheme.muted,
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          const Spacer(),
-          Container(
-            padding: const EdgeInsets.all(2),
-            decoration: BoxDecoration(
-              color: AppTheme.card,
-              borderRadius: BorderRadius.circular(AppTheme.rSmall + 2),
-              border: Border.all(color: AppTheme.border),
-            ),
-            child: Row(
-              children: [
-                seg(true, Icons.table_rows_rounded, 'Table'),
-                seg(false, Icons.view_agenda_rounded, 'Cards'),
-              ],
-            ),
-          ),
+          seg(true, Icons.table_rows_rounded, 'Table'),
+          seg(false, Icons.view_agenda_rounded, 'Cards'),
         ],
       ),
     );
@@ -908,9 +873,16 @@ class _RegisterHeader extends StatelessWidget {
 
 class _RegisterTable extends StatelessWidget {
   final List<Booking> bookings;
+  final List<BookingDraft> drafts;
   final ValueChanged<Booking> onOpen;
+  final ValueChanged<BookingDraft> onOpenDraft;
 
-  const _RegisterTable({required this.bookings, required this.onOpen});
+  const _RegisterTable({
+    required this.bookings,
+    required this.drafts,
+    required this.onOpen,
+    required this.onOpenDraft,
+  });
 
   static const _cols = <(String, double, bool)>[
     ('Booking no.', 120, false), // low priority
@@ -971,7 +943,7 @@ class _RegisterTable extends StatelessWidget {
                             overflow: TextOverflow.ellipsis,
                             textAlign: _cols[i].$3 ? TextAlign.right : TextAlign.left,
                             style: const TextStyle(
-                              color: Colors.black,
+                              color: AppTheme.muted,
                               fontSize: 11,
                               fontWeight: FontWeight.w700,
                               letterSpacing: 0.3,
@@ -983,12 +955,8 @@ class _RegisterTable extends StatelessWidget {
                 ),
               ),
               rows: [
-                for (var i = 0; i < bookings.length; i++)
-                  _RegisterTableRow(
-                    booking: bookings[i],
-                    shaded: i.isOdd,
-                    onTap: () => onOpen(bookings[i]),
-                  ),
+                for (final d in drafts) _draftRow(context, d, () => onOpenDraft(d)),
+                for (final b in bookings) _bookingRow(context, b, () => onOpen(b)),
               ],
             ),
           ),
@@ -998,48 +966,173 @@ class _RegisterTable extends StatelessWidget {
   }
 }
 
-class _RegisterTableRow extends StatefulWidget {
-  final Booking booking;
-  final bool shaded;
-  final VoidCallback onTap;
+Widget _cell(BuildContext context, int i, Widget child) => _RegisterTable.hidden(context, i)
+    ? const SizedBox.shrink()
+    : TableCol(
+        width: _RegisterTable._cols[i].$2,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: AppTheme.s8, vertical: 12),
+          child: child,
+        ),
+      );
 
-  const _RegisterTableRow({
-    required this.booking,
-    required this.shaded,
-    required this.onTap,
-  });
+Widget _txt(String t, {Color c = AppTheme.text, FontWeight w = FontWeight.w400, TextAlign? a}) => Text(
+  t,
+  maxLines: 1,
+  overflow: TextOverflow.ellipsis,
+  textAlign: a,
+  style: TextStyle(color: c, fontSize: 13, fontWeight: w),
+);
 
-  @override
-  State<_RegisterTableRow> createState() => _RegisterTableRowState();
+Widget _roomTag(String room) => Container(
+  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+  decoration: BoxDecoration(color: AppTheme.sidebarBrandWash, borderRadius: BorderRadius.circular(6)),
+  child: Text(room, style: const TextStyle(color: AppTheme.sidebarBrandInk, fontSize: 12, fontWeight: FontWeight.w700)),
+);
+
+Widget _statusTag(IconData icon, String label, Color color, {Color? ink}) => Align(
+  alignment: Alignment.centerLeft,
+  child: Container(
+    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+    decoration: BoxDecoration(color: color.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(999)),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 11, color: ink ?? color),
+        const SizedBox(width: 4),
+        Text(label, style: TextStyle(color: ink ?? color, fontSize: 11, fontWeight: FontWeight.w700)),
+      ],
+    ),
+  ),
+);
+
+Widget _bookingRow(BuildContext context, Booking b, VoidCallback onTap) {
+  final cameIn = b.actualCheckInAt;
+  final left = b.actualCheckOutAt;
+  final statusColor = BookingActions.statusColor(b.status);
+  Widget cell(int i, Widget child) => _cell(context, i, child);
+  const txt = _txt;
+
+  return _HoverRow(
+    onTap: onTap,
+    children: [
+      cell(0, txt(b.bookingNumber ?? '—', c: AppTheme.muted, w: FontWeight.w700)),
+      cell(
+        1,
+        Row(
+          children: [
+            Flexible(
+              child: txt(
+                (b.guestName ?? '').trim().isEmpty
+                    ? 'Guest'
+                    : capitalizeWords(b.guestName),
+                c: AppTheme.heading,
+                w: FontWeight.w700,
+              ),
+            ),
+            if (b.hasIdProofDocument) _IdChip(booking: b),
+          ],
+        ),
+      ),
+      cell(2, txt((b.guestPhone ?? '').isEmpty ? '—' : b.guestPhone!)),
+      cell(
+        3,
+        Row(
+          children: [
+            _roomTag(b.roomNumber ?? '—'),
+            if ((b.categoryName ?? '').isNotEmpty) ...[
+              const SizedBox(width: 6),
+              Flexible(child: txt(b.categoryName!, c: AppTheme.muted)),
+            ],
+          ],
+        ),
+      ),
+      cell(
+        4,
+        txt(
+          cameIn != null
+              ? formatDateTime(cameIn)
+              : 'Due ${formatIsoDate(b.checkInDate)}',
+          c: cameIn != null ? AppTheme.text : AppTheme.muted,
+        ),
+      ),
+      cell(
+        5,
+        txt(
+          left != null
+              ? formatDateTime(left)
+              : cameIn != null
+              ? 'Still staying'
+              : 'Due ${formatCheckOut(b.checkOutDate)}',
+          c: left != null ? AppTheme.text : AppTheme.muted,
+        ),
+      ),
+      cell(6, _statusTag(_kStatusIcon[b.status] ?? Icons.circle, kRegisterStatusLabel[b.status] ?? b.status ?? '', statusColor)),
+      cell(
+        7,
+        txt(
+          formatPrice(b.billAmount ?? b.totalPrice),
+          c: AppTheme.accent,
+          w: FontWeight.w700,
+          a: TextAlign.right,
+        ),
+      ),
+    ],
+  );
 }
 
-class _RegisterTableRowState extends State<_RegisterTableRow> {
+/// A parked booking in the same columns as the stays, tinted and tagged so it
+/// is never mistaken for one. It has no number or bill yet.
+Widget _draftRow(BuildContext context, BookingDraft d, VoidCallback onTap) {
+  final name = (d.guestName ?? d.form.guestName).trim();
+  final phone = d.form.guestPhone;
+  String day(String? iso) => (iso ?? '').isEmpty ? '—' : 'Due ${formatIsoDate(iso!)}';
+  Widget cell(int i, Widget child) => _cell(context, i, child);
+
+  return _HoverRow(
+    onTap: onTap,
+    color: AppTheme.draft.withValues(alpha: 0.07),
+    children: [
+      cell(0, _txt('—', c: AppTheme.muted)),
+      cell(1, _txt(name.isEmpty ? 'Unnamed guest' : capitalizeWords(name), c: AppTheme.heading, w: FontWeight.w700)),
+      cell(2, _txt(phone.isEmpty ? '—' : phone)),
+      cell(
+        3,
+        Row(
+          children: [
+            _roomTag(d.roomNumber ?? '—'),
+            if ((d.categoryName ?? '').isNotEmpty) ...[
+              const SizedBox(width: 6),
+              Flexible(child: _txt(d.categoryName!, c: AppTheme.muted)),
+            ],
+          ],
+        ),
+      ),
+      cell(4, _txt(day(d.checkInDate), c: AppTheme.muted)),
+      cell(5, _txt(day(d.checkOutDate), c: AppTheme.muted)),
+      // Dark amber ink: the draft yellow itself is unreadable as text.
+      cell(6, _statusTag(Icons.edit_note_rounded, 'Draft', AppTheme.draft, ink: const Color(0xFF8A5A00))),
+      cell(7, _txt('—', c: AppTheme.muted, a: TextAlign.right)),
+    ],
+  );
+}
+
+class _HoverRow extends StatefulWidget {
+  final VoidCallback onTap;
+  final Color color;
+  final List<Widget> children;
+
+  const _HoverRow({required this.onTap, required this.children, this.color = AppTheme.card});
+
+  @override
+  State<_HoverRow> createState() => _HoverRowState();
+}
+
+class _HoverRowState extends State<_HoverRow> {
   bool _hover = false;
 
   @override
   Widget build(BuildContext context) {
-    final b = widget.booking;
-    final cameIn = b.actualCheckInAt;
-    final left = b.actualCheckOutAt;
-    final statusColor = BookingActions.statusColor(b.status);
-
-    Widget cell(int i, Widget child, {double v = 12}) => _RegisterTable.hidden(context, i)
-        ? const SizedBox.shrink()
-        : TableCol(
-      width: _RegisterTable._cols[i].$2,
-      child: Padding(
-        padding: EdgeInsets.symmetric(horizontal: AppTheme.s8, vertical: v),
-        child: child,
-      ),
-    );
-    Widget txt(String t, {Color c = AppTheme.text, FontWeight w = FontWeight.w400, TextAlign? a}) => Text(
-      t,
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-      textAlign: a,
-      style: TextStyle(color: c, fontSize: 13, fontWeight: w),
-    );
-
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hover = true),
@@ -1050,122 +1143,10 @@ class _RegisterTableRowState extends State<_RegisterTableRow> {
         child: AnimatedContainer(
           duration: AppMotion.short,
           decoration: BoxDecoration(
-            color: _hover
-                ? AppTheme.accent.withValues(alpha: 0.06)
-                : widget.shaded
-                ? AppTheme.border.withValues(alpha: 0.25)
-                : AppTheme.card,
-            border: const Border(
-              bottom: BorderSide(color: AppTheme.border, width: 0.8),
-            ),
+            color: _hover ? AppTheme.sidebarBrandWash.withValues(alpha: 0.5) : widget.color,
+            border: const Border(bottom: BorderSide(color: AppTheme.border, width: 0.8)),
           ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              cell(0, txt(b.bookingNumber ?? '—', c: AppTheme.muted, w: FontWeight.w700)),
-              cell(
-                1,
-                Row(
-                  children: [
-                    Flexible(
-                      child: txt(
-                        (b.guestName ?? '').trim().isEmpty
-                            ? 'Guest'
-                            : capitalizeWords(b.guestName),
-                        c: AppTheme.heading,
-                        w: FontWeight.w700,
-                      ),
-                    ),
-                    if (b.hasIdProofDocument) _IdChip(booking: b),
-                  ],
-                ),
-              ),
-              cell(2, txt((b.guestPhone ?? '').isEmpty ? '—' : b.guestPhone!)),
-              cell(
-                3,
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: AppTheme.sidebarBrandWash,
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(
-                        b.roomNumber ?? '—',
-                        style: const TextStyle(
-                          color: AppTheme.sidebarBrandInk,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                    if ((b.categoryName ?? '').isNotEmpty) ...[
-                      const SizedBox(width: 6),
-                      Flexible(child: txt(b.categoryName!, c: AppTheme.muted)),
-                    ],
-                  ],
-                ),
-              ),
-              cell(
-                4,
-                txt(
-                  cameIn != null
-                      ? formatDateTime(cameIn)
-                      : 'Due ${formatIsoDate(b.checkInDate)}',
-                  c: cameIn != null ? AppTheme.text : AppTheme.muted,
-                ),
-              ),
-              cell(
-                5,
-                txt(
-                  left != null
-                      ? formatDateTime(left)
-                      : cameIn != null
-                      ? 'Still staying'
-                      : 'Due ${formatCheckOut(b.checkOutDate)}',
-                  c: left != null ? AppTheme.text : AppTheme.muted,
-                ),
-              ),
-              cell(
-                6,
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: statusColor.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(_kStatusIcon[b.status] ?? Icons.circle, size: 11, color: statusColor),
-                        const SizedBox(width: 4),
-                        Text(
-                          kRegisterStatusLabel[b.status] ?? b.status ?? '',
-                          style: TextStyle(
-                            color: statusColor,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-              cell(
-                7,
-                txt(
-                  formatPrice(b.billAmount ?? b.totalPrice),
-                  c: AppTheme.accent,
-                  w: FontWeight.w700,
-                  a: TextAlign.right,
-                ),
-              ),
-            ],
-          ),
+          child: Row(children: widget.children),
         ),
       ),
     );

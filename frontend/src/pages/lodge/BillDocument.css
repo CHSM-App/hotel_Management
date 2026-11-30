@@ -1304,3 +1304,6 @@
   font-style: italic;
   color: #55636f;
 }
+
+/* Food and bar bills: Bill No. and Date stay short, "Order For" takes the rest of the rule. */
+.memo__row--top > .memo__label ~ .memo__label { margin-left: 6px; }

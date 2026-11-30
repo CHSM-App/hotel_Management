@@ -6,17 +6,15 @@ import '../../presentation/providers/view_model_provider.dart';
 import '../../widgets/format.dart';
 import '../../widgets/neu.dart';
 import '../theme.dart';
+import 'profit_loss_export.dart';
+import 'report_insights.dart';
 import 'report_widgets.dart';
+import 'sales_by_section.dart';
 
 /// Profit & Loss — mirrors the web's Reports > Profit & Loss tab: the
 /// Screener-style multi-year history table first (the same one PL_HISTORY_ROWS
 /// drives in ReportsPanel.jsx), then the single-period statement for the
 /// screen's own date range.
-///
-/// PDF/Excel export is deliberately not built for this tab yet — it is the
-/// newest and most complex report here, and getting the native statement and
-/// history table right took priority; see the Reports task notes for the
-/// follow-up.
 class ProfitLossPanel extends ConsumerWidget {
   const ProfitLossPanel({super.key});
 
@@ -29,6 +27,15 @@ class ProfitLossPanel extends ConsumerWidget {
       padding: const EdgeInsets.fromLTRB(AppTheme.s16, AppTheme.s4, AppTheme.s16, AppTheme.s32),
       physics: const AlwaysScrollableScrollPhysics(),
       children: [
+        Text('This period', style: Theme.of(context).textTheme.titleMedium),
+        const SizedBox(height: AppTheme.s8),
+        switch (state.profitLoss) {
+          null || AsyncLoading() => const ReportLoading(),
+          AsyncError(:final error) => ReportError(message: error.toString()),
+          AsyncData(:final value) => _PeriodStatement(report: value),
+          _ => const SizedBox.shrink(),
+        },
+        const SizedBox(height: AppTheme.s24),
         _GranularityBar(
           granularity: state.plGranularity,
           onChanged: vm.setPlGranularity,
@@ -38,15 +45,6 @@ class ProfitLossPanel extends ConsumerWidget {
           null || AsyncLoading() => const ReportLoading(),
           AsyncError(:final error) => ReportError(message: error.toString()),
           AsyncData(:final value) => _HistoryTable(history: value),
-          _ => const SizedBox.shrink(),
-        },
-        const SizedBox(height: AppTheme.s24),
-        Text('This period', style: Theme.of(context).textTheme.titleMedium),
-        const SizedBox(height: AppTheme.s8),
-        switch (state.profitLoss) {
-          null || AsyncLoading() => const ReportLoading(),
-          AsyncError(:final error) => ReportError(message: error.toString()),
-          AsyncData(:final value) => _PeriodStatement(report: value),
           _ => const SizedBox.shrink(),
         },
       ],
@@ -158,7 +156,7 @@ class _PeriodStatement extends StatelessWidget {
       children: [
         StatGrid(
           items: [
-            StatItem(label: 'Revenue', value: formatPrice(report.revenue.totalRevenue)),
+            StatItem(label: 'Sales (without tax)', value: formatPrice(report.sales)),
             StatItem(label: 'Expenses', value: formatPrice(report.expenses.totalExpenses)),
             StatItem(label: 'Depreciation', value: formatPrice(report.depreciation.totalDepreciation)),
             StatItem(
@@ -169,19 +167,39 @@ class _PeriodStatement extends StatelessWidget {
           ],
         ),
         const SizedBox(height: AppTheme.s16),
-        Text('Revenue by stream', style: Theme.of(context).textTheme.titleMedium),
+        ReportFindings(profitInsights(report)),
+        Text('Profit & Loss statement', style: Theme.of(context).textTheme.titleMedium),
         const SizedBox(height: AppTheme.s8),
         ReportDataTable(
           columns: const [
-            ReportTableColumn('Stream', width: 140),
-            ReportTableColumn('Amount', width: 110, align: TextAlign.right),
+            ReportTableColumn('Particulars', width: 230),
+            ReportTableColumn('Amount', width: 130, align: TextAlign.right),
           ],
           rows: [
-            ['Rooms', formatPrice(report.revenue.roomRevenue)],
-            ['Functions', formatPrice(report.revenue.functionRevenue)],
-            ['Food', formatPrice(report.revenue.foodRevenue)],
+            for (final line in plStatement(report))
+              [
+                line.label,
+                line.value == null ? 'Not set up' : '${line.value! < 0 ? '- ' : ''}${formatPrice(line.value!.abs())}',
+              ],
           ],
         ),
+        const SizedBox(height: AppTheme.s16),
+        SalesBySection(sales: report.revenue.byStream, title: 'Where the sales came from'),
+        if (report.reconciliation.isNotEmpty) ...[
+          const SizedBox(height: AppTheme.s16),
+          Text('Reconciliation with the Sales ledger', style: Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height: AppTheme.s8),
+          ReportDataTable(
+            columns: const [
+              ReportTableColumn('Step', width: 300),
+              ReportTableColumn('Amount', width: 130, align: TextAlign.right),
+            ],
+            rows: [
+              for (final l in report.reconciliation)
+                [l.label, '${l.amount < 0 ? '- ' : ''}${formatPrice(l.amount.abs())}'],
+            ],
+          ),
+        ],
         const SizedBox(height: AppTheme.s16),
         Text('Expenses by category', style: Theme.of(context).textTheme.titleMedium),
         const SizedBox(height: AppTheme.s8),
@@ -216,7 +234,9 @@ class _PeriodStatement extends StatelessWidget {
             message: 'No assets have a purchase cost, date, and category depreciation rate set.',
           )
         else
-          ReportDataTable(
+          ReportDetails(
+            title: 'Depreciation by asset',
+            child: ReportDataTable(
             columns: const [
               ReportTableColumn('Asset', width: 140),
               ReportTableColumn('Category', width: 110),
@@ -227,6 +247,7 @@ class _PeriodStatement extends StatelessWidget {
               for (final a in report.depreciation.byAsset)
                 [a.name, a.categoryName, formatPrice(a.periodDepreciation), formatPrice(a.bookValue)],
             ],
+            ),
           ),
       ],
     );

@@ -21,8 +21,8 @@ import 'report_pdf_style.dart';
 /// a wrapped row or unreadable type.
 class BookingReportPdf {
 
-  static Future<String> download(BookingsReport report) async {
-    final bytes = await build(report);
+  static Future<String> download(BookingsReport report, {OccupancyReport? occupancy}) async {
+    final bytes = await build(report, occupancy: occupancy);
     return saveBytesToDevice(bytes, _filename(report));
   }
 
@@ -61,12 +61,12 @@ class BookingReportPdf {
   static num _advanceDeducted(BookingsReport report) {
     num sum = 0;
     for (final b in report.bookings) {
-      if (b.status != 'CANCELLED' && b.advancePaid != null) sum += b.advancePaid!;
+      if (b.status != 'CANCELLED' && b.advancePaid != null) sum += b.advancePaid! - b.advanceToOtherSections;
     }
     return (sum * 100).round() / 100;
   }
 
-  static Future<Uint8List> build(BookingsReport rawReport) async {
+  static Future<Uint8List> build(BookingsReport rawReport, {OccupancyReport? occupancy}) async {
     final bills = rawReport.summary.bills.withAdvanceDeducted(_advanceDeducted(rawReport));
     final summary = rawReport.summary;
     final period = ReportPdfStyle.periodLabel(rawReport.fromDate, rawReport.toDate);
@@ -79,6 +79,7 @@ class BookingReportPdf {
 
     doc.addPage(
       pw.MultiPage(
+        maxPages: 2000,
         pageFormat: PdfPageFormat.a4.landscape.copyWith(
           marginLeft: ReportPdfStyle.margin,
           marginRight: ReportPdfStyle.margin,
@@ -161,28 +162,20 @@ class BookingReportPdf {
           // ---- Part 2 ------------------------------------------------------
           ReportPdfStyle.heading('2. Money received in $period',
               subtitle: 'Cash basis - dated by when the money came in'),
-          ReportPdfStyle.tiles(
-            summary.cancellationChargesKept > 0
-                ? [
-                    ('Advances received', ReportPdfStyle.amount(summary.advanceCollected)),
-                    ('Final payments received', ReportPdfStyle.amount(summary.balanceCollected)),
-                    ('Cancellation charges kept', ReportPdfStyle.amount(summary.cancellationChargesKept)),
-                    ('Total received', ReportPdfStyle.amount(summary.totalCollected)),
-                  ]
-                : [
-                    ('Advances received', ReportPdfStyle.amount(summary.advanceCollected)),
-                    ('Final payments received', ReportPdfStyle.amount(summary.balanceCollected)),
-                    ('Total received', ReportPdfStyle.amount(summary.totalCollected)),
-                  ],
-            width: ReportPdfStyle.contentWidthLandscape,
-            perRow: summary.cancellationChargesKept > 0 ? 4 : 3,
-          ),
+          ReportPdfStyle.tiles([
+            ('Advances received', ReportPdfStyle.amount(summary.advanceCollected)),
+            ('Final payments received', ReportPdfStyle.amount(summary.balanceCollected)),
+            if (summary.cancellationChargesCollected > 0)
+              ('Cancellation fees collected', ReportPdfStyle.amount(summary.cancellationChargesCollected)),
+            if (summary.refundsPaid > 0) ('Less: refunds paid', ReportPdfStyle.amount(summary.refundsPaid)),
+            ('Total received', ReportPdfStyle.amount(summary.totalCollected)),
+          ], width: ReportPdfStyle.contentWidthLandscape, perRow: 5),
           pw.SizedBox(height: 8),
           ReportPdfStyle.note(
             'An advance is dated by the receipt that acknowledged it; a final payment by the date of the bill it '
             "settled. This includes money received for stays in other periods, and excludes money for this period's "
-            'stays that came in earlier or later.'
-            '${summary.cancellationChargesKept > 0 ? ' A cancellation charge is money kept back from an advance, or collected from the guest while cancelling, dated by the day of cancellation. It sits outside the mode and stay tables below, which foot to advances plus final payments.' : ''}',
+            'stays that came in earlier or later. A cancelled stay\'s advance stays on the day it came in; the refund is '
+            'taken off on the day it was paid. A fee collected at cancellation is outside the tables below.',
           ),
           ReportPdfStyle.subheading('By payment mode'),
           _moneyTable(summary),
@@ -243,10 +236,27 @@ class BookingReportPdf {
           ReportPdfStyle.subheading('By document type'),
           _documentTypeTable(summary, bills),
           pw.SizedBox(height: 10),
+          if (occupancy != null && occupancy.days.isNotEmpty) ...[
+            ReportPdfStyle.subheading('Daily occupancy'),
+            ReportPdfStyle.table(
+              columns: const [
+                ReportPdfColumn('Date', flex: 2),
+                ReportPdfColumn('Occupied', flex: 1, align: pw.TextAlign.right),
+                ReportPdfColumn('Rooms', flex: 1, align: pw.TextAlign.right),
+                ReportPdfColumn('Occupancy', flex: 1, align: pw.TextAlign.right),
+              ],
+              rows: [
+                for (final d in occupancy.days)
+                  [ReportPdfStyle.dateOnly(d.date), '${d.occupiedRooms}', '${d.totalRooms}', '${d.occupancyPercent}%'],
+              ],
+            ),
+            pw.SizedBox(height: 10),
+          ],
           ReportPdfStyle.subheading('Settlement of these bills'),
           ReportPdfStyle.equation([
             ('Billed total', ReportPdfStyle.amount(bills.totalAmount), false),
-            ('Less: advance deducted on the bills', ReportPdfStyle.amount(bills.advanceDeducted), false),
+            ('Less: advance used for room bills', ReportPdfStyle.amount(bills.advanceDeducted), false),
+            if (summary.stayCreditGiven != 0) ('Less: put on credit', ReportPdfStyle.amount(summary.stayCreditGiven), false),
             ('Less: balance collected on the bills', ReportPdfStyle.amount(summary.stayBalance), false),
             ('Balance still due', ReportPdfStyle.amount(summary.stayBalanceDue), true),
           ]),
@@ -269,21 +279,23 @@ class BookingReportPdf {
     for (final mode in modes) {
       final t = summary.byPaymentMode[mode];
       if (t == null || (mode == 'UNRECORDED' && t.total == 0)) continue;
-      rows.add([_paymentModeLabel(mode), ReportPdfStyle.amount(t.advance), ReportPdfStyle.amount(t.balance), ReportPdfStyle.amount(t.total)]);
+      rows.add([_paymentModeLabel(mode), ReportPdfStyle.amount(t.advance), ReportPdfStyle.amount(t.balance), ReportPdfStyle.amount(t.refund), ReportPdfStyle.amount(t.total)]);
     }
-    final modeSplitTotal = summary.advanceCollected + summary.balanceCollected;
+    final modeSplitTotal = summary.advanceCollected + summary.balanceCollected - summary.refundsPaid;
     return ReportPdfStyle.table(
       columns: const [
         ReportPdfColumn('Mode', flex: 3),
         ReportPdfColumn('Advances', flex: 1.4, align: pw.TextAlign.right),
         ReportPdfColumn('Final payments', flex: 1.4, align: pw.TextAlign.right),
-        ReportPdfColumn('Total', flex: 1.4, align: pw.TextAlign.right),
+        ReportPdfColumn('Refunds paid', flex: 1.4, align: pw.TextAlign.right),
+        ReportPdfColumn('Net total', flex: 1.4, align: pw.TextAlign.right),
       ],
       rows: rows,
       totals: [
-        'Total (advances + final payments)',
+        'Total',
         ReportPdfStyle.amount(summary.advanceCollected),
         ReportPdfStyle.amount(summary.balanceCollected),
+        ReportPdfStyle.amount(summary.refundsPaid),
         ReportPdfStyle.amount(modeSplitTotal),
       ],
     );
@@ -291,10 +303,10 @@ class BookingReportPdf {
 
   static pw.Widget _stayPeriodTable(BookingsReportSummary summary) {
     final byStay = summary.collections.byStayPeriod;
-    final modeSplitTotal = summary.advanceCollected + summary.balanceCollected;
+    final modeSplitTotal = summary.advanceCollected + summary.balanceCollected - summary.refundsPaid;
     List<String> row(String key, String label) {
       final t = byStay[key];
-      return [label, ReportPdfStyle.amount(t?.advance ?? 0), ReportPdfStyle.amount(t?.balance ?? 0), ReportPdfStyle.amount(t?.total ?? 0)];
+      return [label, ReportPdfStyle.amount(t?.advance ?? 0), ReportPdfStyle.amount(t?.balance ?? 0), ReportPdfStyle.amount(t?.refund ?? 0), ReportPdfStyle.amount(t?.total ?? 0)];
     }
 
     return ReportPdfStyle.table(
@@ -302,7 +314,8 @@ class BookingReportPdf {
         ReportPdfColumn('Money received was for', flex: 3),
         ReportPdfColumn('Advances', flex: 1.4, align: pw.TextAlign.right),
         ReportPdfColumn('Final payments', flex: 1.4, align: pw.TextAlign.right),
-        ReportPdfColumn('Total', flex: 1.4, align: pw.TextAlign.right),
+        ReportPdfColumn('Refunds paid', flex: 1.4, align: pw.TextAlign.right),
+        ReportPdfColumn('Net total', flex: 1.4, align: pw.TextAlign.right),
       ],
       rows: [
         row('EARLIER', 'Stays that checked in before this period'),
@@ -310,9 +323,10 @@ class BookingReportPdf {
         row('LATER', 'Stays checking in after this period'),
       ],
       totals: [
-        'Total (advances + final payments)',
+        'Total',
         ReportPdfStyle.amount(summary.advanceCollected),
         ReportPdfStyle.amount(summary.balanceCollected),
+        ReportPdfStyle.amount(summary.refundsPaid),
         ReportPdfStyle.amount(modeSplitTotal),
       ],
     );
@@ -328,7 +342,6 @@ class BookingReportPdf {
   // ── Section 2 tables ──────────────────────────────────────────────────
 
   static const _sacRooms = '996311';
-  static const _sacFood = '996331';
 
   static pw.Widget _supplyTable(BookingsReport report, ReportBillTotals bills) {
     List<String> row(String label, String sac, num taxable, num cgst, num sgst) =>
@@ -345,9 +358,10 @@ class BookingReportPdf {
       ],
       rows: [
         row('Accommodation', _sacRooms, bills.roomTaxable, bills.roomCgst, bills.roomSgst),
-        if (report.servesFood) row('Food', _sacFood, bills.foodTaxable, bills.foodCgst, bills.foodSgst),
+        if (bills.serviceTaxable != 0)
+          row('Other services', '', bills.serviceTaxable, bills.serviceCgst, bills.serviceSgst),
       ],
-      totals: report.servesFood
+      totals: bills.serviceTaxable != 0
           ? ['Total', '', ReportPdfStyle.amount(bills.taxableValue), ReportPdfStyle.amount(bills.cgstAmount), ReportPdfStyle.amount(bills.sgstAmount),
               ReportPdfStyle.amount(bills.totalTax)]
           : null,
@@ -415,7 +429,10 @@ class BookingReportPdf {
     ReportPdfColumn('SGST', flex: 46, align: pw.TextAlign.right),
     ReportPdfColumn('Billed', flex: 50, align: pw.TextAlign.right),
     ReportPdfColumn('Advance', flex: 48, align: pw.TextAlign.right),
+    ReportPdfColumn('Adv. F&B', flex: 40, align: pw.TextAlign.right),
     ReportPdfColumn('Balance', flex: 48, align: pw.TextAlign.right),
+    ReportPdfColumn('Credit', flex: 44, align: pw.TextAlign.right),
+    ReportPdfColumn('Due', flex: 40, align: pw.TextAlign.right),
     ReportPdfColumn('Paid by', flex: 66),
   ];
 
@@ -454,7 +471,8 @@ class BookingReportPdf {
       ReportPdfStyle.note(
         'Every stay with a bill issued. A booking with several rooms gets one line per room, each with its own '
         'check-in and check-out; the bill figures sit on its first line only. Advance is the advance held '
-        'against the stay; Balance is what else was collected on the bill.',
+        'against the stay; Adv. F&B is the part of it that paid restaurant or bar; Balance is what else was collected. '
+        'Billed = Advance - Adv. F&B + Balance + Credit + Due.',
       ),
       if (billed.isEmpty)
         pw.Padding(
@@ -500,7 +518,7 @@ class BookingReportPdf {
 
   static pw.Widget _finalBillsTable(List<ReportBooking> billed) {
     num nights = 0, discount = 0, taxable = 0, cgst = 0, sgst = 0, billedTotal = 0;
-    num advance = 0, balance = 0;
+    num advance = 0, balance = 0, toOthers = 0, credit = 0, due = 0;
     final rows = <List<String>>[];
     for (final b in billed) {
       // One line per room, each with its own dates; a booking without a
@@ -516,6 +534,9 @@ class BookingReportPdf {
       billedTotal += b.billedAmount ?? 0;
       advance += b.advanceAmount;
       balance += b.balanceCollected ?? 0;
+      toOthers += b.advanceToOtherSections;
+      credit += b.creditAmount ?? 0;
+      due += b.balanceDue ?? 0;
       for (var i = 0; i < rooms.length; i++) {
         final r = rooms[i];
         final first = i == 0;
@@ -538,7 +559,10 @@ class BookingReportPdf {
           first ? ReportPdfStyle.amount(b.sgstAmount) : '—',
           first ? ReportPdfStyle.amount(b.billedAmount) : '—',
           first && b.advanceAmount > 0 ? ReportPdfStyle.amount(b.advanceAmount) : '—',
+          first && b.advanceToOtherSections > 0 ? ReportPdfStyle.amount(b.advanceToOtherSections) : '—',
           first && (b.balanceCollected ?? 0) > 0 ? ReportPdfStyle.amount(b.balanceCollected) : '—',
+          first && (b.creditAmount ?? 0) > 0 ? ReportPdfStyle.amount(b.creditAmount) : '—',
+          first ? ReportPdfStyle.amount(b.balanceDue ?? 0) : '—',
           first ? (paidByLabel(b).isEmpty ? '—' : paidByLabel(b)) : '',
         ]);
       }
@@ -551,7 +575,8 @@ class BookingReportPdf {
         'Total', '', '', '', '', '', '', '$nights',
         ReportPdfStyle.amount(discount), ReportPdfStyle.amount(taxable), ReportPdfStyle.amount(cgst),
         ReportPdfStyle.amount(sgst), ReportPdfStyle.amount(billedTotal),
-        ReportPdfStyle.amount(advance), ReportPdfStyle.amount(balance), '',
+        ReportPdfStyle.amount(advance), ReportPdfStyle.amount(toOthers), ReportPdfStyle.amount(balance),
+        ReportPdfStyle.amount(credit), ReportPdfStyle.amount(due), '',
       ],
     );
   }

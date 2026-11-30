@@ -205,23 +205,22 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
           ),
           _ => null,
         },
+        dates: tab != _BillingTab.issued
+            ? null
+            : BillingDateFilterRow(
+                from: _customFrom,
+                to: _customTo,
+                onFromChanged: (v) => setState(() {
+                  _customFrom = v;
+                  _dateFilterKey = 'custom';
+                }),
+                onToChanged: (v) => setState(() {
+                  _customTo = v;
+                  _dateFilterKey = 'custom';
+                }),
+              ),
       ),
       const SizedBox(height: AppTheme.s12),
-      if (tab == _BillingTab.issued) ...[
-        BillingDateFilterRow(
-          from: _customFrom,
-          to: _customTo,
-          onFromChanged: (v) => setState(() {
-            _customFrom = v;
-            _dateFilterKey = 'custom';
-          }),
-          onToChanged: (v) => setState(() {
-            _customTo = v;
-            _dateFilterKey = 'custom';
-          }),
-        ),
-        const SizedBox(height: AppTheme.s12),
-      ],
     ];
     final content = switch (tab) {
       _BillingTab.food => _food(state),
@@ -2069,6 +2068,10 @@ class BillingSearchAndViewToggle extends StatefulWidget {
   /// The filter panel has more than one group (see [showNeuFilterSheet]).
   final bool filterMulti;
 
+  /// The From/To pair, for a list that has one: in the search row on a wide
+  /// window, on its own row under it on a phone.
+  final Widget? dates;
+
   const BillingSearchAndViewToggle({
     super.key,
     required this.controller,
@@ -2080,6 +2083,7 @@ class BillingSearchAndViewToggle extends StatefulWidget {
     this.filterPanelBuilder,
     this.onFilterReset,
     this.filterMulti = false,
+    this.dates,
   });
 
   @override
@@ -2206,27 +2210,41 @@ class _BillingSearchAndViewToggleState
       ),
     );
 
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: [
-        Expanded(child: field),
-        const SizedBox(width: AppTheme.s8),
-        if (widget.filterPanelBuilder != null) ...[
-          GestureDetector(
-            onTap: _openFilter,
-            behavior: HitTestBehavior.opaque,
-            child: _iconButton(
-              Icons.filter_alt_rounded,
-              active: widget.filterActive,
+    final dates = widget.dates;
+    return LayoutBuilder(
+      builder: (context, box) {
+        final inline = dates != null && box.maxWidth >= 700;
+        final row = Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Expanded(child: field),
+            const SizedBox(width: AppTheme.s8),
+            if (inline) ...[
+              SizedBox(width: 320, child: dates),
+              const SizedBox(width: AppTheme.s8),
+            ],
+            if (widget.filterPanelBuilder != null) ...[
+              GestureDetector(
+                onTap: _openFilter,
+                behavior: HitTestBehavior.opaque,
+                child: _iconButton(
+                  Icons.filter_alt_rounded,
+                  active: widget.filterActive,
+                ),
+              ),
+              const SizedBox(width: AppTheme.s8),
+            ],
+            _BillingViewToggleButton(
+              view: widget.view,
+              onSelect: widget.onViewChanged,
             ),
-          ),
-          const SizedBox(width: AppTheme.s8),
-        ],
-        _BillingViewToggleButton(
-          view: widget.view,
-          onSelect: widget.onViewChanged,
-        ),
-      ],
+          ],
+        );
+        if (dates == null || inline) return row;
+        return Column(
+          children: [row, const SizedBox(height: AppTheme.s8), dates],
+        );
+      },
     );
   }
 }
@@ -2360,7 +2378,7 @@ class _DateField extends StatelessWidget {
       color: Colors.transparent,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(999),
+        borderRadius: AppTheme.searchRadius(context),
         highlightColor: AppTheme.accent.withValues(alpha: 0.05),
         splashColor: AppTheme.accent.withValues(alpha: 0.08),
         child: Container(
@@ -2368,7 +2386,7 @@ class _DateField extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: AppTheme.s4),
           decoration: BoxDecoration(
             color: AppTheme.card,
-            borderRadius: BorderRadius.circular(999),
+            borderRadius: AppTheme.searchRadius(context),
             border: Border.all(
               color: filled
                   ? AppTheme.accent.withValues(alpha: 0.4)

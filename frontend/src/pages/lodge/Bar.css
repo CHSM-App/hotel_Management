@@ -128,8 +128,8 @@
 .bar-table tbody tr:last-child td { border-bottom: 0; }
 
 /* ---------- menu setup ---------- */
-.bar-size-row { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr) auto; gap: 10px; align-items: end; }
-@media (max-width: 640px) { .bar-size-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .bar-size-row > :first-child { grid-column: 1 / -1; } .bar-size-row > .bar-btn { grid-column: 1 / -1; } }
+.bar-size-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; gap: 10px; align-items: end; }
+@media (max-width: 640px) { .bar-size-row { gap: 6px; } .bar-size-row .bar-input, .bar-size-row .bar-field input { padding-inline: 8px; } .bar-size-row > .bar-btn { padding-inline: 8px; } }
 .bar-menu-sizes { display: flex; flex-direction: column; }
 .bar-menu-size { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
 .bar-menu-size:last-child { border-bottom: 0; }
@@ -474,5 +474,17 @@
   flex: 1;
 }
 
-/* Bill opened as a modal from Open orders: wide, like the restaurant bill. */
-.menu-panel__modal:has(.bar-bill-modal) { width: 100%; max-width: 720px; }
+/* Pay later and Payment collection: one card each. */
+.bar-pay-box { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--field-border); border-radius: 12px; }
+.bar-pay-box .credit-section { margin: 0; padding: 0; border: 0; }
+.bar-pay-box .credit-section__body { gap: 12px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--field-border); }
+/* Label above its field, "Full amount" button beside it, hint below. */
+.bar-pay-box .credit-section__row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; }
+.bar-pay-box .credit-section__row label { grid-column: 1 / -1; font-size: 12.5px; font-weight: 600; color: var(--ink); }
+.bar-pay-box .credit-section__row input { width: 100%; }
+.bar-pay-box .credit-section__row .credit-section__hint { grid-column: 1 / -1; }
+.bar-pay-box .credit-section input:not([type='checkbox']) { min-height: 38px; padding: 8px 11px; border-color: var(--field-border); border-radius: 10px; font-size: 14px; }
+.bar-pay-box .credit-section__link { color: var(--brand); font-weight: 600; }
+.bar-pay-box .credit-section__row .credit-section__link { padding: 0 14px; border: 1px solid var(--brand); border-radius: 10px; }
+.bar-pay-box .credit-section__tabs { width: 100%; }
+.bar-pay-box .credit-section__tabs button { flex: 1; }

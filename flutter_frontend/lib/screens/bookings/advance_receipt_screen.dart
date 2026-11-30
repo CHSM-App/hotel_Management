@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:printing/printing.dart';
 
+import '../../core/network/api_error_message.dart';
 import '../../domain/models/booking.dart';
 import '../../domain/models/draft.dart';
 import '../../domain/models/invoice.dart';
@@ -53,28 +54,33 @@ class _AdvanceReceiptScreenState extends ConsumerState<AdvanceReceiptScreen> {
 
   bool _voiding = false;
 
-  bool _pdfBusy = false;
+  /// Which action is building the PDF, so only its own button spins.
+  String? _busyAction;
   String? _pdfError;
 
   /// Same default stock as the web app's own paper picker — see
   /// [ReceiptPaperSize.defaultId].
   String _paperId = ReceiptPaperSize.defaultId;
 
-  /// Print, download and share all build the same file the same way and
+  /// 'en' or 'mr', the web modal's language switch.
+  String _lang = 'en';
+
+  /// Print, download, share and WhatsApp all build the same file the same way and
   /// differ only in what they do with it once it exists — so the building,
   /// the busy state, and the one error message live here once.
-  Future<void> _runPdfAction(Future<void> Function() action) async {
+  Future<void> _runPdfAction(String kind, Future<void> Function() action) async {
     setState(() {
-      _pdfBusy = true;
+      _busyAction = kind;
       _pdfError = null;
     });
     try {
       await action();
-    } catch (_) {
+    } catch (e) {
       if (!mounted) return;
-      setState(() => _pdfError = 'Could not prepare the receipt PDF.');
+      // A refused send says why (no number on file, template not approved).
+      setState(() => _pdfError = kind == 'whatsapp' ? apiErrorMessage(e) : 'Could not prepare the receipt PDF.');
     } finally {
-      if (mounted) setState(() => _pdfBusy = false);
+      if (mounted) setState(() => _busyAction = null);
     }
   }
 
@@ -259,192 +265,201 @@ class _AdvanceReceiptScreenState extends ConsumerState<AdvanceReceiptScreen> {
               ? const Center(child: CircularProgressIndicator())
               : _showTakeForm
               ? _takeForm()
-              : SingleChildScrollView(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(
-                          AppTheme.s16,
-                          0,
-                          AppTheme.s16,
-                          AppTheme.s12,
-                        ),
-                        child: _header(shown, loaded, existing),
-                      ),
-                      if (existing) ...[
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(
-                            AppTheme.s16,
-                            0,
-                            AppTheme.s16,
-                            AppTheme.s12,
-                          ),
-                          child: NeuCard(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: AppTheme.s12,
-                              vertical: AppTheme.s4,
-                            ),
-                            child: _PaperPicker(
-                              value: _paperId,
-                              onChanged: (id) => setState(() => _paperId = id),
-                            ),
-                          ),
-                        ),
-                        // A fixed height rather than Expanded: PdfPreview
-                        // needs bounded constraints, and giving it the whole
-                        // remaining viewport is what let the header and
-                        // button row above it scroll along with the receipt
-                        // as one page instead of the preview alone owning
-                        // its own separate scroll region.
-                        Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: AppTheme.s16,
-                          ),
-                          child: Container(
-                            clipBehavior: Clip.antiAlias,
-                            decoration: BoxDecoration(
-                              color: AppTheme.card,
-                              borderRadius: BorderRadius.circular(
-                                AppTheme.rMedium,
-                              ),
-                              border: Border.all(color: AppTheme.border),
-                              boxShadow: AppTheme.subtle,
-                            ),
-                            child: SizedBox(
-                              height: MediaQuery.of(context).size.height * 0.55,
-                              child: PdfPreview(
-                                key: ValueKey('${shown.id}-$_paperId'),
-                                build: (format) => AdvanceReceiptPdf.build(
-                                  shown,
-                                  paperId: _paperId,
-                                ),
-                                canChangePageFormat: false,
-                                canChangeOrientation: false,
-                                canDebug: false,
-                                // The print/share bar is the row of icon
-                                // buttons below the document, not this
-                                // widget's own — without this, the desk saw
-                                // the same two actions offered twice on one
-                                // screen.
-                                useActions: false,
-                                pdfFileName:
-                                    '${shown.receiptNumber ?? shown.id}.pdf',
-                              ),
-                            ),
-                          ),
-                        ),
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(
-                            AppTheme.s16,
-                            AppTheme.s12,
-                            AppTheme.s16,
-                            AppTheme.s16,
-                          ),
-                          child: NeuCard(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
-                                  children: [
-                                    const Icon(
-                                      Icons.ios_share_rounded,
-                                      size: 15,
-                                      color: AppTheme.muted,
-                                    ),
-                                    const SizedBox(width: 6),
-                                    Text(
-                                      'Share this receipt',
-                                      style: const TextStyle(
-                                        color: AppTheme.muted,
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: AppTheme.s12),
-                                Row(
-                                  children: [
-                                    Expanded(
-                                      child: _ReceiptActionButton(
-                                        icon: Icons.download_rounded,
-                                        label: 'Download',
-                                        filled: true,
-                                        busy: _pdfBusy,
-                                        onPressed: () =>
-                                            _runPdfAction(() async {
-                                          final where =
-                                              await AdvanceReceiptPdf.download(
-                                            shown,
-                                            paperId: _paperId,
-                                          );
-                                          if (!mounted) return;
-                                          _say(
-                                            'PDF saved.',
-                                            action: canOpenSavedFile
-                                                ? SnackBarAction(
-                                                    label: 'Open',
-                                                    textColor: Colors.white,
-                                                    onPressed: () => openSavedFile(where, 'receipt.pdf'),
-                                                  )
-                                                : null,
-                                          );
-                                        }),
-                                      ),
-                                    ),
-                                    const SizedBox(width: AppTheme.s8),
-                                    Expanded(
-                                      child: _ReceiptActionButton(
-                                        icon: Icons.print_rounded,
-                                        label: 'Print',
-                                        busy: _pdfBusy,
-                                        onPressed: () => _runPdfAction(
-                                          () => AdvanceReceiptPdf.print(
-                                            shown,
-                                            paperId: _paperId,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(width: AppTheme.s8),
-                                    Expanded(
-                                      child: _ReceiptActionButton(
-                                        icon: Icons.share_rounded,
-                                        label: 'Share',
-                                        busy: _pdfBusy,
-                                        onPressed: () => _runPdfAction(
-                                          () => AdvanceReceiptPdf.share(
-                                            shown,
-                                            paperId: _paperId,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                if (_pdfError != null) ...[
-                                  const SizedBox(height: AppTheme.s8),
-                                  Text(
-                                    _pdfError!,
-                                    style: const TextStyle(
-                                      color: AppTheme.danger,
-                                      fontSize: 12,
-                                    ),
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
+              : _receiptView(shown, loaded),
         ),
       ),
     );
   }
+
+  /// A wide window puts the controls on the left and the receipt beside them at
+  /// the window's full height; anything narrower stacks the two and scrolls.
+  Widget _receiptView(AdvanceReceipt? shown, bool loaded) {
+    final header = _header(shown, loaded, shown != null);
+    const gap = SizedBox(height: AppTheme.s12);
+
+    return LayoutBuilder(
+      builder: (context, box) {
+        if (shown != null && box.maxWidth >= 900) {
+          return Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 1200),
+              child: Padding(
+                padding: const EdgeInsets.all(AppTheme.s16),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    SizedBox(
+                      width: 420,
+                      child: SingleChildScrollView(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [header, gap, _paperCard(), gap, _shareCard(shown)],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: AppTheme.s16),
+                    Expanded(child: _preview(shown)),
+                  ],
+                ),
+              ),
+            ),
+          );
+        }
+        return SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(AppTheme.s16, 0, AppTheme.s16, AppTheme.s16),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 560),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  header,
+                  if (shown != null) ...[
+                    gap,
+                    _paperCard(),
+                    gap,
+                    // PdfPreview needs a bounded height inside a scroll view.
+                    SizedBox(height: MediaQuery.sizeOf(context).height * 0.55, child: _preview(shown)),
+                    gap,
+                    _shareCard(shown),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _paperCard() => NeuCard(
+    padding: const EdgeInsets.symmetric(horizontal: AppTheme.s12, vertical: AppTheme.s4),
+    child: Column(
+      children: [
+        _PaperPicker(value: _paperId, onChanged: (id) => setState(() => _paperId = id)),
+        const SizedBox(height: AppTheme.s8),
+        Row(
+          children: [
+            const Icon(Icons.translate_rounded, size: 16, color: AppTheme.muted),
+            const SizedBox(width: 6),
+            const Text('Language', style: TextStyle(color: AppTheme.muted, fontSize: 12, fontWeight: FontWeight.w600)),
+            const SizedBox(width: AppTheme.s8),
+            Expanded(
+              child: SegmentedButton<String>(
+                segments: const [
+                  ButtonSegment(value: 'en', label: Text('English')),
+                  ButtonSegment(value: 'mr', label: Text('मराठी')),
+                ],
+                selected: {_lang},
+                showSelectedIcon: false,
+                style: SegmentedButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  selectedBackgroundColor: AppTheme.accent,
+                  selectedForegroundColor: Colors.white,
+                ),
+                onSelectionChanged: (v) => setState(() => _lang = v.first),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: AppTheme.s8),
+      ],
+    ),
+  );
+
+  Widget _preview(AdvanceReceipt shown) => Container(
+    clipBehavior: Clip.antiAlias,
+    decoration: BoxDecoration(
+      color: AppTheme.card,
+      borderRadius: BorderRadius.circular(AppTheme.rMedium),
+      border: Border.all(color: AppTheme.border),
+      boxShadow: AppTheme.subtle,
+    ),
+    child: PdfPreview(
+      key: ValueKey('${shown.id}-$_paperId-$_lang'),
+      build: (format) => AdvanceReceiptPdf.build(shown, paperId: _paperId, lang: _lang),
+      // Left to itself the page fills the width, which blows a small receipt
+      // up to poster size on a desktop.
+      maxPageWidth: 560,
+      // The preview picks its resolution from this width. Unset, it assumes A4
+      // and draws an A6 slip at half the pixels it is shown at: blurred.
+      initialPageFormat: ReceiptPaperSize.byId(_paperId).format,
+      canChangePageFormat: false,
+      canChangeOrientation: false,
+      canDebug: false,
+      // The share card carries print/share; this widget's own bar would offer
+      // them a second time.
+      useActions: false,
+      pdfFileName: '${shown.receiptNumber ?? shown.id}.pdf',
+    ),
+  );
+
+  Widget _button(String kind, IconData icon, String label, Future<void> Function() action, {bool filled = false, Color? tint}) =>
+      Expanded(
+        child: _ReceiptActionButton(
+          icon: icon,
+          label: label,
+          filled: filled,
+          tint: tint,
+          busy: _busyAction == kind,
+          // One at a time; the others wait without pretending to work.
+          onPressed: _busyAction == null ? () => _runPdfAction(kind, action) : null,
+        ),
+      );
+
+  Future<void> _downloadReceipt(AdvanceReceipt shown) async {
+    final where = await AdvanceReceiptPdf.download(shown, paperId: _paperId, lang: _lang);
+    if (!mounted) return;
+    _say(
+      'PDF saved.',
+      action: canOpenSavedFile
+          ? SnackBarAction(label: 'Open', textColor: Colors.white, onPressed: () => openSavedFile(where, 'receipt.pdf'))
+          : null,
+    );
+  }
+
+  /// The server texts the guest a link to this PDF, as the web does.
+  Future<void> _sendOnWhatsApp(AdvanceReceipt shown) async {
+    final bytes = await AdvanceReceiptPdf.build(shown, paperId: _paperId, lang: _lang);
+    final name = (shown.receiptNumber ?? '${shown.id}').replaceAll(RegExp(r'[\\/]'), '-');
+    final result = await ref.read(billingUsecaseProvider).shareAdvanceReceiptWhatsApp(shown.id, bytes, '$name.pdf');
+    if (mounted) _say('Receipt sent on WhatsApp to ${result.phone}.');
+  }
+
+  Widget _shareCard(AdvanceReceipt shown) => NeuCard(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Row(
+          children: [
+            Icon(Icons.ios_share_rounded, size: 15, color: AppTheme.muted),
+            SizedBox(width: 6),
+            Text('Share this receipt', style: TextStyle(color: AppTheme.muted, fontSize: 12, fontWeight: FontWeight.w600)),
+          ],
+        ),
+        const SizedBox(height: AppTheme.s12),
+        Row(
+          children: [
+            _button('download', Icons.download_rounded, 'Download', () => _downloadReceipt(shown), filled: true),
+            const SizedBox(width: AppTheme.s8),
+            _button('print', Icons.print_rounded, 'Print', () => AdvanceReceiptPdf.print(shown, paperId: _paperId, lang: _lang)),
+          ],
+        ),
+        const SizedBox(height: AppTheme.s8),
+        Row(
+          children: [
+            _button('share', Icons.share_rounded, 'Share', () => AdvanceReceiptPdf.share(shown, paperId: _paperId, lang: _lang)),
+            const SizedBox(width: AppTheme.s8),
+            _button('whatsapp', Icons.chat_rounded, 'WhatsApp', () => _sendOnWhatsApp(shown), tint: const Color(0xFF128C7E)),
+          ],
+        ),
+        if (_pdfError != null) ...[
+          const SizedBox(height: AppTheme.s8),
+          Text(_pdfError!, style: const TextStyle(color: AppTheme.danger, fontSize: 12)),
+        ],
+      ],
+    ),
+  );
 
   Widget _header(AdvanceReceipt? shown, bool loaded, bool existing) {
     final b = widget.booking;
@@ -907,7 +922,10 @@ class _ReceiptActionButton extends StatelessWidget {
   final String label;
   final bool busy;
   final bool filled;
-  final VoidCallback onPressed;
+  final VoidCallback? onPressed;
+
+  /// Colour of an outlined button's border, icon and label.
+  final Color? tint;
 
   const _ReceiptActionButton({
     required this.icon,
@@ -915,6 +933,7 @@ class _ReceiptActionButton extends StatelessWidget {
     required this.busy,
     required this.onPressed,
     this.filled = false,
+    this.tint,
   });
 
   @override
@@ -924,11 +943,11 @@ class _ReceiptActionButton extends StatelessWidget {
       borderRadius: BorderRadius.circular(AppTheme.rMedium),
       child: InkWell(
         borderRadius: BorderRadius.circular(AppTheme.rMedium),
-        onTap: busy ? null : onPressed,
+        onTap: onPressed,
         child: Ink(
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(AppTheme.rMedium),
-            border: filled ? null : Border.all(color: AppTheme.border),
+            border: filled ? null : Border.all(color: tint ?? AppTheme.border),
             boxShadow: filled
                 ? [
                     BoxShadow(
@@ -950,14 +969,14 @@ class _ReceiptActionButton extends StatelessWidget {
                   height: 16,
                   child: CircularProgressIndicator(
                     strokeWidth: 2,
-                    color: filled ? Colors.white : AppTheme.accent,
+                    color: filled ? Colors.white : (tint ?? AppTheme.accent),
                   ),
                 )
               else
                 Icon(
                   icon,
                   size: 16,
-                  color: filled ? Colors.white : AppTheme.accent,
+                  color: filled ? Colors.white : (tint ?? AppTheme.accent),
                 ),
               const SizedBox(width: 6),
               Flexible(
@@ -966,7 +985,7 @@ class _ReceiptActionButton extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   maxLines: 1,
                   style: TextStyle(
-                    color: filled ? Colors.white : AppTheme.heading,
+                    color: filled ? Colors.white : (tint ?? AppTheme.heading),
                     fontSize: 13,
                     fontWeight: FontWeight.w700,
                   ),

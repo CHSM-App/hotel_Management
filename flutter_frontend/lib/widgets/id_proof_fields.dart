@@ -157,7 +157,56 @@ class IdProofFields extends StatelessWidget {
         ),
       );
 
-  static const _docWidth = 150.0;
+  static const _docWidth = 180.0;
+
+  /// View and Replace for a stored document: one box, split in two, the same
+  /// height as the fields beside it.
+  Widget _storedActions(BuildContext context) {
+    final edge = AppTheme.accent.withValues(alpha: 0.55);
+    Widget half(IconData icon, String label, VoidCallback onTap) => Expanded(
+      child: InkWell(
+        onTap: onTap,
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, size: 16, color: AppTheme.accent),
+            const SizedBox(width: AppTheme.s4),
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: AppTheme.accent, fontWeight: FontWeight.w700, fontSize: RoomyForm.fs(context, 13)),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    return Material(
+      color: AppTheme.accent.withValues(alpha: 0.08),
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppTheme.rSmall),
+        side: BorderSide(color: edge),
+      ),
+      child: SizedBox(
+        height: RoomyForm.height(context, 40),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            half(Icons.visibility_outlined, 'View', onViewStored!),
+            VerticalDivider(width: 1, thickness: 1, color: edge),
+            half(Icons.sync_rounded, 'Replace', () async {
+              final picked = await pickIdProofPhoto(context);
+              if (picked != null) onFile!(picked);
+            }),
+          ],
+        ),
+      ),
+    );
+  }
 
   Widget _typePart(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
@@ -267,7 +316,18 @@ class IdProofFields extends StatelessWidget {
   Widget _docPart(BuildContext context, {bool wide = false}) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-            _label(context, 'Photo (optional)'),
+            if (file == null && onViewStored != null)
+              Row(
+                children: [
+                  Flexible(child: _label(context, 'Photo')),
+                  const SizedBox(width: AppTheme.s8),
+                  const Icon(Icons.check_circle_rounded, size: 14, color: AppTheme.accent),
+                  const SizedBox(width: AppTheme.s4),
+                  Text('On file', style: Theme.of(context).textTheme.bodySmall),
+                ],
+              )
+            else
+              _label(context, 'Photo (optional)'),
             SizedBox(height: RoomyForm.on(context) ? 6 : AppTheme.s4),
             if (file != null)
               PhotoThumb(
@@ -275,26 +335,7 @@ class IdProofFields extends StatelessWidget {
                 onRemove: () => onFile!(null),
               )
             else if (onViewStored != null)
-              Wrap(
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: AppTheme.s8,
-                children: [
-                  const Icon(Icons.check_circle_rounded, size: 18, color: AppTheme.accent),
-                  const Text('On file'),
-                  TextButton.icon(
-                    onPressed: onViewStored,
-                    icon: const Icon(Icons.visibility_outlined, size: 18),
-                    label: const Text('View'),
-                  ),
-                  TextButton(
-                    onPressed: () async {
-                      final picked = await pickIdProofPhoto(context);
-                      if (picked != null) onFile!(picked);
-                    },
-                    child: const Text('Replace'),
-                  ),
-                ],
-              )
+              _storedActions(context)
             else if (wide)
               // A button the height of the fields beside it, not a 72px tile.
               GestureDetector(

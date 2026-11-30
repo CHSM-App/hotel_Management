@@ -3,6 +3,7 @@ const path = require('path');
 const { getPool, sql } = require('../../config/connection');
 const { ApiError } = require('../../middleware/errorHandler');
 const { UPLOAD_DIR: BILL_UPLOAD_DIR } = require('../../middleware/expenseBillUpload');
+const books = require('../accounts/books');
 
 function toNullable(value) {
   return value === '' || value === undefined ? null : value;
@@ -221,6 +222,7 @@ async function listPayments(lodgeId, expenseId) {
 // the old resolveAmountPaid clamp, now enforced against the running total
 // instead of a single typed value.
 async function addPayment(lodgeId, expenseId, input) {
+  await books.assertOpen(lodgeId, input.paidDate);
   const pool = await getPool();
   const expense = await getExpense(lodgeId, expenseId);
   const remaining = expense.amount - expense.amountPaid;
@@ -248,6 +250,21 @@ async function addPayment(lodgeId, expenseId, input) {
 async function deletePayment(lodgeId, expenseId, paymentId) {
   const pool = await getPool();
   await getExpense(lodgeId, expenseId);
+  const found = await pool
+    .request()
+    .input('lodgeId', sql.BigInt, lodgeId)
+    .input('expenseId', sql.BigInt, expenseId)
+    .input('paymentId', sql.BigInt, paymentId)
+    .query(`SELECT p.*, e.salary_advance_id FROM dbo.expense_payments p
+            JOIN dbo.expenses e ON e.id = p.expense_id AND e.lodge_id = @lodgeId
+            WHERE p.id = @paymentId AND p.expense_id = @expenseId`);
+  const payment = found.recordset[0];
+  if (!payment) throw new ApiError('Payment not found.', 404);
+  // Without its payment the employee would owe money that was never handed over.
+  if (payment.salary_advance_id != null) {
+    throw new ApiError('This is a salary advance. To withdraw it, delete the whole expense.', 409);
+  }
+  await books.assertOpen(lodgeId, payment.paid_date);
 
   const result = await pool
     .request()
@@ -257,6 +274,7 @@ async function deletePayment(lodgeId, expenseId, paymentId) {
   if (result.recordset.length === 0) {
     throw new ApiError('Payment not found.', 404);
   }
+  await books.keepDeleted(lodgeId, 'EXPENSE_PAYMENT', payment);
 
   await recalcExpensePaymentStatus(pool, expenseId);
   return getExpense(lodgeId, expenseId);
@@ -368,6 +386,7 @@ async function assertCategory(pool, lodgeId, categoryId) {
 // 0) creates the expense as PENDING with no payments yet; more can be added
 // with addPayment.
 async function createExpense(lodgeId, input, userId, billFilename) {
+  await books.assertOpen(lodgeId, input.expenseDate);
   const pool = await getPool();
   await assertCategory(pool, lodgeId, input.categoryId);
 
@@ -451,6 +470,30 @@ async function updateExpense(lodgeId, expenseId, input, billFilename) {
   const setBillDocument = billFilename ? ', bill_document = @billDocument' : '';
   if (billFilename) request.input('billDocument', sql.NVarChar, billFilename);
 
+  // A salary or advance expense mirrors Staff Salaries; changing only this side
+  // would leave the two disagreeing.
+  const linked = await pool
+    .request()
+    .input('lodgeId', sql.BigInt, lodgeId)
+    .input('expenseId', sql.BigInt, expenseId)
+    .query(`SELECT amount, expense_date, category_id, salary_entry_id, salary_advance_id FROM dbo.expenses
+            WHERE id = @expenseId AND lodge_id = @lodgeId`);
+  const current = linked.recordset[0];
+  if (current && (current.salary_entry_id != null || current.salary_advance_id != null)) {
+    const changed =
+      Math.abs(Number(current.amount) - Number(input.amount)) > 0.001 ||
+      books.dayOf(current.expense_date) !== String(input.expenseDate).slice(0, 10) ||
+      String(current.category_id) !== String(input.categoryId);
+    if (changed) {
+      throw new ApiError(
+        'The amount, date and category come from Staff Salaries. To change them, delete this expense and enter it again from Staff Salaries.',
+        409,
+        'amount'
+      );
+    }
+  }
+  if (current) await books.assertOpen(lodgeId, current.expense_date, input.expenseDate);
+
   // payment_method/payment_status/amount_paid are deliberately untouched
   // here — they're either the method of the last payment or a running total
   // over dbo.expense_payments (see recalcExpensePaymentStatus), never a
@@ -480,15 +523,55 @@ async function updateExpense(lodgeId, expenseId, input, billFilename) {
 
 async function deleteExpense(lodgeId, expenseId) {
   const pool = await getPool();
+  const before = await getExpense(lodgeId, expenseId); // 404s if it isn't this lodge's
+  const paidOn = await pool
+    .request()
+    .input('expenseId', sql.BigInt, expenseId)
+    .query('SELECT * FROM dbo.expense_payments WHERE expense_id = @expenseId');
+  await books.assertOpen(lodgeId, before.expenseDate, ...paidOn.recordset.map((p) => p.paid_date));
+  // Deleting a salary advance's expense withdraws the advance too, or the
+  // employee would still owe money the books say was never paid. Not allowed
+  // once a salary has already cut it. One batch, one transaction.
   const result = await pool
     .request()
     .input('lodgeId', sql.BigInt, lodgeId)
     .input('expenseId', sql.BigInt, expenseId)
-    .query('DELETE FROM dbo.expenses OUTPUT deleted.bill_document WHERE id = @expenseId AND lodge_id = @lodgeId');
-  if (result.recordset.length === 0) {
+    .query(`
+      SET XACT_ABORT ON;
+      BEGIN TRANSACTION;
+      DECLARE @advanceId BIGINT, @blocked BIT = 0;
+      -- Blocked too once any of it was repaid or written off.
+      SELECT @advanceId = salary_advance_id FROM dbo.expenses WITH (UPDLOCK)
+      WHERE id = @expenseId AND lodge_id = @lodgeId;
+      IF @advanceId IS NOT NULL
+        SELECT @blocked = CASE WHEN
+            a.settled_amount > 0 OR
+            ISNULL((SELECT SUM(x.amount - x.settled_amount) FROM dbo.acc_salary_advances x WHERE x.employee_id = a.employee_id), 0) - a.amount
+            < ISNULL((SELECT SUM(s.advance_recovered) FROM dbo.acc_salary_entries s WHERE s.employee_id = a.employee_id), 0)
+          THEN 1 ELSE 0 END
+        FROM dbo.acc_salary_advances a WHERE a.id = @advanceId AND a.lodge_id = @lodgeId;
+      DECLARE @deleted TABLE (bill_document NVARCHAR(400) NULL);
+      IF @blocked = 0
+      BEGIN
+        DELETE FROM dbo.expenses OUTPUT deleted.bill_document INTO @deleted
+        WHERE id = @expenseId AND lodge_id = @lodgeId;
+        IF @advanceId IS NOT NULL
+          DELETE FROM dbo.acc_salary_advances WHERE id = @advanceId AND lodge_id = @lodgeId;
+      END
+      COMMIT TRANSACTION;
+      SELECT @blocked AS blocked, d.bill_document, CASE WHEN d.n IS NULL THEN 0 ELSE 1 END AS removed
+      FROM (SELECT 1 AS one) o
+      LEFT JOIN (SELECT 1 AS n, bill_document FROM @deleted) d ON 1 = 1;
+    `);
+  const row = result.recordset[0];
+  if (row.blocked) {
+    throw new ApiError('A salary has already cut this advance. Remove that cut in Staff Salaries first.', 409);
+  }
+  if (!row.removed) {
     throw new ApiError('Expense not found.', 404);
   }
-  const billDocument = result.recordset[0].bill_document;
+  await books.keepDeleted(lodgeId, 'EXPENSE', { ...before, payments: paidOn.recordset });
+  const billDocument = row.bill_document;
   if (billDocument) {
     fs.unlink(path.join(BILL_UPLOAD_DIR, path.basename(billDocument))).catch(() => {});
   }

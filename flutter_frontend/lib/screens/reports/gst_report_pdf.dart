@@ -8,6 +8,7 @@ import '../../domain/models/report.dart';
 import '../bookings/receipt_download.dart';
 import '../bookings/receipt_share.dart';
 import 'report_pdf_style.dart';
+import 'sales_by_section.dart';
 
 /// The GST filing summary as a real PDF. Web has no equivalent to match —
 /// this invents a format consistent with [BookingReportPdf]'s style and with
@@ -48,7 +49,9 @@ class GstReportPdf {
     final doc = pw.Document();
     doc.addPage(
       pw.MultiPage(
-        pageFormat: PdfPageFormat.a4.copyWith(
+        maxPages: 2000,
+        // Landscape: the register carries every column of the return.
+        pageFormat: PdfPageFormat.a4.landscape.copyWith(
           marginLeft: ReportPdfStyle.margin,
           marginRight: ReportPdfStyle.margin,
           marginTop: ReportPdfStyle.margin,
@@ -93,11 +96,32 @@ class GstReportPdf {
           ),
           ReportPdfStyle.tiles([
             ('Bills issued', '${totals.count}'),
-            ('Room charges', ReportPdfStyle.amount(totals.roomSubtotal)),
+            ('Taxable value', ReportPdfStyle.amount(totals.taxableValue)),
+            ('Liquor / drinks (non-GST)', ReportPdfStyle.amount(totals.nonGstValue)),
             ('CGST', ReportPdfStyle.amount(totals.cgstAmount)),
             ('SGST', ReportPdfStyle.amount(totals.sgstAmount)),
-            ('Total revenue', ReportPdfStyle.amount(totals.totalAmount)),
-          ], width: ReportPdfStyle.contentWidthPortrait, perRow: 3),
+            ('Total billed', ReportPdfStyle.amount(totals.totalAmount)),
+          ], width: ReportPdfStyle.contentWidthLandscape, perRow: 3),
+          if (totals.nonGstBillValue > 0)
+            ReportPdfStyle.note(
+              'The taxable value includes ${ReportPdfStyle.amount(totals.nonGstBillValue)} from non-GST bills. '
+              'Confirm with your accountant how to report it.',
+            ),
+          if (report.manualSalesCount > 0)
+            ReportPdfStyle.note(
+              'Not included: ${report.manualSalesCount} sale voucher(s) typed in Accounts, '
+              '${ReportPdfStyle.amount(report.manualSalesAmount)} including ${ReportPdfStyle.amount(report.manualSalesTax)} tax.',
+            ),
+          pw.SizedBox(height: 16),
+          ReportPdfStyle.heading('Sales by section'),
+          ReportPdfStyle.table(
+            columns: [
+              for (var i = 0; i < kSectionHeadings.length; i++)
+                ReportPdfColumn(kSectionHeadings[i], flex: i == 0 ? 2 : 1.2, align: i == 0 ? pw.TextAlign.left : pw.TextAlign.right),
+            ],
+            rows: sectionRows(report.byStream, ReportPdfStyle.amount),
+            totals: sectionTotalRow(report.byStream, ReportPdfStyle.amount),
+          ),
           pw.SizedBox(height: 16),
           if (report.byDocumentType.isNotEmpty) ...[
             ReportPdfStyle.heading('By document type'),
@@ -106,8 +130,10 @@ class GstReportPdf {
                 ReportPdfColumn('Document', flex: 2),
                 ReportPdfColumn('Bills', flex: 1, align: pw.TextAlign.right),
                 ReportPdfColumn('Taxable', flex: 1.3, align: pw.TextAlign.right),
+                ReportPdfColumn('Non-GST', flex: 1.2, align: pw.TextAlign.right),
                 ReportPdfColumn('CGST', flex: 1.2, align: pw.TextAlign.right),
                 ReportPdfColumn('SGST', flex: 1.2, align: pw.TextAlign.right),
+                ReportPdfColumn('Round off', flex: 1, align: pw.TextAlign.right),
                 ReportPdfColumn('Total', flex: 1.4, align: pw.TextAlign.right),
               ],
               rows: [
@@ -118,9 +144,11 @@ class GstReportPdf {
               totals: [
                 'Total',
                 '${totals.count}',
-                ReportPdfStyle.amount(totals.roomSubtotal),
+                ReportPdfStyle.amount(totals.taxableValue),
+                ReportPdfStyle.amount(totals.nonGstValue),
                 ReportPdfStyle.amount(totals.cgstAmount),
                 ReportPdfStyle.amount(totals.sgstAmount),
+                ReportPdfStyle.amount(totals.roundOff),
                 ReportPdfStyle.amount(totals.totalAmount),
               ],
             ),
@@ -136,8 +164,12 @@ class GstReportPdf {
                 ReportPdfColumn('Document', flex: 1.3),
                 ReportPdfColumn('Guest', flex: 1.6),
                 ReportPdfColumn('Date', flex: 1.1),
+                ReportPdfColumn('Section', flex: 1.5),
+                ReportPdfColumn('Taxable', flex: 1.1, align: pw.TextAlign.right),
+                ReportPdfColumn('Non-GST', flex: 1, align: pw.TextAlign.right),
                 ReportPdfColumn('CGST', flex: 1, align: pw.TextAlign.right),
                 ReportPdfColumn('SGST', flex: 1, align: pw.TextAlign.right),
+                ReportPdfColumn('Round off', flex: 0.8, align: pw.TextAlign.right),
                 ReportPdfColumn('Total', flex: 1.2, align: pw.TextAlign.right),
               ],
               rows: [
@@ -147,15 +179,22 @@ class GstReportPdf {
                     kDocumentTypeLabel[inv.documentType] ?? inv.documentType ?? '—',
                     inv.guestName ?? '—',
                     _dateOfTimestamp(inv.createdAt),
+                    ReportPdfStyle.ascii(inv.sections.join(', ')),
+                    ReportPdfStyle.amount(inv.taxableValue),
+                    ReportPdfStyle.amount(inv.nonGstValue),
                     ReportPdfStyle.amount(inv.cgstAmount),
                     ReportPdfStyle.amount(inv.sgstAmount),
+                    ReportPdfStyle.amount(inv.roundOff),
                     ReportPdfStyle.amount(inv.totalAmount),
                   ],
               ],
               totals: [
-                'Total', '', '', '',
+                'Total', '', '', '', '',
+                ReportPdfStyle.amount(totals.taxableValue),
+                ReportPdfStyle.amount(totals.nonGstValue),
                 ReportPdfStyle.amount(totals.cgstAmount),
                 ReportPdfStyle.amount(totals.sgstAmount),
+                ReportPdfStyle.amount(totals.roundOff),
                 ReportPdfStyle.amount(totals.totalAmount),
               ],
             ),
@@ -169,9 +208,11 @@ class GstReportPdf {
   static List<String> _docRow(String label, GstDocumentTotals t) => [
     label,
     '${t.count}',
-    ReportPdfStyle.amount(t.roomSubtotal),
+    ReportPdfStyle.amount(t.taxableValue),
+    ReportPdfStyle.amount(t.nonGstValue),
     ReportPdfStyle.amount(t.cgstAmount),
     ReportPdfStyle.amount(t.sgstAmount),
+    ReportPdfStyle.amount(t.roundOff),
     ReportPdfStyle.amount(t.totalAmount),
   ];
 

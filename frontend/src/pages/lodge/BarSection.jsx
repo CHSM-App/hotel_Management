@@ -8,14 +8,15 @@ import BarTakeOrder from './BarTakeOrder';
 import BarHistory from './BarHistory';
 import BarAddToRoom from './BarAddToRoom';
 import BarOrdersSheet from './BarOrdersSheet';
-import { ViewToggle } from './OrdersPanel';
+import { BtnIcon, ViewToggle } from './OrdersPanel';
 import { Note } from './BarBits';
-import { Modal } from './HousekeepingParts';
 import { barToken, errText, stockText, printKot } from './barFormat';
 import { formatPrice } from './priceFormat';
 import './Events.css';
 import './forms.css';
 import './Bar.css';
+import './KitchenCard.css';
+import KdsIcon from './KdsIcon';
 
 // The Bar side of Orders & Billing. OrdersBilling.jsx draws the one tab strip and the
 // "+ Take order" button (one take-order form serves both sides) and says which tab is open
@@ -56,23 +57,28 @@ export default function BarSection({ lodge, permissions = [], tab = 'open', tool
   return (
     <div className="bar">
       {tools && (toolsHost ? createPortal(tools, toolsHost) : tools)}
-      {tab === 'open' && pickKey && (
-        <Modal title="Issue bar bill" onClose={() => setPickKey(null)}>
-          <div className="bar-bill-modal">
-            <BarBilling lodge={lodge} pickKey={pickKey} embedded />
-          </div>
-        </Modal>
-      )}
+      {tab === 'open' && pickKey && <BarBilling key={pickKey} pickKey={pickKey} onClose={() => setPickKey(null)} />}
       {tab === 'open' && <OpenOrders listView={listView} lodgeName={lodge?.name || ""} placed={editPlaced || placed} canTake={canTake} canRoom={canTake || canBill} onIssueBill={canBill ? issueBill : null} onEdit={canTake ? setEditing : null} />}
-      {tab === 'bills' && canBill && <BarHistory key="bills" mode="bills" lodge={lodge} canBill={canBill} />}
-      {tab === 'history' && <BarHistory key="orders" mode="orders" lodge={lodge} canBill={canBill} />}
+      {tab === 'bills' && canBill && <BarHistory key="bills" mode="bills" canBill={canBill} />}
+      {tab === 'history' && <BarHistory key="orders" mode="orders" canBill={canBill} listView={listView} />}
       {tab === 'quotation' && <Quotations kind="BAR" />}
     </div>
   );
 }
 
-const sourceLabel = (o) =>
-  o.source === 'TABLE' ? `Table ${o.tableLabel ?? ''}` : o.source === 'ROOM' ? `Room ${o.roomNumber ?? ''}` : o.isParcel ? 'Parcel' : 'Counter';
+const orderFrom = (o) =>
+  o.source === 'TABLE' ? { type: 'table', label: `Table ${o.tableLabel ?? ''}` }
+    : o.source === 'ROOM' ? { type: 'room', label: `Room ${o.roomNumber ?? ''}` }
+      : o.isParcel ? { type: 'parcel', label: 'Parcel' } : { type: 'counter', label: 'Counter' };
+
+// How long the order has been open.
+const elapsedLabel = (placedAt, now) => {
+  const m = Math.max(0, Math.floor((now - new Date(placedAt).getTime()) / 60000));
+  return m < 60 ? `${m} min` : m < 1440 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${Math.floor(m / 1440)}d ${Math.floor((m % 1440) / 60)}h`;
+};
+
+// An order with something still to deliver after this many minutes is flagged as late.
+const LATE_MINUTES = 20;
 
 const KITCHEN_LABEL = { QUEUED: 'In kitchen queue', PREPARING: 'Cooking', READY: 'Ready', DELIVERED: 'Delivered' };
 
@@ -86,6 +92,7 @@ function OpenOrders({ listView = 'cards', lodgeName, placed, canTake, canRoom, o
   const [busy, setBusy] = useState(null);
   const [roomFor, setRoomFor] = useState(null); // order id whose room picker is open
   const [version, setVersion] = useState(0);
+  const [now, setNow] = useState(() => Date.now());
   const [highlight, setHighlight] = useState(placed?.id ?? null);
   const reload = () => setVersion((v) => v + 1);
   // Move an open table order to another customer (or rename them), then refresh.
@@ -103,7 +110,10 @@ function OpenOrders({ listView = 'cards', lodgeName, placed, canTake, canRoom, o
 
   // Poll: dishes move through the kitchen while the captain is looking at this page.
   useEffect(() => {
-    const t = setInterval(() => setVersion((v) => v + 1), 10000);
+    const t = setInterval(() => {
+      setVersion((v) => v + 1);
+      setNow(Date.now());
+    }, 10000);
     return () => clearInterval(t);
   }, []);
 
@@ -194,75 +204,97 @@ function OpenOrders({ listView = 'cards', lodgeName, placed, canTake, canRoom, o
           onRoomDone={(o, msg) => { setRoomFor(null); setNotice(`Order #${o.orderNumber}: ${msg}`); reload(); }}
         />
       ) : (
-        <div className="bar-oc__grid">
+        <div className="kds-grid">
           {orders.map((o) => {
             const orderPath = `/bar/orders/${o.id}/cancel`;
             const deliverAllPath = `/bar/orders/${o.id}/deliver`;
-            const state = o.undelivered === 0 ? ['done', 'All delivered'] : ['wait', `${o.undelivered} to deliver`];
+            // Same cards and tints as the restaurant kitchen queue.
+            const state = o.undelivered === 0 ? ['ready', 'All delivered'] : ['queued', `${o.undelivered} to deliver`];
+            const from = orderFrom(o);
+            const customer = o.customerTag || o.guestName;
+            const itemCount = [...o.items, ...o.foodItems].reduce((n, i) => n + i.quantity, 0);
+            const late = o.undelivered > 0 && now - new Date(o.createdAt).getTime() >= LATE_MINUTES * 60000;
+            // One big button: deliver what is waiting, otherwise bill it.
+            const deliverIsNext = canTake && o.undelivered > 0;
             return (
-              <article className={`bar-oc bar-oc--${state[0]}${highlight === o.id ? ' bar-oc--new' : ''}`} key={o.id}>
-                <header className="bar-oc__top">
-                  <div className="bar-oc__who">
-                    <span className="bar-oc__no">#{o.orderNumber}</span>
-                    <span className="bar-oc__src">{sourceLabel(o)}</span>
-                    {(o.customerTag || o.guestName) && <span className="bar-oc__guest">{o.customerTag || o.guestName}</span>}
-                    {o.source === 'TABLE' && (
-                      <button type="button" className="bar-link" onClick={() => moveCustomer(o)} title="Move this order to another customer at the table">
-                        {o.customerTag ? 'Change' : 'Assign customer'}
-                      </button>
-                    )}
-                  </div>
-                  <div className="bar-oc__amt">
-                    <b>{formatPrice(o.subtotal)}</b>
-                    <span className={`bar-oc__state bar-oc__state--${state[0]}`}>{state[1]}</span>
-                  </div>
+              <article className={`kds kds--is-${state[0]}${highlight === o.id ? ' bar-oc--new' : ''}`} key={o.id} aria-label={`Order ${o.orderNumber}, ${from.label}`}>
+                <header className="kds__from">
+                  <KdsIcon name={from.type} />
+                  <span className="kds__place">{from.label}</span>
+                  <span className={`kds__time${late ? ' kds__time--late' : ''}`} title="Time since the order was placed">
+                    <KdsIcon name="clock" size={14} />
+                    {elapsedLabel(o.createdAt, now)}
+                    {late && ' · Late'}
+                  </span>
                 </header>
 
-                <ul className="bar-oc__items">
+                <div className="kds__head">
+                  <span className="kds__no">#{o.orderNumber}</span>
+                  <span className="kds__status">{state[1]}</span>
+                </div>
+                <div className="kds__meta">
+                  {(customer || o.source === 'TABLE') && (
+                    <span className="order-customer">
+                      {customer}
+                      {o.source === 'TABLE' && (
+                        <button type="button" className="bar-link" onClick={() => moveCustomer(o)} title="Move this order to another customer at the table">
+                          {o.customerTag ? 'Change' : 'Assign customer'}
+                        </button>
+                      )}
+                    </span>
+                  )}
+                </div>
+
+                <ul className="kds__items">
                   {o.items.map((i) => {
                     const delPath = `/bar/orders/${o.id}/items/${i.id}/deliver`;
                     const rmPath = `/bar/orders/${o.id}/items/${i.id}/cancel`;
                     return (
-                      <li className="bar-oc__item" key={`d${i.id}`}>
-                        <span className="bar-oc__qty">{i.quantity}×</span>
-                        <span className="bar-oc__name">{i.name}<small>{i.size}</small></span>
-                        <span className="bar-oc__acts">
+                      <li className="kds__item" key={`d${i.id}`}>
+                        <div className="kds__row">
+                          <span className="kds__qty">{i.quantity}×</span>
+                          <span className="kds__name">{i.name} <small>{i.size}</small></span>
                           {i.deliveredAt ? (
-                            <span className="bar-oc__ok">✓ Delivered</span>
+                            <span className="kds__done">✓ Delivered</span>
                           ) : canTake ? (
                             <>
-                              <button type="button" className="bar-btn bar-btn--sm bar-btn--brand" disabled={busy === delPath} onClick={() => act(delPath)}>Deliver</button>
-                              <button type="button" className={`bar-oc__x${armed(rmPath)}`} aria-label={`Remove ${i.name}`} title={confirm === rmPath ? 'Click again to confirm' : 'Remove'} onClick={() => cancel(rmPath)} onBlur={() => setConfirm(null)}>{confirm === rmPath ? 'Sure?' : '×'}</button>
+                              <button type="button" className="kds__mini" disabled={busy === delPath} onClick={() => act(delPath)} title="Deliver"><BtnIcon name="done" label={`Deliver ${i.name}`} /></button>
+                              <button type="button" className={`kds__mini kds__mini--x${armed(rmPath)}`} aria-label={`Remove ${i.name}`} title={confirm === rmPath ? 'Click again to confirm' : 'Remove'} onClick={() => cancel(rmPath)} onBlur={() => setConfirm(null)}>{confirm === rmPath ? 'Sure?' : '×'}</button>
                             </>
                           ) : (
-                            <span className="bar-oc__wait">Pending</span>
+                            <span className="kds__done">Pending</span>
                           )}
-                        </span>
+                        </div>
                       </li>
                     );
                   })}
                   {o.foodItems.map((f) => {
                     const delPath = `/bar/food-orders/${f.foodOrderId}/items/${f.id}/deliver`;
                     return (
-                      <li className="bar-oc__item" key={`f${f.id}`}>
-                        <span className="bar-oc__qty">{f.quantity}×</span>
-                        <span className="bar-oc__name">{f.name}<small>{f.portion ? `${f.portion} · ` : ''}Kitchen</small></span>
-                        <span className="bar-oc__acts">
+                      <li className="kds__item" key={`f${f.id}`}>
+                        <div className="kds__row">
+                          <span className="kds__qty">{f.quantity}×</span>
+                          <span className="kds__name">{f.name} <small>{f.portion ? `${f.portion} · ` : ''}Kitchen</small></span>
                           {f.kitchenStatus === 'DELIVERED' ? (
-                            <span className="bar-oc__ok">✓ Delivered</span>
+                            <span className="kds__done">✓ Delivered</span>
                           ) : (
                             <>
-                              <span className={`bar-oc__k bar-oc__k--${f.kitchenStatus.toLowerCase()}`}>{KITCHEN_LABEL[f.kitchenStatus]}</span>
+                              <span className="kds__done">{KITCHEN_LABEL[f.kitchenStatus]}</span>
                               {canTake && f.kitchenStatus === 'READY' && (
-                                <button type="button" className="bar-btn bar-btn--sm bar-btn--brand" disabled={busy === delPath} onClick={() => act(delPath)}>Deliver</button>
+                                <button type="button" className="kds__mini" disabled={busy === delPath} onClick={() => act(delPath)} title="Deliver"><BtnIcon name="done" label={`Deliver ${f.name}`} /></button>
                               )}
                             </>
                           )}
-                        </span>
+                        </div>
                       </li>
                     );
                   })}
                 </ul>
+
+                <div className="kds__foot">
+                  <span>{itemCount} item{itemCount === 1 ? '' : 's'}</span>
+                  <b>{formatPrice(o.subtotal)}</b>
+                </div>
 
                 {roomFor === o.id && (
                   <div className="bar-oc__room">
@@ -274,31 +306,28 @@ function OpenOrders({ listView = 'cards', lodgeName, placed, canTake, canRoom, o
                     />
                   </div>
                 )}
-                <footer className="bar-oc__foot">
-                  <div className="bar-oc__main">
-                  {canTake && o.undelivered > 0 && (
-                    <button type="button" className="bar-btn bar-btn--sm" disabled={busy === deliverAllPath} onClick={() => act(deliverAllPath)}>Deliver all</button>
+
+                <div className="kds__actions">
+                  {deliverIsNext && (
+                    <button type="button" className="kds__btn kds__btn--main" disabled={busy === deliverAllPath} onClick={() => act(deliverAllPath)} title="Deliver all"><BtnIcon name="done" label="Deliver all" /></button>
                   )}
                   {onIssueBill && (
-                    <button type="button" className="bar-btn bar-btn--sm bar-btn--primary" onClick={() => onIssueBill(o)}>Issue bill</button>
+                    <button type="button" className={`kds__btn${deliverIsNext ? '' : ' kds__btn--main'}`} onClick={() => onIssueBill(o)} title="Issue bill"><BtnIcon name="bill" label="Issue bill" /></button>
                   )}
-                  </div>
-                  <div className="bar-oc__more">
                   {canRoom && roomFor !== o.id && (
                     // A room order goes straight onto its own room (no picker), but still
                     // asks for the discount first.
-                    <button type="button" className="bar-btn bar-btn--sm" onClick={() => setRoomFor(o.id)}>Add to room bill</button>
+                    <button type="button" className="kds__btn" onClick={() => setRoomFor(o.id)} title="Add to room bill"><BtnIcon name="room" label="Add to room bill" /></button>
                   )}
                   {onEdit && (
-                    <button type="button" className="bar-btn bar-btn--sm" onClick={() => onEdit(o)}>Edit order</button>
+                    <button type="button" className="kds__btn" onClick={() => onEdit(o)} title="Edit order"><BtnIcon name="edit" label="Edit order" /></button>
                   )}
                   {canTake && (
-                    <button type="button" className={`bar-btn bar-btn--sm bar-btn--danger bar-oc__cancel${armed(orderPath)}`} onClick={() => cancel(orderPath)} onBlur={() => setConfirm(null)}>
-                      {confirm === orderPath ? 'Confirm cancel' : 'Cancel order'}
+                    <button type="button" className={`kds__btn kds__btn--danger${armed(orderPath)}`} onClick={() => cancel(orderPath)} onBlur={() => setConfirm(null)} title={confirm === orderPath ? 'Click again to confirm' : 'Cancel order'}>
+                      {confirm === orderPath ? 'Sure?' : <BtnIcon name="cancel" label="Cancel order" />}
                     </button>
                   )}
-                  </div>
-                </footer>
+                </div>
               </article>
             );
           })}

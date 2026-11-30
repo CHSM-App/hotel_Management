@@ -274,15 +274,12 @@
   border-radius: 999px;
 }
 
-/* Wider than the superadmin dashboard's 1100px, because this one has already
-   given 240px to the sidebar and its content is grids — rooms, the tape chart,
-   the bills list — where another column is worth more than a shorter line
-   length. On a 1600px screen this is the difference between four rooms a row
-   and five. */
+/* The page area takes whatever the sidebar leaves, open or closed. No width cap:
+   a 1360px one left an empty strip on the right of wide screens. The content is
+   mostly grids and tables, which put the extra room to use. */
 .dash-body > .dash-main {
   flex: 1;
   min-width: 0;
-  max-width: 1360px;
 }
 
 @media (max-width: 800px) {

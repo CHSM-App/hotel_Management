@@ -80,10 +80,16 @@ router.post('/food-orders/:id/items/:itemId/deliver', ...take, h((req) => svc.de
 // The restaurant menu, so bar staff can add dishes without the food permissions.
 router.get('/food-menu', ...take, h((req) => menuService.getMenu(lodge(req)).then((sections) => ({ sections }))));
 
-router.get('/tabs', ...bill, h((req) => svc.listTabs(lodge(req)).then((tabs) => ({ tabs }))));
+router.get('/tabs', ...bill, h((req) => Promise.all([svc.listTabs(lodge(req)), svc.lodgeHeader(lodge(req))]).then(([tabs, header]) => ({ tabs, lodge: header }))));
 router.get('/extra-charge-suggestions', ...bill, h(async (req) => ({ suggestions: await require('../billing/billing.service').listExtraChargeSuggestions(lodge(req)) })));
 router.post('/bills', ...bill, h((req) => svc.issueBill(lodge(req), parse(s.billSchema, req.body), user(req)), 201));
 router.get('/bills/:id', ...bill, h((req) => svc.getBill(lodge(req), id(req))));
+// Voiding a bill is a manager's correction, not a counter action.
+router.post('/bills/:id/void', ...manage, h((req) => {
+  const reason = String(req.body?.reason ?? '').trim().slice(0, 200);
+  if (!reason) throw new (require('../../middleware/errorHandler').ApiError)('Say why this bill is void.', 400, 'reason');
+  return svc.voidBill(lodge(req), id(req), reason);
+}));
 
 router.get('/reports/sales', ...report, h((req) => svc.salesReport(lodge(req), range(req))));
 router.get('/reports/stock', ...report, h((req) => svc.stockReport(lodge(req), range(req))));

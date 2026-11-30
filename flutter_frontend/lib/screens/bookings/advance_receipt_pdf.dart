@@ -1,10 +1,13 @@
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
+import 'package:flutter/painting.dart';
 import 'package:intl/intl.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 
+import '../../core/printing/receipt_raster.dart';
 import '../../domain/models/invoice.dart';
 import '../../widgets/format.dart' show formatHeadCount;
 import 'receipt_download.dart';
@@ -59,14 +62,74 @@ class ReceiptPaperSize {
 /// was sold and what is owed, this states what was received and what is
 /// left, so the body carries no charge lines and the money column ends at
 /// "Balance Due" instead of "Net Payment".
+/// The words that change with the receipt's language. Only the ones the web's
+/// AdvanceReceiptDocument translates; the rest of the form stays English there
+/// too.
+class _Words {
+  final Map<String, String> doc;
+  final Map<String, String> pay;
+  final String mob, bookingId, sumOfRupees, by, txnNo, againstBill, dated;
+  final String adult, adults, child, children;
+
+  const _Words({
+    required this.doc,
+    required this.pay,
+    required this.mob,
+    required this.bookingId,
+    required this.sumOfRupees,
+    required this.by,
+    required this.txnNo,
+    required this.againstBill,
+    required this.dated,
+    required this.adult,
+    required this.adults,
+    required this.child,
+    required this.children,
+  });
+
+  static const en = _Words(
+    doc: {'RECEIPT_VOUCHER': 'Receipt Voucher', 'ADVANCE_RECEIPT': 'Advance Receipt'},
+    pay: {'CASH': 'Cash', 'UPI': 'UPI', 'CARD': 'Card'},
+    mob: 'Mob.',
+    bookingId: 'Booking ID',
+    sumOfRupees: 'the sum of Rupees',
+    by: 'by',
+    txnNo: 'Txn No.',
+    againstBill: 'against full/part payment of our Bill No.',
+    dated: 'Dated',
+    adult: 'Adult',
+    adults: 'Adults',
+    child: 'Child',
+    children: 'Children',
+  );
+
+  static const mr = _Words(
+    doc: {'RECEIPT_VOUCHER': 'पावती व्हाउचर', 'ADVANCE_RECEIPT': 'आगाऊ रक्कम पावती'},
+    pay: {'CASH': 'रोख', 'UPI': 'यूपीआय', 'CARD': 'कार्ड'},
+    mob: 'मो.',
+    bookingId: 'बुकिंग आयडी',
+    sumOfRupees: 'रक्कम रुपये',
+    by: 'द्वारे',
+    txnNo: 'व्यवहार क्र.',
+    againstBill: 'आमच्या बिल क्र. च्या पूर्ण/अंशतः भरण्यापोटी',
+    dated: 'दिनांक',
+    adult: 'प्रौढ',
+    adults: 'प्रौढ',
+    child: 'मूल',
+    children: 'मुले',
+  );
+}
+
+/// Text the PDF's own font cannot print. [AdvanceReceiptPdf._text] notes what
+/// it meets in [wanted]; each is then drawn once into [drawn].
+class _Regional {
+  final wanted = <_Line>{};
+  final drawn = <_Line, pw.Widget>{};
+}
+
+typedef _Line = ({String text, double size, bool bold, int color, bool right});
+
 class AdvanceReceiptPdf {
-  static const _docLabel = {
-    'RECEIPT_VOUCHER': 'Receipt Voucher',
-    'ADVANCE_RECEIPT': 'Advance Receipt',
-  };
-
-  static const _payLabel = {'CASH': 'Cash', 'UPI': 'UPI', 'CARD': 'Card'};
-
   /// The design width the memo itself is laid out at, in points — the A5
   /// pad's content column, unaffected by which stock this actually prints
   /// to. [build] scales this whole thing onto whatever [ReceiptPaperSize]
@@ -74,8 +137,8 @@ class AdvanceReceiptPdf {
   /// capture onto whichever sheet the desk selects.
   static const double _designWidth = 419.53 - 36;
 
-  static Future<bool> share(AdvanceReceipt receipt, {String paperId = ReceiptPaperSize.defaultId}) async {
-    final bytes = await build(receipt, paperId: paperId);
+  static Future<bool> share(AdvanceReceipt receipt, {String paperId = ReceiptPaperSize.defaultId, String lang = 'en'}) async {
+    final bytes = await build(receipt, paperId: paperId, lang: lang);
     final safe = (receipt.receiptNumber ?? '${receipt.id}').replaceAll(
       RegExp(r'[\\/]'),
       '-',
@@ -87,8 +150,8 @@ class AdvanceReceiptPdf {
   /// Hand the finished file straight to the OS print dialog, distinct from
   /// [share] and [download] — the desk's third way to get the receipt off
   /// the phone.
-  static Future<void> print(AdvanceReceipt receipt, {String paperId = ReceiptPaperSize.defaultId}) async {
-    final bytes = await build(receipt, paperId: paperId);
+  static Future<void> print(AdvanceReceipt receipt, {String paperId = ReceiptPaperSize.defaultId, String lang = 'en'}) async {
+    final bytes = await build(receipt, paperId: paperId, lang: lang);
     await Printing.layoutPdf(onLayout: (_) async => bytes);
   }
 
@@ -97,8 +160,8 @@ class AdvanceReceiptPdf {
   /// with no share target of its own, otherwise looks identical to this).
   /// Returns where it landed: a filesystem path off the web, and a plain
   /// description of the browser's own downloads on it.
-  static Future<String> download(AdvanceReceipt receipt, {String paperId = ReceiptPaperSize.defaultId}) async {
-    final bytes = await build(receipt, paperId: paperId);
+  static Future<String> download(AdvanceReceipt receipt, {String paperId = ReceiptPaperSize.defaultId, String lang = 'en'}) async {
+    final bytes = await build(receipt, paperId: paperId, lang: lang);
     final safe = (receipt.receiptNumber ?? '${receipt.id}').replaceAll(
       RegExp(r'[\\/]'),
       '-',
@@ -106,8 +169,14 @@ class AdvanceReceiptPdf {
     return saveBytesToDevice(bytes, '$safe.pdf');
   }
 
-  static Future<Uint8List> build(AdvanceReceipt receipt, {String paperId = ReceiptPaperSize.defaultId}) async {
+  static Future<Uint8List> build(AdvanceReceipt receipt, {String paperId = ReceiptPaperSize.defaultId, String lang = 'en'}) async {
     final paper = ReceiptPaperSize.byId(paperId);
+    final regional = _Regional();
+    // A first pass only to find the text that has to be drawn as a picture.
+    _memo(receipt, regional, lang);
+    for (final line in regional.wanted) {
+      regional.drawn[line] = await _picture(line);
+    }
     final doc = pw.Document();
     doc.addPage(
       pw.Page(
@@ -120,7 +189,7 @@ class AdvanceReceiptPdf {
         build: (context) => pw.FittedBox(
           fit: pw.BoxFit.contain,
           alignment: pw.Alignment.topCenter,
-          child: pw.SizedBox(width: _designWidth, child: _memo(receipt)),
+          child: pw.SizedBox(width: _designWidth, child: _memo(receipt, regional, lang)),
         ),
       ),
     );
@@ -134,7 +203,87 @@ class AdvanceReceiptPdf {
       .replaceAll(RegExp('[‘’]'), "'")
       .replaceAll(RegExp('[“”]'), '"');
 
-  static pw.Widget _memo(AdvanceReceipt r) {
+  /// Every piece of text on the receipt. Marathi and Hindi come back as a
+  /// picture drawn by Flutter: embedding the font instead is not enough, as the
+  /// pdf package does not shape Devanagari, so matras and joined letters would
+  /// come out in the wrong order.
+  static pw.Widget _text(_Regional g, String value, pw.TextStyle style, {bool right = false}) {
+    final ascii = _ascii(value);
+    if (!ascii.runes.any((c) => c > 0xFF)) {
+      return pw.Text(ascii, style: style, textAlign: right ? pw.TextAlign.right : null);
+    }
+    final _Line line = (
+      text: value,
+      size: style.fontSize ?? 8,
+      bold: style.fontWeight == pw.FontWeight.bold,
+      color: (style.color ?? PdfColors.black).toInt(),
+      right: right,
+    );
+    final picture = g.drawn[line];
+    if (picture != null) return picture;
+    g.wanted.add(line);
+    return pw.SizedBox();
+  }
+
+  static Future<pw.Widget> _picture(_Line line) async {
+    const scale = 8.0; // pixels per point: about 580 dpi, crisp in print
+    final painter = TextPainter(
+      text: TextSpan(
+        text: line.text,
+        style: TextStyle(
+          fontFamily: ReceiptRaster.regionalFont,
+          fontSize: line.size * scale,
+          fontWeight: line.bold ? FontWeight.w700 : FontWeight.w400,
+          color: Color(line.color),
+        ),
+      ),
+      textDirection: ui.TextDirection.ltr,
+    )..layout();
+    final width = painter.width.ceil();
+    final height = painter.height.ceil();
+    final recorder = ui.PictureRecorder();
+    painter.paint(Canvas(recorder), Offset.zero);
+    final picture = recorder.endRecording();
+    final image = await picture.toImage(width, height);
+    final png = await image.toByteData(format: ui.ImageByteFormat.png);
+    picture.dispose();
+    image.dispose();
+    painter.dispose();
+    // Both sides are pinned, or the box takes all the room its row will give.
+    // Text too long for its slot shrinks instead of being clipped.
+    return pw.SizedBox(
+      width: width / scale,
+      height: height / scale,
+      child: pw.FittedBox(
+        fit: pw.BoxFit.scaleDown,
+        alignment: line.right ? pw.Alignment.centerRight : pw.Alignment.centerLeft,
+        child: pw.Image(pw.MemoryImage(png!.buffer.asUint8List()), width: width / scale, height: height / scale),
+      ),
+    );
+  }
+
+  static String _jurisdictionOf(AdvanceReceipt r) => 'Subject to ${r.lodgeCity ?? 'local'} Jurisdiction.';
+
+  static String? _filledIn(String? s) => (s ?? '').trim().isEmpty ? null : s;
+
+  static String _addressOf(AdvanceReceipt r) =>
+      [r.lodgeAddress, r.lodgeCity, r.lodgeState].whereType<String>().join(', ');
+
+  static pw.Widget _memo(AdvanceReceipt r, _Regional g, String lang) {
+    final mr = lang == 'mr';
+    final w = mr ? _Words.mr : _Words.en;
+    final lodgeName = (mr ? _filledIn(r.lodgeNameMr) : null) ?? r.lodgeName ?? '';
+    final addressMr = mr ? _filledIn(r.lodgeAddressMr) : null;
+    // City and state ride along only with the English address, as on the web.
+    final address = addressMr ?? _addressOf(r);
+    var heads = r.numGuests == null ? null : formatHeadCount(r.numGuests, r.childCount);
+    if (mr && heads != null) {
+      heads = heads
+          .replaceAll('Adults', w.adults)
+          .replaceAll('Adult', w.adult)
+          .replaceAll('Children', w.children)
+          .replaceAll('Child', w.child);
+    }
     final isGst = r.billingSide == 'GST';
     final tenders = r.tenders;
     final split = tenders.length > 1;
@@ -145,7 +294,7 @@ class AdvanceReceiptPdf {
       if (r.checkInDate != null) 'dt. ${_date(r.checkInDate)}',
       if (nights != null) '($nights ${nights == 1 ? 'Day' : 'Days'})',
       if (r.numGuests != null)
-        'Persons - ${formatHeadCount(r.numGuests, r.childCount) ?? r.numGuests}',
+        'Persons - ${heads ?? r.numGuests}',
     ].join('  ');
     // Same rule and same strings as bill_pdf.dart's bed line — said plainly
     // on its own line, or a guest reading "Room No. 002" has no way to tell
@@ -174,23 +323,18 @@ class AdvanceReceiptPdf {
               pw.Column(
                 children: [
                   pw.Center(
-                    child: pw.Text(
-                      _ascii(_docLabel[r.documentType] ?? 'Advance Receipt'),
-                      style: pw.TextStyle(
-                        fontSize: 9,
-                        fontWeight: pw.FontWeight.bold,
-                      ),
+                    child: _text(
+                      g,
+                      w.doc[r.documentType] ?? w.doc['ADVANCE_RECEIPT']!,
+                      pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold),
                     ),
                   ),
                   pw.SizedBox(height: 3),
                   pw.Center(
-                    child: pw.Text(
-                      _ascii((r.lodgeName ?? '').toUpperCase()),
-                      style: pw.TextStyle(
-                        fontSize: 20,
-                        fontWeight: pw.FontWeight.bold,
-                        letterSpacing: 0.3,
-                      ),
+                    child: _text(
+                      g,
+                      lodgeName.toUpperCase(),
+                      pw.TextStyle(fontSize: 20, fontWeight: pw.FontWeight.bold, letterSpacing: 0.3),
                     ),
                   ),
                 ],
@@ -203,16 +347,13 @@ class AdvanceReceiptPdf {
                     children: [
                       for (final p in r.lodgePhone!.split(RegExp('[,/]')))
                         if (p.trim().isNotEmpty)
-                          pw.Text(
-                            _ascii('Mob. ${p.trim()}'),
-                            style: const pw.TextStyle(fontSize: 6.5),
-                          ),
+                          _text(g, '${w.mob} ${p.trim()}', const pw.TextStyle(fontSize: 6.5)),
                     ],
                   ),
                 ),
             ],
           ),
-          if (r.lodgeAddress != null)
+          if (r.lodgeAddress != null || addressMr != null)
             pw.Container(
               margin: const pw.EdgeInsets.only(top: 3),
               padding: const pw.EdgeInsets.only(top: 2),
@@ -220,53 +361,46 @@ class AdvanceReceiptPdf {
                 border: pw.Border(top: pw.BorderSide(width: 0.4)),
               ),
               child: pw.Center(
-                child: pw.Text(
-                  _ascii(
-                    [r.lodgeAddress, r.lodgeCity, r.lodgeState]
-                        .whereType<String>()
-                        .join(', '),
-                  ),
-                  style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold),
-                ),
+                child: _text(g, address, pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold)),
               ),
             ),
 
           _rule(),
           _strip([
-            _label('No.-'),
-            _filled(r.receiptNumber ?? '${r.id}', width: 60),
-            _label('Date -'),
-            _filled(_date(r.createdAt), width: 90),
+            _label(g, 'No.-'),
+            _filled(g, r.receiptNumber ?? '${r.id}', width: 60),
+            _label(g, 'Date -'),
+            _filled(g, _date(r.createdAt), width: 90),
           ]),
           _rule(),
           if (r.bookingNumber != null) ...[
             _strip([
-              _label('Booking ID'),
-              _filled(r.bookingNumber!, flex: 2),
+              _label(g, w.bookingId),
+              _filled(g, r.bookingNumber!, flex: 2),
             ]),
             _rule(),
           ],
           _strip([
-            _label('Received with thanks from'),
-            _filled(r.guestName ?? '', flex: 3),
-            _label('Mob. No.'),
-            _filled(r.guestPhone ?? '', width: 80),
+            _label(g, 'Received with thanks from'),
+            _filled(g, r.guestName ?? '', flex: 3),
+            _label(g, 'Mob. No.'),
+            _filled(g, r.guestPhone ?? '', width: 80),
           ]),
           _rule(),
-          _strip([_filled(stayLine, flex: 1)]),
+          _strip([_filled(g, stayLine, flex: 1)]),
           _rule(),
           if (bedLine != null) ...[
-            _strip([_label('Bed'), _filled(bedLine, flex: 3)]),
+            _strip([_label(g, 'Bed'), _filled(g, bedLine, flex: 3)]),
             _rule(),
           ],
           _strip([
-            _label('the sum of Rupees'),
-            _filled(_ascii(_inWords(r.amountReceived)), flex: 1),
+            _label(g, w.sumOfRupees),
+            _filled(g, _ascii(_inWords(r.amountReceived)), flex: 1),
           ]),
           _rule(),
           _strip([
-            _label('by'),
-            for (final m in _payLabel.entries)
+            _label(g, w.by),
+            for (final m in w.pay.entries)
               pw.Padding(
                 padding: const pw.EdgeInsets.only(right: 6),
                 child: pw.Row(
@@ -283,37 +417,38 @@ class AdvanceReceiptPdf {
                             : PdfColors.white,
                       ),
                     ),
-                    pw.Text(m.value, style: const pw.TextStyle(fontSize: 7)),
+                    _text(g, m.value, const pw.TextStyle(fontSize: 7)),
                   ],
                 ),
               ),
             if (split)
               pw.Expanded(
                 child: _underline(
+                  g,
                   tenders
-                      .map((t) => '${_payLabel[t.method] ?? t.method} ${t.amount}')
+                      .map((t) => '${w.pay[t.method] ?? t.method} ${t.amount}')
                       .join(' · '),
                 ),
               )
             else ...[
-              _label('Txn No.'),
-              _filled(r.paymentReference ?? '', width: 70),
+              _label(g, w.txnNo),
+              _filled(g, r.paymentReference ?? '', width: 70),
             ],
           ]),
           _rule(),
           _strip([
-            _label('against full/part payment of our Bill No.'),
-            _filled('', width: 60),
-            _label('Dated'),
-            _filled('', width: 60),
+            _label(g, w.againstBill),
+            _filled(g, '', width: 60),
+            _label(g, w.dated),
+            _filled(g, '', width: 60),
           ]),
           if (isGst) ...[
             _rule(),
             _strip([
-              _label('Place of Supply'),
-              _filled(_placeOfSupply(r) ?? '', width: 90, fine: true),
-              _label('Reverse Charge'),
-              _filled('No', width: 26, fine: true),
+              _label(g, 'Place of Supply'),
+              _filled(g, _placeOfSupply(r) ?? '', width: 90, fine: true),
+              _label(g, 'Reverse Charge'),
+              _filled(g, 'No', width: 26, fine: true),
             ]),
           ],
           _rule(),
@@ -326,13 +461,13 @@ class AdvanceReceiptPdf {
                 2: pw.FixedColumnWidth(26),
               },
               children: [
-                for (final c in _chargeRows(r)) _moneyRow(c.$1, c.$2),
+                for (final c in _chargeRows(r)) _moneyRow(g, c.$1, c.$2),
                 if (r.roundOff != 0)
-                  _moneyRow('Sub Total', _round2(r.stayTotal - r.roundOff)),
-                if (r.roundOff != 0) _moneyRow('Round off', r.roundOff),
-                _moneyRow('Stay Total', r.stayTotal, rule: true),
-                _moneyRow('Less: Advance Received', r.amountReceived),
-                _moneyRow('BALANCE DUE', r.balanceDue, strong: true, rule: true),
+                  _moneyRow(g, 'Sub Total', _round2(r.stayTotal - r.roundOff)),
+                if (r.roundOff != 0) _moneyRow(g, 'Round off', r.roundOff),
+                _moneyRow(g, 'Stay Total', r.stayTotal, rule: true),
+                _moneyRow(g, 'Less: Advance Received', r.amountReceived),
+                _moneyRow(g, 'BALANCE DUE', r.balanceDue, strong: true, rule: true),
               ],
             ),
 
@@ -366,19 +501,15 @@ class AdvanceReceiptPdf {
               'This is a receipt voucher for an advance, not a tax invoice.',
               style: const pw.TextStyle(fontSize: 6),
             ),
-          pw.Text(
-            _ascii('Subject to ${r.lodgeCity ?? 'local'} Jurisdiction.'),
-            style: const pw.TextStyle(fontSize: 6),
-          ),
+          _text(g, _jurisdictionOf(r), const pw.TextStyle(fontSize: 6)),
 
           if (r.isVoid) ...[
             pw.SizedBox(height: 4),
             pw.Center(
-              child: pw.Text(
-                _ascii(
-                  'VOID${r.voidReason == null ? '' : ' — ${r.voidReason}'}',
-                ),
-                style: pw.TextStyle(
+              child: _text(
+                g,
+                'VOID${r.voidReason == null ? '' : ' — ${r.voidReason}'}',
+                pw.TextStyle(
                   fontSize: 12,
                   fontWeight: pw.FontWeight.bold,
                   color: PdfColors.red,
@@ -421,27 +552,22 @@ class AdvanceReceiptPdf {
     child: pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.end, children: children),
   );
 
-  static pw.Widget _label(String text) => pw.Text(
-    _ascii(text),
-    style: const pw.TextStyle(fontSize: 7, color: PdfColors.grey700),
-  );
+  static pw.Widget _label(_Regional g, String text) =>
+      _text(g, text, const pw.TextStyle(fontSize: 7, color: PdfColors.grey900));
 
-  static pw.Widget _filled(String value, {double? width, int? flex, bool fine = false}) {
-    final field = _underline(value, fine: fine);
+  static pw.Widget _filled(_Regional g, String value, {double? width, int? flex, bool fine = false}) {
+    final field = _underline(g, value, fine: fine);
     if (flex != null) return pw.Expanded(flex: flex, child: field);
     return pw.SizedBox(width: width, child: field);
   }
 
-  static pw.Widget _underline(String value, {bool fine = false}) => pw.Container(
+  static pw.Widget _underline(_Regional g, String value, {bool fine = false}) => pw.Container(
     margin: const pw.EdgeInsets.symmetric(horizontal: 3),
     padding: const pw.EdgeInsets.only(bottom: 1),
     decoration: const pw.BoxDecoration(
       border: pw.Border(bottom: pw.BorderSide(width: 0.4)),
     ),
-    child: pw.Text(
-      _ascii(value),
-      style: pw.TextStyle(fontSize: fine ? 6.5 : 8, fontWeight: pw.FontWeight.bold),
-    ),
+    child: _text(g, value, pw.TextStyle(fontSize: fine ? 6.5 : 8, fontWeight: pw.FontWeight.bold)),
   );
 
   /// What the stay total is made of — room rent, then each extra — as the web
@@ -484,6 +610,7 @@ class AdvanceReceiptPdf {
   }
 
   static pw.TableRow _moneyRow(
+    _Regional g,
     String label,
     num value, {
     bool strong = false,
@@ -497,12 +624,16 @@ class AdvanceReceiptPdf {
       children: [
         pw.Padding(
           padding: const pw.EdgeInsets.symmetric(horizontal: 3, vertical: 1.5),
-          child: pw.Text(
-            _ascii(label),
-            textAlign: pw.TextAlign.right,
-            style: pw.TextStyle(
-              fontSize: strong ? 10 : 8,
-              fontWeight: strong ? pw.FontWeight.bold : pw.FontWeight.normal,
+          child: pw.Align(
+            alignment: pw.Alignment.centerRight,
+            child: _text(
+              g,
+              label,
+              pw.TextStyle(
+                fontSize: strong ? 10 : 8,
+                fontWeight: strong ? pw.FontWeight.bold : pw.FontWeight.normal,
+              ),
+              right: true,
             ),
           ),
         ),

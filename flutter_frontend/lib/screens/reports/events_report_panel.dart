@@ -6,6 +6,7 @@ import '../../presentation/providers/view_model_provider.dart';
 import '../../widgets/format.dart';
 import '../../widgets/neu.dart';
 import '../theme.dart';
+import 'report_insights.dart';
 import 'report_widgets.dart';
 
 /// Events & functions register — mirrors the web's Reports > Events &
@@ -50,15 +51,6 @@ class _Loaded extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (venueRows.isNotEmpty) ...[
-          ReportBarList(
-            title: 'Venue utilisation',
-            rows: venueRows,
-            color: AppTheme.checkout,
-            formatValue: (v) => '${v.round()} booking${v.round() == 1 ? '' : 's'}',
-          ),
-          const SizedBox(height: AppTheme.s8),
-        ],
         StatGrid(
           items: [
             StatItem(label: 'Functions', value: '${s.totalEvents}'),
@@ -69,8 +61,39 @@ class _Loaded extends StatelessWidget {
             StatItem(label: 'Advance held', value: formatPrice(s.totals.advanceAmount)),
           ],
         ),
-        const SizedBox(height: AppTheme.s8),
-        CollapsibleRegister(
+        const SizedBox(height: AppTheme.s16),
+        ReportFindings(eventInsights(report)),
+        if (liveEvents(report).isNotEmpty) ...[
+          ReportBarList(
+            title: 'Value by event type',
+            rows: [
+              for (final e in totalsBy(liveEvents(report), (e) => kEventTypeLabel[e.eventType] ?? e.eventType, (e) => e.totalAmount).take(5))
+                (e.key, e.value),
+            ],
+            color: AppTheme.checkout,
+            formatValue: formatPrice,
+          ),
+          const SizedBox(height: AppTheme.s8),
+          ReportBarList(
+            title: 'Value by venue',
+            rows: [
+              for (final e in totalsBy(liveEvents(report), (e) => e.venueName ?? 'Not set', (e) => e.totalAmount).take(5))
+                (e.key, e.value),
+            ],
+            formatValue: formatPrice,
+          ),
+          const SizedBox(height: AppTheme.s8),
+        ],
+        if (venueRows.isNotEmpty) ...[
+          ReportBarList(
+            title: 'Venue utilisation',
+            rows: venueRows,
+            color: AppTheme.checkout,
+            formatValue: (v) => '${v.round()} booking${v.round() == 1 ? '' : 's'}',
+          ),
+          const SizedBox(height: AppTheme.s8),
+        ],
+        ReportDetails(
           title: 'Functions & events',
           child: report.events.isEmpty
               ? const NeuNotice(
@@ -93,8 +116,10 @@ class _Loaded extends StatelessWidget {
                   ],
                   rows: [for (final ev in report.events) _eventRow(ev)],
                   totals: [
-                    'Total', '', '', '', '', '',
-                    '${s.totalEvents}',
+                    'Total',
+                    // The money columns cover these functions only.
+                    '${report.events.where((e) => e.status != 'CANCELLED' && e.status != 'DRAFT').length} counted (no drafts or cancelled)',
+                    '', '', '', '', '',
                     formatPrice(s.totals.advanceAmount),
                     formatPrice(s.totals.totalAmount),
                     formatPrice(s.totals.creditAmount),

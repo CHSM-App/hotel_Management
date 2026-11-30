@@ -1,4 +1,5 @@
 const { Router } = require('express');
+const { noDoubleSubmit } = require('../../middleware/noDoubleSubmit');
 const { authenticate, requirePermission } = require('../../middleware/authenticate');
 const { expenseBillUpload } = require('../../middleware/expenseBillUpload');
 const {
@@ -49,17 +50,17 @@ router.post('/recurring', authenticate, canAccess, createTemplateHandler);
 router.patch('/recurring/:id', authenticate, canAccess, updateTemplateHandler);
 // "Log this month" — one occurrence, entered by hand with its own
 // amount/vendor/payment, not a scheduled generator.
-router.post('/recurring/:id/log', authenticate, canAccess, expenseBillUpload, logOccurrenceHandler);
+router.post('/recurring/:id/log', authenticate, canAccess, expenseBillUpload, noDoubleSubmit, logOccurrenceHandler);
 
 router.get('/', authenticate, canAccess, listExpensesHandler);
-router.post('/', authenticate, canAccess, expenseBillUpload, createExpenseHandler);
+router.post('/', authenticate, canAccess, expenseBillUpload, noDoubleSubmit, createExpenseHandler);
 router.get('/:id', authenticate, canAccess, getExpenseHandler);
 router.get('/:id/bill', authenticate, canAccess, getExpenseBillHandler);
 router.patch('/:id', authenticate, canAccess, expenseBillUpload, updateExpenseHandler);
 router.delete('/:id', authenticate, canAccess, deleteExpenseHandler);
 
 router.get('/:id/payments', authenticate, canAccess, listPaymentsHandler);
-router.post('/:id/payments', authenticate, canAccess, addPaymentHandler);
+router.post('/:id/payments', authenticate, canAccess, noDoubleSubmit, addPaymentHandler);
 router.delete('/:id/payments/:paymentId', authenticate, canAccess, deletePaymentHandler);
 
 module.exports = router;

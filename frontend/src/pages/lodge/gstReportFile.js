@@ -25,20 +25,21 @@ import {
 
 // Same Services Accounting Codes the printed bill carries.
 const SAC = { rooms: '996311', food: '996331' };
-const AGAINST_LABEL = { STAY: 'Stay', EVENT: 'Function', FOOD: 'Restaurant' };
+const AGAINST_LABEL = { STAY: 'Stay', EVENT: 'Function', FOOD: 'Restaurant', BAR: 'Bar counter' };
 
 const round2 = (n) => Math.round(n * 100) / 100;
 
 function sumInvoices(list) {
-  const t = { count: list.length, taxable: 0, cgst: 0, sgst: 0, roundOff: 0, total: 0 };
+  const t = { count: list.length, taxable: 0, nonGst: 0, cgst: 0, sgst: 0, roundOff: 0, total: 0 };
   for (const i of list) {
     t.taxable += i.taxableValue;
+    t.nonGst += i.nonGstValue || 0;
     t.cgst += i.cgstAmount;
     t.sgst += i.sgstAmount;
     t.roundOff += i.roundOff;
     t.total += i.totalAmount;
   }
-  for (const k of ['taxable', 'cgst', 'sgst', 'roundOff', 'total']) t[k] = round2(t[k]);
+  for (const k of ['taxable', 'nonGst', 'cgst', 'sgst', 'roundOff', 'total']) t[k] = round2(t[k]);
   return t;
 }
 
@@ -50,8 +51,9 @@ function supplyRows(invoices) {
     { label: 'Functions / venue', sac: '', taxable: 0, cgst: 0, sgst: 0 },
     { label: 'Food', sac: SAC.food, taxable: 0, cgst: 0, sgst: 0 },
     { label: 'Other services', sac: '', taxable: 0, cgst: 0, sgst: 0 },
-    // Bar orders posted to a room bill: the bar's drinks sit in the taxable value, GST is on the dishes only.
-    { label: 'Bar (on room bills)', sac: '', taxable: 0, cgst: 0, sgst: 0 },
+    // Restaurant dishes sold through the bar (counter or room bill). Drinks are
+    // outside GST and are not in this table.
+    { label: 'Bar - food', sac: SAC.food, taxable: 0, cgst: 0, sgst: 0 },
   ];
   for (const i of invoices) {
     const main = rows[i.isEvent ? 1 : 0];
@@ -80,8 +82,9 @@ const REGISTER_COLUMNS = [
   { label: 'Bill date', width: 62 },
   { label: 'Document', width: 70 },
   { label: 'Against', width: 52 },
-  { label: 'Party', width: 190 },
+  { label: 'Party', width: 124 },
   { label: 'Taxable value', width: 80, align: 'right' },
+  { label: 'Non-GST', width: 66, align: 'right' },
   { label: 'CGST', width: 70, align: 'right' },
   { label: 'SGST', width: 70, align: 'right' },
   { label: 'Round off', width: 50, align: 'right' },
@@ -117,24 +120,33 @@ export async function buildGstReportPdf(report) {
 
   layout.note(
     `Every bill issued ${period}, counted by the date on the bill and listed in bill-number order. Taxable value ` +
-      'is the amount with the tax inside it taken out; taxable value + CGST + SGST + round off = billed total on ' +
-      'every row. Voided bills are excluded from every figure and listed separately so the number series is ' +
-      'accounted for. Figures cover stays, functions and restaurant bills together. All amounts in rupees.'
+      'is the GST supply with the tax inside it taken out; non-GST is liquor and drinks (the bar tax stays inside it). ' +
+      'Taxable value + non-GST + CGST + SGST + round off = billed total on every row. Voided bills are excluded from ' +
+      'every figure and listed separately so the number series is accounted for. Figures cover stays, functions, ' +
+      'restaurant, service and bar counter bills. All amounts in rupees.'
   );
   layout.tiles(
     [
       ['Bills issued', totals.count],
       ['Taxable value', formatAmount(totals.taxable)],
+      ['Non-GST supply', formatAmount(totals.nonGst)],
       ['CGST', formatAmount(totals.cgst)],
       ['SGST', formatAmount(totals.sgst)],
       ['Total tax', formatAmount(totals.cgst + totals.sgst)],
       ['Billed total', formatAmount(totals.total)],
     ],
-    6
+    7
   );
 
+  const nonGstBills = invoices.reduce((sum, i) => sum + (i.billingSide === 'NON_GST' ? i.taxableValue : 0), 0);
+  if (nonGstBills > 0) {
+    layout.note(
+      `The taxable value includes ${formatAmount(round2(nonGstBills))} from non-GST bills. Confirm with your accountant how to report it.`
+    );
+  }
+
   // ---- 1. Tax by supply ---------------------------------------------------
-  layout.heading('1. Tax by supply', { subtitle: 'Taxable value and tax, by what was sold' });
+  layout.heading('1. Tax by supply', { subtitle: 'GST supplies only: taxable value and tax, by what was sold' });
   const supplies = supplyRows(invoices);
   layout.table({
     columns: [
@@ -163,6 +175,7 @@ export async function buildGstReportPdf(report) {
     label,
     String(t.count),
     formatAmount(t.taxable),
+    formatAmount(t.nonGst),
     formatAmount(t.cgst),
     formatAmount(t.sgst),
     formatAmount(t.roundOff),
@@ -171,9 +184,10 @@ export async function buildGstReportPdf(report) {
   const docTypes = Object.keys(DOCUMENT_TYPE_LABEL).filter((t) => invoices.some((i) => i.documentType === t));
   layout.table({
     columns: [
-      { label: 'Document', width: 190 },
+      { label: 'Document', width: 100 },
       { label: 'Bills', width: 60, align: 'right' },
       { label: 'Taxable value', width: 120, align: 'right' },
+      { label: 'Non-GST', width: 90, align: 'right' },
       { label: 'CGST', width: 100, align: 'right' },
       { label: 'SGST', width: 100, align: 'right' },
       { label: 'Round off', width: 80, align: 'right' },
@@ -181,7 +195,7 @@ export async function buildGstReportPdf(report) {
     ],
     rows: docTypes.length
       ? docTypes.map((t) => docRow(DOCUMENT_TYPE_LABEL[t], sumInvoices(invoices.filter((i) => i.documentType === t))))
-      : [['No bills issued', '0', ...Array(5).fill(formatAmount(0))]],
+      : [['No bills issued', '0', ...Array(6).fill(formatAmount(0))]],
     totals: docTypes.length > 1 ? docRow('Total', totals) : null,
     fontSize: 8,
     rowHeight: 14,
@@ -208,12 +222,13 @@ export async function buildGstReportPdf(report) {
         AGAINST_LABEL[i.source] || '',
         i.guestName || '—',
         formatAmount(i.taxableValue),
+        formatAmount(i.nonGstValue || 0),
         formatAmount(i.cgstAmount),
         formatAmount(i.sgstAmount),
         formatAmount(i.roundOff),
         formatAmount(i.totalAmount),
       ]),
-      totals: ['Total', '', '', '', '', formatAmount(totals.taxable), formatAmount(totals.cgst), formatAmount(totals.sgst), formatAmount(totals.roundOff), formatAmount(totals.total)],
+      totals: ['Total', '', '', '', '', formatAmount(totals.taxable), formatAmount(totals.nonGst), formatAmount(totals.cgst), formatAmount(totals.sgst), formatAmount(totals.roundOff), formatAmount(totals.total)],
     });
   }
 

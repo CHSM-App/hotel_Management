@@ -6,6 +6,7 @@ import '../../presentation/providers/view_model_provider.dart';
 import '../../widgets/format.dart';
 import '../../widgets/neu.dart';
 import '../theme.dart';
+import 'report_insights.dart';
 import 'report_widgets.dart';
 
 import 'laundry_report_excel.dart' show kLaundryOrderStatusLabel;
@@ -64,9 +65,35 @@ class _Loaded extends StatelessWidget {
           ],
         ),
         const SizedBox(height: AppTheme.s16),
-        CollapsibleRegister(
+        if (hasOtherServices) ...[
+          Text('Guest laundry taken in this period', style: Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height: AppTheme.s8),
+          StatGrid(
+            items: [
+              StatItem(label: 'Orders taken in', value: '${guest.totals.takenIn}'),
+              StatItem(label: 'Pieces', value: '${guest.totals.pieces}'),
+              StatItem(
+                label: 'Handed over',
+                value: formatPrice(guest.totals.handedOverValue),
+                accent: true,
+              ),
+              StatItem(label: 'Still open', value: formatPrice(guest.totals.openValue)),
+              if (guest.totals.vendorCharge > 0)
+                StatItem(label: 'Vendor prices', value: formatPrice(guest.totals.vendorCharge)),
+              StatItem(label: 'Profit', value: formatPrice(guest.totals.profit), accent: guest.totals.profit >= 0),
+            ],
+          ),
+          const SizedBox(height: AppTheme.s8),
+          Text(
+            'Handed over, Still open and Vendor prices are already counted in Other services and on the bills — '
+            'shown here for information only. The vendor price is also logged under the Laundry expense category.',
+            style: Theme.of(context).textTheme.labelSmall?.copyWith(color: AppTheme.muted),
+          ),
+        ],
+        const SizedBox(height: AppTheme.s16),
+        ReportFindings(laundryInsights(report)),
+        ReportDetails(
           title: 'By linen item',
-          initiallyExpanded: true,
           child: linen.byItem.isEmpty
               ? const NeuNotice(
                   icon: Icons.local_laundry_service_outlined,
@@ -99,7 +126,7 @@ class _Loaded extends StatelessWidget {
                 ),
         ),
         const SizedBox(height: AppTheme.s16),
-        CollapsibleRegister(
+        ReportDetails(
           title: 'By who washed it',
           child: linen.byWasher.isEmpty
               ? const NeuNotice(
@@ -131,33 +158,10 @@ class _Loaded extends StatelessWidget {
                 ),
         ),
         if (hasOtherServices) ...[
-          const SizedBox(height: AppTheme.s24),
-          Text('Guest laundry taken in this period', style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: AppTheme.s8),
-          StatGrid(
-            items: [
-              StatItem(label: 'Orders taken in', value: '${guest.totals.takenIn}'),
-              StatItem(label: 'Pieces', value: '${guest.totals.pieces}'),
-              StatItem(
-                label: 'Handed over',
-                value: formatPrice(guest.totals.handedOverValue),
-                accent: true,
-              ),
-              StatItem(label: 'Still open', value: formatPrice(guest.totals.openValue)),
-              if (guest.totals.vendorCharge > 0)
-                StatItem(label: 'Vendor prices', value: formatPrice(guest.totals.vendorCharge)),
-              StatItem(label: 'Profit', value: formatPrice(guest.totals.profit), accent: guest.totals.profit >= 0),
-            ],
-          ),
-          const SizedBox(height: AppTheme.s8),
-          Text(
-            'Handed over, Still open and Vendor prices are already counted in Other services and on the bills — '
-            'shown here for information only. The vendor price is also logged under the Laundry expense category.',
-            style: Theme.of(context).textTheme.labelSmall?.copyWith(color: AppTheme.muted),
-          ),
           if (guest.orders.isNotEmpty) ...[
-            const SizedBox(height: AppTheme.s16),
-            ReportDataTable(
+            ReportDetails(
+              title: 'Guest laundry orders',
+              child: ReportDataTable(
               columns: const [
                 ReportTableColumn('Tag', width: 70),
                 ReportTableColumn('Guest', width: 110),
@@ -169,6 +173,7 @@ class _Loaded extends StatelessWidget {
                 ReportTableColumn('Profit', width: 84, align: TextAlign.right),
               ],
               rows: [for (final o in guest.orders) _orderRow(o)],
+              ),
             ),
           ],
         ],

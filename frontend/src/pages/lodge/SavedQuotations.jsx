@@ -27,7 +27,7 @@ const whenText = (q) =>
 
 /**
  * The home of the Quotations page: every saved quotation, newest first, with a
- * prominent "New quotation" button. Expand a card for its frozen breakdown,
+ * prominent "New quotation" button. Open a card for its frozen breakdown,
  * PDF, WhatsApp, delete and — while still active — Convert to booking (rooms)
  * or Mark as booked (event, restaurant, bar).
  */
@@ -62,13 +62,10 @@ export default function SavedQuotations({ onConvert, onNew, kind = null, kinds =
     return () => clearTimeout(t);
   }, [load]);
 
-  const toggle = async (q) => {
-    if (openId === q.id) {
-      setOpenId(null);
-      return;
-    }
+  const open = async (q) => {
     setOpenId(q.id);
     setDetail(null);
+    setError('');
     setNotice('');
     try {
       setDetail(await apiGet(`/quotations/${q.id}`, { token }));
@@ -127,6 +124,18 @@ export default function SavedQuotations({ onConvert, onNew, kind = null, kinds =
     setBusy(false);
   };
 
+  // Escape closes the quotation, unless the delete question is on top of it.
+  useEffect(() => {
+    if (openId === null || confirmDelete) return undefined;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setOpenId(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [openId, confirmDelete]);
+
+  const opened = items?.find((q) => q.id === openId);
+
   const total = (items || []).reduce((sum, q) => sum + Number(q.total), 0);
   const title = kind ? `${KIND_LABEL[kind]} quotations` : 'Quotations';
 
@@ -152,44 +161,41 @@ export default function SavedQuotations({ onConvert, onNew, kind = null, kinds =
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
-        <div className="saved-quotes__chips">
-          {!kind && kinds.length > 1 && (
-            <div className="saved-quotes__filters" role="tablist" aria-label="Quotation kind">
-              {[{ key: '', label: 'All kinds' }, ...kinds.map((k) => ({ key: k, label: KIND_LABEL[k] }))].map((f) => (
-                <button
-                  key={f.key}
-                  type="button"
-                  role="tab"
-                  aria-selected={kindFilter === f.key}
-                  className={`saved-quotes__filter${kindFilter === f.key ? ' saved-quotes__filter--on' : ''}`}
-                  onClick={() => {
-                    setItems(null);
-                    setKindFilter(f.key);
-                  }}
-                >
-                  {f.label}
-                </button>
+        {!kind && kinds.length > 1 && (
+          <label className="saved-quotes__select">
+            <span className="saved-quotes__label">Quotation type</span>
+            <select
+              value={kindFilter}
+              onChange={(e) => {
+                setItems(null);
+                setKindFilter(e.target.value);
+              }}
+            >
+              <option value="">All kinds</option>
+              {kinds.map((k) => (
+                <option key={k} value={k}>
+                  {KIND_LABEL[k]}
+                </option>
               ))}
-            </div>
-          )}
-          <div className="saved-quotes__filters" role="tablist" aria-label="Status">
+            </select>
+          </label>
+        )}
+        <label className="saved-quotes__select">
+          <span className="saved-quotes__label">Status</span>
+          <select
+            value={filter}
+            onChange={(e) => {
+              setItems(null);
+              setFilter(e.target.value);
+            }}
+          >
             {FILTERS.map((f) => (
-              <button
-                key={f.key}
-                type="button"
-                role="tab"
-                aria-selected={filter === f.key}
-                className={`saved-quotes__filter${filter === f.key ? ' saved-quotes__filter--on' : ''}`}
-                onClick={() => {
-                  setItems(null);
-                  setFilter(f.key);
-                }}
-              >
+              <option key={f.key} value={f.key}>
                 {f.label}
-              </button>
+              </option>
             ))}
-          </div>
-        </div>
+          </select>
+        </label>
       </div>
 
       {error && <div className="form-banner form-banner--error">{error}</div>}
@@ -223,9 +229,9 @@ export default function SavedQuotations({ onConvert, onNew, kind = null, kinds =
         {items?.map((q) => (
           <div
             key={q.id}
-            className={`saved-quotes__card saved-quotes__card--${q.status.toLowerCase()}${openId === q.id ? ' saved-quotes__card--open' : ''}`}
+            className={`saved-quotes__card saved-quotes__card--${q.status.toLowerCase()}`}
           >
-            <button type="button" className="saved-quotes__head" onClick={() => toggle(q)} aria-expanded={openId === q.id}>
+            <button type="button" className="saved-quotes__head" onClick={() => open(q)} aria-haspopup="dialog">
               <span className={`saved-quotes__badge saved-quotes__badge--${q.kind.toLowerCase()}`}>
                 <KindIcon kind={q.kind} size={22} />
               </span>
@@ -248,79 +254,101 @@ export default function SavedQuotations({ onConvert, onNew, kind = null, kinds =
               </span>
             </button>
 
-            {openId === q.id && (
-              <div className="saved-quotes__body">
-                {!detail || detail.id !== q.id ? (
-                  <div className="dash-state">Loading…</div>
-                ) : (
-                  <>
-                    {q.status === 'EXPIRED' && (
-                      <p className="saved-quotes__note">
-                        {q.kind === 'ROOM'
-                          ? 'Expired — its check-in date has passed. The prices below are as quoted.'
-                          : 'Expired — the prices below are as quoted and may have changed.'}
-                      </p>
-                    )}
-                    {detail.kind !== 'ROOM' && <OtherLines detail={detail} />}
-                    {(detail.rooms || []).map((r) => (
-                      <div className="saved-quotes__room" key={`${r.roomId}-${r.fromDate}`}>
-                        <div className="saved-quotes__room-title">
-                          Room {r.roomNumber}
-                          {r.categoryName ? ` · ${r.categoryName}` : ''}
-                          <small>
-                            {day(r.fromDate)} → {day(r.toDate)} · {r.result.nightCount} night
-                            {r.result.nightCount === 1 ? '' : 's'}
-                          </small>
-                        </div>
-                        {r.result.lines.map((line) => (
-                          <div className="saved-quotes__line" key={line.label}>
-                            <span>{line.label}</span>
-                            <span>{formatPrice(line.amount)}</span>
-                          </div>
-                        ))}
-                        <div className="saved-quotes__line saved-quotes__line--total">
-                          <span>Room total</span>
-                          <span>{formatPrice(r.result.total)}</span>
-                        </div>
-                      </div>
-                    ))}
-                    <div className="saved-quotes__grand">
-                      <span>Grand total</span>
-                      <strong>{formatPrice(detail.total)}</strong>
-                    </div>
-                    <div className="saved-quotes__actions">
-                      {q.status === 'ACTIVE' && q.kind === 'ROOM' && (
-                        <button type="button" className="btn-accent" disabled={busy} onClick={() => onConvert?.(detail)}>
-                          Convert to booking
-                        </button>
-                      )}
-                      {q.status === 'ACTIVE' && q.kind !== 'ROOM' && (
-                        <button type="button" className="btn-accent" disabled={busy} onClick={() => markBooked(detail)}>
-                          Mark as booked
-                        </button>
-                      )}
-                      <button type="button" className="btn-whatsapp" disabled={busy} onClick={() => whatsApp(detail)}>
-                        {busy ? 'Preparing…' : 'Send on WhatsApp'}
-                      </button>
-                      <button type="button" className="btn-secondary" disabled={busy} onClick={() => download(detail)}>
-                        Download PDF
-                      </button>
-                      <button
-                        type="button"
-                        className="btn-secondary saved-quotes__delete"
-                        disabled={busy}
-                        onClick={() => setConfirmDelete(q)}
-                      >
-                        Delete
-                      </button>
-                    </div>
-                  </>
-                )}
-              </div>
-            )}
           </div>
         ))}
       </div>
+
+      {opened && (
+        <div
+          className="glass-backdrop saved-quotes__backdrop"
+          onClick={(e) => e.target === e.currentTarget && setOpenId(null)}
+        >
+          <div className="glass-panel saved-quotes__modal" role="dialog" aria-modal="true" aria-labelledby="saved-quote-title">
+            <div className="saved-quotes__modal-head">
+              <div>
+                <h3 id="saved-quote-title">{opened.guestName || 'Walk-in enquiry'}</h3>
+                <small>
+                  {KIND_LABEL[opened.kind]} · {opened.referenceCode}
+                  {opened.guestPhone ? ` · ${opened.guestPhone}` : ''}
+                </small>
+              </div>
+              <button type="button" className="saved-quotes__close" aria-label="Close" autoFocus onClick={() => setOpenId(null)}>
+                ×
+              </button>
+            </div>
+            <div className="saved-quotes__body">
+              {error && <div className="form-banner form-banner--error">{error}</div>}
+              {notice && <div className="form-banner">{notice}</div>}
+              {!detail || detail.id !== opened.id ? (
+                <div className="dash-state">Loading…</div>
+              ) : (
+                <>
+                  {opened.status === 'EXPIRED' && (
+                    <p className="saved-quotes__note">
+                      {opened.kind === 'ROOM'
+                        ? 'Expired — its check-in date has passed. The prices below are as quoted.'
+                        : 'Expired — the prices below are as quoted and may have changed.'}
+                    </p>
+                  )}
+                  {detail.kind !== 'ROOM' && <OtherLines detail={detail} />}
+                  {(detail.rooms || []).map((r) => (
+                    <div className="saved-quotes__room" key={`${r.roomId}-${r.fromDate}`}>
+                      <div className="saved-quotes__room-title">
+                        Room {r.roomNumber}
+                        {r.categoryName ? ` · ${r.categoryName}` : ''}
+                        <small>
+                          {day(r.fromDate)} → {day(r.toDate)} · {r.result.nightCount} night
+                          {r.result.nightCount === 1 ? '' : 's'}
+                        </small>
+                      </div>
+                      {r.result.lines.map((line) => (
+                        <div className="saved-quotes__line" key={line.label}>
+                          <span>{line.label}</span>
+                          <span>{formatPrice(line.amount)}</span>
+                        </div>
+                      ))}
+                      <div className="saved-quotes__line saved-quotes__line--total">
+                        <span>Room total</span>
+                        <span>{formatPrice(r.result.total)}</span>
+                      </div>
+                    </div>
+                  ))}
+                  <div className="saved-quotes__grand">
+                    <span>Grand total</span>
+                    <strong>{formatPrice(detail.total)}</strong>
+                  </div>
+                  <div className="saved-quotes__actions">
+                    <button
+                      type="button"
+                      className="btn-secondary saved-quotes__delete"
+                      disabled={busy}
+                      onClick={() => setConfirmDelete(opened)}
+                    >
+                      Delete
+                    </button>
+                    <button type="button" className="btn-secondary" disabled={busy} onClick={() => download(detail)}>
+                      Download PDF
+                    </button>
+                    <button type="button" className="btn-whatsapp" disabled={busy} onClick={() => whatsApp(detail)}>
+                      {busy ? 'Preparing…' : 'Send on WhatsApp'}
+                    </button>
+                    {opened.status === 'ACTIVE' && opened.kind === 'ROOM' && (
+                      <button type="button" className="btn-accent" disabled={busy} onClick={() => onConvert?.(detail)}>
+                        Convert to booking
+                      </button>
+                    )}
+                    {opened.status === 'ACTIVE' && opened.kind !== 'ROOM' && (
+                      <button type="button" className="btn-accent" disabled={busy} onClick={() => markBooked(detail)}>
+                        Mark as booked
+                      </button>
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {confirmDelete && (
         <ConfirmDialog

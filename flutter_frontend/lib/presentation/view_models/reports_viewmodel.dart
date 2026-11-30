@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../domain/models/asset.dart';
 import '../../domain/models/expense.dart';
 import '../../domain/models/income.dart';
-import '../../domain/models/invoice.dart';
 import '../../domain/models/report.dart';
 import '../../domain/usecase/assets_usecase.dart';
 import '../../domain/usecase/billing_usecase.dart';
@@ -65,7 +64,6 @@ class ReportsState {
   final AsyncValue<List<Expense>>? expensesReport;
   final AsyncValue<List<IncomeEntry>>? incomeReport;
   final AsyncValue<AssetsReportData>? assetsReport;
-  final AsyncValue<List<Invoice>>? billsReport;
 
   const ReportsState({
     required this.fromDate,
@@ -85,7 +83,6 @@ class ReportsState {
     this.expensesReport,
     this.incomeReport,
     this.assetsReport,
-    this.billsReport,
   });
 
   bool get validRange => fromDate.isNotEmpty && toDate.isNotEmpty && toDate.compareTo(fromDate) >= 0;
@@ -108,7 +105,6 @@ class ReportsState {
     AsyncValue<List<Expense>>? expensesReport,
     AsyncValue<List<IncomeEntry>>? incomeReport,
     AsyncValue<AssetsReportData>? assetsReport,
-    AsyncValue<List<Invoice>>? billsReport,
   }) => ReportsState(
     fromDate: fromDate ?? this.fromDate,
     toDate: toDate ?? this.toDate,
@@ -127,7 +123,6 @@ class ReportsState {
     expensesReport: expensesReport ?? this.expensesReport,
     incomeReport: incomeReport ?? this.incomeReport,
     assetsReport: assetsReport ?? this.assetsReport,
-    billsReport: billsReport ?? this.billsReport,
   );
 }
 
@@ -207,13 +202,11 @@ class ReportsViewModel extends StateNotifier<ReportsState> {
       expensesReport: const AsyncValue.loading(),
       incomeReport: const AsyncValue.loading(),
       assetsReport: const AsyncValue.loading(),
-      billsReport: const AsyncValue.loading(),
     );
     await Future.wait([
       _loadExpensesReport(),
       _loadIncomeReport(),
       _loadAssetsReport(),
-      _loadBillsReport(),
     ]);
   }
 
@@ -377,15 +370,6 @@ class ReportsViewModel extends StateNotifier<ReportsState> {
       state = state.copyWith(incomeReport: AsyncValue.data(income));
     } catch (e, st) {
       state = state.copyWith(incomeReport: AsyncValue.error(RoomsViewModel.messageFor(e), st));
-    }
-  }
-
-  Future<void> _loadBillsReport() async {
-    try {
-      final invoices = await billingUsecase.invoices();
-      state = state.copyWith(billsReport: AsyncValue.data(invoices));
-    } catch (e, st) {
-      state = state.copyWith(billsReport: AsyncValue.error(RoomsViewModel.messageFor(e), st));
     }
   }
 

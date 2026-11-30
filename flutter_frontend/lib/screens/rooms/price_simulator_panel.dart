@@ -235,8 +235,9 @@ class _PriceSimulatorPanelState extends ConsumerState<PriceSimulatorPanel> {
   }
 
   Future<void> _pickDate(_SimRoom sim, {required bool from, BuildContext? anchor}) async {
-    final earliest = DateTime.now().subtract(const Duration(days: 365));
-    final firstDate = from ? earliest : sim.fromDate;
+    final today = DateUtils.dateOnly(DateTime.now());
+    // No past dates; checkout is at least the day after check-in.
+    final firstDate = from ? today : _addDays(sim.fromDate, 1);
     var initialDate = from ? sim.fromDate : sim.toDate;
     if (initialDate.isBefore(firstDate)) initialDate = firstDate;
     final picked = await showAppDatePicker(

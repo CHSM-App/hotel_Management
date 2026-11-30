@@ -8,10 +8,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:printing/printing.dart';
 
 import '../../domain/models/booking.dart';
-import '../../domain/models/booking_edit.dart';
 import '../../domain/models/invoice.dart';
 import '../../presentation/providers/usecase_provider.dart';
 import '../../presentation/providers/view_model_provider.dart';
+import '../../widgets/adaptive_grid.dart';
 import '../../widgets/format.dart';
 import '../../widgets/neu.dart';
 import '../billing/bill_pdf.dart';
@@ -284,15 +284,19 @@ class _BookingDetailScreenState extends ConsumerState<BookingDetailScreen> {
                     final services = booking.serviceUsages.isEmpty
                         ? null
                         : _ServicesSection(usages: booking.serviceUsages);
+                    final footer = _footer(booking);
+                    // A checked-out stay's one action ("Edit billed stay")
+                    // belongs with its bill, under Download and Share.
+                    final inBill = booking.invoice != null &&
+                        !widget.readOnly &&
+                        booking.status == 'CHECKED_OUT';
+                    final actions = inBill ? null : footer;
                     final bill = booking.invoice == null
                         ? null
-                        : _BillSection(invoice: booking.invoice!);
-
-                    // Reloads with the stay: a new Booking object is a new key.
-                    final history = _EditHistorySection(
-                      key: ObjectKey(booking),
-                      bookingId: widget.bookingId,
-                    );
+                        : _BillSection(
+                            invoice: booking.invoice!,
+                            below: inBill ? footer : null,
+                          );
 
                     const gap = SizedBox(height: AppTheme.s8);
                     Widget stack(List<Widget?> items) => Column(
@@ -305,55 +309,47 @@ class _BookingDetailScreenState extends ConsumerState<BookingDetailScreen> {
                       ],
                     );
 
+                    // Both are usually short, so they share a row wherever
+                    // there is more than a phone's width.
+                    final Widget extras = wide
+                        ? Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(child: advance),
+                              const SizedBox(width: AppTheme.s12),
+                              Expanded(child: vehicles),
+                            ],
+                          )
+                        : stack([advance, vehicles]);
+
+                    // Left is what happened on the stay; right is what to do
+                    // next. Once billed, the bill is the answer to "what is
+                    // owed", so it gets the right side to itself and the
+                    // charges behind it join the stay.
+                    final billed = bill != null;
+                    final left = <Widget?>[
+                      stay,
+                      guest,
+                      extras,
+                      if (billed) ...[charges, food, services],
+                    ];
+                    final right = <Widget?>[
+                      if (!billed) charges,
+                      actions,
+                      if (!billed) ...[food, services],
+                      bill,
+                    ];
+
                     final Widget sections = split
                         ? Row(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Expanded(
-                                flex: 3,
-                                child: stack([stay, guest, vehicles]),
-                              ),
+                              Expanded(flex: 3, child: stack(left)),
                               const SizedBox(width: AppTheme.s12),
-                              Expanded(
-                                flex: 2,
-                                child: stack([advance, charges, food, services, bill, history]),
-                              ),
+                              Expanded(flex: 2, child: stack(right)),
                             ],
                           )
-                        : Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              stay,
-                              gap,
-                              guest,
-                              gap,
-                              // Side by side above a phone's own width, the
-                              // way the web panel pairs them — both are
-                              // usually short, and stacked they push the
-                              // money section further down than either
-                              // earns.
-                              wide
-                                  ? Row(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        Expanded(child: advance),
-                                        const SizedBox(width: AppTheme.s12),
-                                        Expanded(child: vehicles),
-                                      ],
-                                    )
-                                  : Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [advance, gap, vehicles],
-                                    ),
-                              gap,
-                              charges,
-                              if (food != null) ...[gap, food],
-                              if (services != null) ...[gap, services],
-                              if (bill != null) ...[gap, bill],
-                              gap,
-                              history,
-                            ],
-                          );
+                        : stack([...left, ...right]);
 
                     return ListView(
                       padding: EdgeInsets.fromLTRB(
@@ -370,83 +366,54 @@ class _BookingDetailScreenState extends ConsumerState<BookingDetailScreen> {
                         _TopBar(booking: booking),
                         const SizedBox(height: AppTheme.s8),
                         sections,
-                        if (widget.readOnly && widget.onIssueBill != null) ...[
-                          const SizedBox(height: AppTheme.s12),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: NeuButton(
-                                  expand: true,
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: AppTheme.s12,
-                                    vertical: 13,
-                                  ),
-                                  onPressed: () => Navigator.of(context).pop(),
-                                  child: const Text('Close'),
-                                ),
-                              ),
-                              const SizedBox(width: AppTheme.s8),
-                              Expanded(
-                                child: NeuButton(
-                                  primary: true,
-                                  expand: true,
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: AppTheme.s12,
-                                    vertical: 13,
-                                  ),
-                                  onPressed: widget.onIssueBill,
-                                  child: const Text('Issue bill'),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                        if (!widget.readOnly &&
-                            (booking.status == 'BOOKED' ||
-                                booking.status == 'CHECKED_IN')) ...[
-                          const SizedBox(height: AppTheme.s12),
-                          // Buttons keep a sensible width on a wide window.
-                          Align(
-                            alignment: Alignment.centerLeft,
-                            child: ConstrainedBox(
-                              constraints: BoxConstraints(
-                                maxWidth: split ? 640 : double.infinity,
-                              ),
-                              child: _actions(booking),
-                            ),
-                          ),
-                        ],
-                        // A checked-out, billed stay has no other actions, but
-                        // its dates can still be corrected where the property
-                        // allows it (the invoice is restated in place).
-                        if (!widget.readOnly && _canReviseBilled(booking)) ...[
-                          const SizedBox(height: AppTheme.s12),
-                          Align(
-                            alignment: Alignment.centerLeft,
-                            child: ConstrainedBox(
-                              constraints: BoxConstraints(
-                                maxWidth: split ? 320 : double.infinity,
-                              ),
-                              child: NeuButton(
-                                primary: true,
-                                color: AppTheme.sidebarBrand,
-                                expand: true,
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: AppTheme.s12,
-                                  vertical: 13,
-                                ),
-                                onPressed: _openEdit,
-                                child: const Text('Edit billed stay'),
-                              ),
-                            ),
-                          ),
-                        ],
                       ],
                     );
                   },
                 ),
               ),
       ),
+    );
+  }
+
+  /// The buttons under the price breakdown, or null when this stay has none.
+  Widget? _footer(Booking booking) {
+    const padding = EdgeInsets.symmetric(horizontal: AppTheme.s12, vertical: 13);
+    if (widget.readOnly) {
+      if (widget.onIssueBill == null) return null;
+      return Row(
+        children: [
+          Expanded(
+            child: NeuButton(
+              expand: true,
+              padding: padding,
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('Close'),
+            ),
+          ),
+          const SizedBox(width: AppTheme.s8),
+          Expanded(
+            child: NeuButton(
+              primary: true,
+              expand: true,
+              padding: padding,
+              onPressed: widget.onIssueBill,
+              child: const Text('Issue bill'),
+            ),
+          ),
+        ],
+      );
+    }
+    if (booking.status == 'BOOKED' || booking.status == 'CHECKED_IN') return _actions(booking);
+    // A checked-out, billed stay has no other actions, but its dates can still
+    // be corrected where the property allows it (the invoice is restated).
+    if (!_canReviseBilled(booking)) return null;
+    return NeuButton(
+      primary: true,
+      color: AppTheme.sidebarBrand,
+      expand: true,
+      padding: padding,
+      onPressed: _openEdit,
+      child: const Text('Edit billed stay'),
     );
   }
 
@@ -1224,6 +1191,8 @@ class _GuestSection extends StatelessWidget {
               ],
             ),
           ),
+          const SizedBox(height: AppTheme.s8),
+          AdaptiveGrid(minTileWidth: 300, spacing: AppTheme.s8, children: [
           _PersonRow(
             name: (booking.guestName ?? '').trim().isEmpty
                 ? 'Guest'
@@ -1251,6 +1220,7 @@ class _GuestSection extends StatelessWidget {
                   ? () => onViewGuestIdProof(g)
                   : null,
             ),
+          ]),
         ],
       ),
     );
@@ -1309,7 +1279,6 @@ class _PersonRow extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       width: double.infinity,
-      margin: const EdgeInsets.only(top: 6),
       padding: const EdgeInsets.symmetric(
         horizontal: AppTheme.s12,
         vertical: 10,
@@ -1319,7 +1288,7 @@ class _PersonRow extends StatelessWidget {
         borderRadius: BorderRadius.circular(10),
       ),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Container(
             width: 30,
@@ -1544,7 +1513,9 @@ class _VehiclesSection extends StatelessWidget {
       title: 'Vehicles',
       child: booking.vehicles.isEmpty
           ? const _EmptyBox(message: 'None on file.')
-          : Column(
+          : AdaptiveGrid(
+              minTileWidth: 220,
+              spacing: AppTheme.s8,
               children: [
                 for (final v in booking.vehicles)
                   _PersonRow(
@@ -2241,7 +2212,10 @@ class _StatusChip extends StatelessWidget {
 class _BillSection extends StatefulWidget {
   final Invoice invoice;
 
-  const _BillSection({required this.invoice});
+  /// Drawn right under the Download and Share row.
+  final Widget? below;
+
+  const _BillSection({required this.invoice, this.below});
 
   @override
   State<_BillSection> createState() => _BillSectionState();
@@ -2277,43 +2251,15 @@ class _BillSectionState extends State<_BillSection> {
   @override
   Widget build(BuildContext context) {
     final invoice = _invoice;
-    return Column(
+    return _Section(
+      number: 6,
+      icon: Icons.receipt_long_rounded,
+      title: '${kDocumentLabels[invoice.documentType] ?? 'Bill'} '
+          '${invoice.invoiceNumber ?? ''}',
+      trailing: invoice.isVoid ? const _StatusChip(label: 'VOID', color: AppTheme.danger) : null,
+      child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            const Icon(Icons.receipt_long_rounded, color: AppTheme.accent, size: 18),
-            const SizedBox(width: 6),
-            Text(
-              '${kDocumentLabels[invoice.documentType] ?? 'Bill'} '
-              '${invoice.invoiceNumber ?? ''}',
-              style: const TextStyle(
-                color: AppTheme.heading,
-                fontSize: 13,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            if (invoice.isVoid) ...[
-              const SizedBox(width: AppTheme.s8),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                decoration: BoxDecoration(
-                  color: AppTheme.danger.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: const Text(
-                  'VOID',
-                  style: TextStyle(
-                    color: AppTheme.danger,
-                    fontSize: 10,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-            ],
-          ],
-        ),
-        const SizedBox(height: AppTheme.s8),
         Container(
           width: double.infinity,
           padding: const EdgeInsets.all(AppTheme.s16),
@@ -2371,25 +2317,6 @@ class _BillSectionState extends State<_BillSection> {
         ),
 
         const SizedBox(height: AppTheme.s12),
-        Container(
-          height: 480,
-          decoration: BoxDecoration(
-            border: Border.all(color: AppTheme.border),
-            borderRadius: BorderRadius.circular(12),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: PdfPreview(
-            key: ValueKey(invoice.id),
-            build: (format) => BillPdf.build(invoice),
-            canChangePageFormat: false,
-            canChangeOrientation: false,
-            canDebug: false,
-            useActions: false,
-            pdfFileName: '${invoice.invoiceNumber ?? invoice.id}.pdf',
-          ),
-        ),
-
-        const SizedBox(height: AppTheme.s12),
         Row(
           children: [
             Expanded(
@@ -2436,6 +2363,31 @@ class _BillSectionState extends State<_BillSection> {
               style: const TextStyle(color: AppTheme.danger, fontSize: 12),
             ),
           ),
+        if (widget.below != null) ...[
+          const SizedBox(height: AppTheme.s8),
+          widget.below!,
+        ],
+
+        const SizedBox(height: AppTheme.s12),
+        LayoutBuilder(
+          builder: (context, c) => Container(
+            height: (c.maxWidth * 1.414).clamp(360.0, 820.0),
+            decoration: BoxDecoration(
+              border: Border.all(color: AppTheme.border),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: PdfPreview(
+              key: ValueKey(invoice.id),
+              build: (format) => BillPdf.build(invoice),
+              canChangePageFormat: false,
+              canChangeOrientation: false,
+              canDebug: false,
+              useActions: false,
+              pdfFileName: '${invoice.invoiceNumber ?? invoice.id}.pdf',
+            ),
+          ),
+        ),
 
         const SizedBox(height: AppTheme.s8),
         Text(
@@ -2443,6 +2395,7 @@ class _BillSectionState extends State<_BillSection> {
           style: Theme.of(context).textTheme.bodySmall,
         ),
       ],
+      ),
     );
   }
 }
@@ -2567,12 +2520,14 @@ class _Section extends StatelessWidget {
   final IconData icon;
   final String title;
   final Widget child;
+  final Widget? trailing;
 
   const _Section({
     required this.number,
     required this.icon,
     required this.title,
     required this.child,
+    this.trailing,
   });
 
   @override
@@ -2624,6 +2579,7 @@ class _Section extends StatelessWidget {
                   ),
                 ),
               ),
+              ?trailing,
             ],
           ),
           const SizedBox(height: 10),
@@ -2649,13 +2605,15 @@ class _FactBox extends StatelessWidget {
       child: LayoutBuilder(
         builder: (context, c) {
           const gap = AppTheme.s12;
-          final half = (c.maxWidth - gap) / 2;
+          final columns = c.maxWidth >= 560 ? 4 : 2;
+          // Floored so rounding can never push the last one to a new line.
+          final cell = ((c.maxWidth - gap * (columns - 1)) / columns).floorToDouble();
           return Wrap(
             spacing: gap,
             runSpacing: 8,
             children: [
               for (final f in facts)
-                SizedBox(width: f.wide ? c.maxWidth : half, child: f),
+                SizedBox(width: f.wide ? c.maxWidth : cell, child: f),
             ],
           );
         },
@@ -2737,77 +2695,4 @@ class _EmptyBox extends StatelessWidget {
       ),
     );
   }
-}
-
-
-/// Who edited this stay, from which device, and what moved. Loads itself and
-/// shows nothing for a stay that was never edited (or if the log can't load).
-class _EditHistorySection extends ConsumerStatefulWidget {
-  final int bookingId;
-
-  const _EditHistorySection({super.key, required this.bookingId});
-
-  @override
-  ConsumerState<_EditHistorySection> createState() => _EditHistorySectionState();
-}
-
-class _EditHistorySectionState extends ConsumerState<_EditHistorySection> {
-  late final Future<List<BookingEdit>> _edits = ref
-      .read(bookingUsecaseProvider)
-      .bookingEdits(widget.bookingId)
-      .catchError((_) => <BookingEdit>[]);
-
-  @override
-  Widget build(BuildContext context) => FutureBuilder<List<BookingEdit>>(
-    future: _edits,
-    builder: (context, snap) {
-      final edits = snap.data ?? const <BookingEdit>[];
-      if (edits.isEmpty) return const SizedBox.shrink();
-      return NeuCard(
-        padding: const EdgeInsets.all(AppTheme.s12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Edit history',
-              style: TextStyle(
-                color: AppTheme.heading,
-                fontWeight: FontWeight.w700,
-                fontSize: 14,
-              ),
-            ),
-            for (final e in edits) ...[
-              const Divider(height: AppTheme.s16),
-              Text(
-                '${e.isCancel ? 'Cancelled' : 'Edited'} by '
-                '${e.userName ?? 'unknown'}'
-                '${e.role == null ? '' : ' (${e.role})'}',
-                style: const TextStyle(
-                  color: AppTheme.heading,
-                  fontWeight: FontWeight.w700,
-                  fontSize: 13,
-                ),
-              ),
-              Text(
-                [
-                  if (e.at != null) formatDateTime(e.at!.toIso8601String()),
-                  if (e.device != null) e.device!,
-                  if (e.ip != null) e.ip!,
-                ].join(' · '),
-                style: const TextStyle(color: AppTheme.muted, fontSize: 12),
-              ),
-              for (final c in e.changes)
-                Padding(
-                  padding: const EdgeInsets.only(top: 2),
-                  child: Text(
-                    '${c.field}: ${c.from ?? '—'} → ${c.to ?? '—'}',
-                    style: const TextStyle(color: AppTheme.heading, fontSize: 13),
-                  ),
-                ),
-            ],
-          ],
-        ),
-      );
-    },
-  );
 }

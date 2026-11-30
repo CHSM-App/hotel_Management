@@ -1,0 +1,331 @@
+/* Kitchen queue cards (restaurant). Where the order came from is the loudest thing on the
+   card: a solid band with an icon and the name. Colour is never the only signal. */
+.kds-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr));
+  align-items: start;
+  gap: 10px;
+}
+
+.kds {
+  --src: #0b2e5c;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  background: var(--surface);
+  border: 1px solid var(--edge, var(--border));
+  border-radius: 12px;
+  box-shadow: var(--shadow-card);
+}
+
+
+/* ---- source band ---- */
+.kds__from {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 10px;
+  background: var(--src);
+  color: #fff;
+}
+.kds__from svg { flex: none; }
+.kds__from > svg { width: 18px; height: 18px; }
+.kds__place {
+  flex: 1;
+  min-width: 0;
+  font-size: 15px;
+  font-weight: 800;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+.kds__time {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #fff;
+  color: #16212e;
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.kds__time--late { background: #fde4e1; color: #9f1c12; }
+
+/* ---- who and what state ---- */
+.kds__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 10px 0;
+}
+.kds__no {
+  font-size: 17px;
+  font-weight: 800;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.kds__status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.kds__status::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.kds__status--pending { background: #fdecea; color: #9f1c12; }
+.kds__status--queued { background: #fdf4d8; color: #7a5200; }
+.kds__status--preparing { background: #e8f0fb; color: #1e4a85; }
+.kds__status--ready { background: #e4f6ea; color: #0d6b33; }
+.kds__status--delivered,
+.kds__status--cancelled { background: #eef1f4; color: #475569; }
+
+.kds__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 2px 10px 6px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.kds__meta .order-customer {
+  display: inline;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+/* ---- progress while cooking ---- */
+.kds__progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px 6px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text);
+  white-space: nowrap;
+}
+.kds__progress progress {
+  flex: 1;
+  min-width: 0;
+  height: 6px;
+  accent-color: #0d6b33;
+}
+
+/* ---- dishes ---- */
+.kds__items {
+  list-style: none;
+  margin: 0;
+  padding: 0 10px;
+  border-top: 1px solid var(--border);
+}
+.kds__course {
+  padding: 5px 0 0;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.kds__item + .kds__item { border-top: 1px dashed var(--border); }
+.kds__row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
+  padding: 3px 0;
+}
+label.kds__row { min-height: 40px; cursor: pointer; }
+label.kds__row:hover { background: #f4f7fb; }
+.kds__row input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  accent-color: #0d6b33;
+  cursor: pointer;
+}
+.kds__qty {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  min-width: 28px;
+  height: 22px;
+  padding: 0 5px;
+  border-radius: 7px;
+  background: #eef1f6;
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.kds__name {
+  flex: 1;
+  min-width: 0;
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.kds__name small { font-size: 12px; font-weight: 500; color: var(--text-muted); }
+.kds__price {
+  flex: none;
+  font-size: 12px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.kds__done {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #e4f6ea;
+  color: #0d6b33;
+  font-size: 12px;
+  font-weight: 700;
+}
+.kds__row--ready .kds__name { color: var(--text-muted); text-decoration: line-through; }
+
+.kds__note {
+  margin: 5px 10px 0;
+  padding: 5px 6px;
+  border: 1px solid #e8c766;
+  border-radius: 8px;
+  background: #fff6d6;
+  color: #5c3d00;
+  font-size: 12.5px;
+  line-height: 1.3;
+}
+
+/* ---- total and actions ---- */
+.kds__foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+  margin: 4px 10px 0;
+  padding-top: 5px;
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+.kds__foot b { font-size: 15px; color: var(--ink); font-variant-numeric: tabular-nums; }
+.kds__hint { margin: 5px 10px 0; font-size: 12px; color: var(--text-muted); }
+
+.kds__actions {
+  /* Icon buttons share one row; the main action is wider. */
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px 10px 8px;
+}
+.kds__btn {
+  display: inline-grid;
+  place-items: center;
+  flex: 1 1 36px;
+  min-height: 38px;
+  padding: 5px 6px;
+  border: 1px solid #c9d3df;
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.2;
+  cursor: pointer;
+  transition: background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease;
+}
+.kds__btn:hover:not(:disabled) { background: #eef3fa; border-color: var(--brand); }
+.kds__btn--main {
+  flex: 2 1 60px;
+  border-color: var(--brand);
+  background: var(--brand);
+  color: #fff;
+  font-size: 13.5px;
+}
+.kds__btn--main:hover:not(:disabled) { background: var(--brand-ink); }
+.kds__btn--danger { color: #9f1c12; border-color: #eccbc7; }
+.kds__btn--danger:hover:not(:disabled) { background: #fdecea; border-color: #9f1c12; }
+.kds__btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.kds__btn svg { width: 20px; height: 20px; }
+/* Fingers need more room than a mouse pointer. */
+@media (pointer: coarse) {
+  .kds__btn { min-height: 44px; }
+  label.kds__row { min-height: 44px; }
+}
+
+.kds__btn:focus-visible,
+.kds__row input:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .kds__btn { transition: none; }
+}
+
+/* ---- Minimal colour: navy for the source band and main button; the only other colour is a
+   faint status tint with a matching edge. Status pill, chips and buttons stay neutral. ---- */
+.kds--is-pending { --edge: #ecccc6; background: #fdf2f0; }
+.kds--is-queued { --edge: #e8d9a4; background: #fdf8e7; }
+.kds--is-preparing { --edge: #c8d6e8; background: #eef3fa; }
+.kds--is-ready { --edge: #b5dec5; background: #ebf8ef; }
+.kds--is-delivered,
+.kds--is-cancelled { --edge: #dfe4e8; background: #f5f7f8; }
+
+.kds .kds__qty { background: #fff; }
+.kds .kds__status { background: #fff; color: var(--ink); border-color: var(--edge, var(--border)); }
+.kds .kds__status::before { display: none; }
+.kds .kds__done { padding: 0; background: none; color: var(--text-muted); }
+.kds .kds__progress progress { appearance: none; -webkit-appearance: none; border: 0; border-radius: 99px; overflow: hidden; background: #d3dbe6; }
+.kds .kds__progress progress::-webkit-progress-bar { background: #d3dbe6; }
+.kds .kds__progress progress::-webkit-progress-value { background: var(--brand); }
+.kds .kds__progress progress::-moz-progress-bar { background: var(--brand); }
+.kds .kds__row input { accent-color: var(--brand); }
+.kds .kds__note { border-color: var(--edge, var(--border)); background: #fff; color: var(--ink); }
+.kds .kds__btn--danger { border-color: #c9d3df; }
+.kds label.kds__row:hover { background: rgba(255, 255, 255, 0.6); }
+
+/* ---- Bar open orders use these cards too: per-line Deliver / remove buttons ---- */
+.kds__mini {
+  flex: none;
+  min-width: 32px;
+  min-height: 30px;
+  padding: 3px 9px;
+  border: 1px solid #c9d3df;
+  border-radius: 7px;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.kds__mini:disabled { opacity: 0.5; cursor: not-allowed; }
+.kds__mini--x { color: #9f1c12; }
+.kds__mini:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+/* Armed: the next click really cancels or removes. */
+.kds .kds__btn.is-confirm,
+.kds .kds__mini.is-confirm { background: #9f1c12; border-color: #9f1c12; color: #fff; }
+.kds .order-customer .bar-link { margin-left: 6px; }
+.kds .bar-oc__room { margin-top: 6px; }
+@media (pointer: coarse) {
+  .kds__mini { min-width: 40px; min-height: 40px; }
+}

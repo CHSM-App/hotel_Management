@@ -6,6 +6,7 @@ import '../../presentation/providers/view_model_provider.dart';
 import '../../widgets/format.dart';
 import '../../widgets/neu.dart';
 import '../theme.dart';
+import 'report_insights.dart';
 import 'report_widgets.dart';
 
 /// Other services register — pool, gaming, guest laundry and anything else
@@ -57,29 +58,15 @@ class _Loaded extends StatelessWidget {
           ],
         ),
         const SizedBox(height: AppTheme.s16),
-        CollapsibleRegister(
-          title: 'By service',
-          initiallyExpanded: true,
-          child: report.byService.isEmpty
-              ? const NeuNotice(
-                  icon: Icons.room_service_outlined,
-                  message: 'No services used in this period.',
-                )
-              : ReportDataTable(
-                  columns: const [
-                    ReportTableColumn('Service', width: 120),
-                    ReportTableColumn('Uses', width: 60, align: TextAlign.right),
-                    ReportTableColumn('Quantity', width: 90, align: TextAlign.right),
-                    ReportTableColumn('Value', width: 90, align: TextAlign.right),
-                  ],
-                  rows: [
-                    for (final s in report.byService)
-                      [s.serviceName, '${s.uses}', '${s.quantity}', formatPrice(s.value)],
-                  ],
-                ),
-        ),
+        ReportFindings(serviceInsights(report)),
+        if (report.byService.isNotEmpty)
+          ReportBarList(
+            title: 'Value by service',
+            rows: [for (final s in report.byService.take(8)) ('${s.serviceName} · ${s.uses} uses', s.value)],
+            formatValue: formatPrice,
+          ),
         const SizedBox(height: AppTheme.s16),
-        CollapsibleRegister(
+        ReportDetails(
           title: 'Every use',
           child: report.usages.isEmpty
               ? const NeuNotice(

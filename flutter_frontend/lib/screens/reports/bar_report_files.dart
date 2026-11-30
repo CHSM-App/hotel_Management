@@ -6,6 +6,7 @@ import 'package:pdf/widgets.dart' as pw;
 
 import '../../domain/models/bar.dart';
 import '../bookings/receipt_download.dart';
+import 'bar_report_panel.dart' show barSettlement;
 
 String _rs(num v) => 'Rs. ${v.toStringAsFixed(2)}';
 
@@ -30,6 +31,7 @@ class BarReportPdf {
     );
     doc.addPage(
       pw.MultiPage(
+        maxPages: 2000,
         pageFormat: PdfPageFormat.a4,
         margin: const pw.EdgeInsets.all(28),
         build: (_) => [
@@ -39,8 +41,10 @@ class BarReportPdf {
           table(['Total sales', 'Bills', 'Drinks', 'Food', 'Drinks tax', 'On room bills'], [
             [_rs(s.total), '${s.bills}', _rs(s.drinks), _rs(s.food), _rs(s.tax), _rs(s.roomTotal)],
           ]),
-          if (s.byPayment.isNotEmpty) ...[h('Payments'), table(['Method', 'Amount'], [for (final e in s.byPayment.entries) [e.key, _rs(e.value)]])],
+          h('How total sales were settled'),
+          table(['Settled by', 'Amount'], [for (final (label, amount) in barSettlement(s)) [label, _rs(amount)]]),
           if (s.byCategory.isNotEmpty) ...[h('By category'), table(['Category', 'ml', 'Amount'], [for (final c in s.byCategory) [c.category, '${c.ml}', _rs(c.amount)]])],
+          if (s.byDay.isNotEmpty) ...[h('By day'), table(['Day', 'Bills', 'Sales'], [for (final d in s.byDay) [d.date, '${d.bills}', _rs(d.total)]])],
           if (s.byItem.isNotEmpty) ...[h('Items sold'), table(['Item', 'Size', 'Qty', 'Amount'], [for (final i in s.byItem) [i.name, i.size, '${i.quantity}', _rs(i.amount)]])],
           if (r.stock.isNotEmpty) ...[
             h('Stock'),
@@ -71,8 +75,18 @@ class BarReportExcel {
     for (final e in {'Total sales': s.total, 'Bills': s.bills, 'Drinks': s.drinks, 'Food': s.food, 'Drinks tax': s.tax, 'Food GST': s.foodTax, 'On room bills': s.roomTotal}.entries) {
       sum.appendRow([t(e.key), n(e.value)]);
     }
-    for (final e in s.byPayment.entries) {
-      sum.appendRow([t('Paid by ${e.key}'), n(e.value)]);
+    for (final (label, amount) in barSettlement(s)) {
+      sum.appendRow([t(label), n(amount)]);
+    }
+    final days = excel['By day'];
+    days.appendRow([t('Day'), t('Bills'), t('Sales')]);
+    for (final d in s.byDay) {
+      days.appendRow([t(d.date), n(d.bills), n(d.total)]);
+    }
+    final categories = excel['By category'];
+    categories.appendRow([t('Category'), t('ml'), t('Amount')]);
+    for (final c in s.byCategory) {
+      categories.appendRow([t(c.category), n(c.ml), n(c.amount)]);
     }
     final items = excel['Items'];
     items.appendRow([t('Item'), t('Size'), t('Kind'), t('Qty'), t('ml'), t('Amount')]);

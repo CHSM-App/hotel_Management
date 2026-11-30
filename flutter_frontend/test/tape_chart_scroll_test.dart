@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:checkin_karo/domain/models/booking.dart';
-import 'package:checkin_karo/domain/models/booking_edit.dart';
 import 'package:checkin_karo/domain/models/draft.dart';
 import 'package:checkin_karo/domain/models/guest_match.dart';
 import 'package:checkin_karo/domain/models/invoice_window.dart';
@@ -124,9 +123,6 @@ class _FakeBookingRepository implements BookingRepository {
   @override
   Future<BookingRevision> reviseBooking(int id, FormData form) =>
       throw UnimplementedError();
-
-  @override
-  Future<List<BookingEdit>> bookingEdits(int id) async => const [];
 
   @override
   Future<InvoiceEditWindow?> invoiceEditWindow(int id) =>

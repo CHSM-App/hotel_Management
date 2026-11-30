@@ -127,6 +127,7 @@ class ExpenseReportPdf {
     final doc = pw.Document();
     doc.addPage(
       pw.MultiPage(
+        maxPages: 2000,
         pageFormat: PdfPageFormat.a4.copyWith(
           marginLeft: ReportPdfStyle.margin,
           marginRight: ReportPdfStyle.margin,

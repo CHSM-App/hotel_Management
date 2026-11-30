@@ -1,4 +1,5 @@
 const { z } = require('zod');
+const { bookDate } = require('../accounts/bookDate');
 
 // Same preprocessor as expenses.schema.js/assets.schema.js — a blank
 // payer/category picker arrives as '', not absent.
@@ -39,7 +40,7 @@ const incomeEntrySchema = z.object({
   paymentStatus: z.enum(['PAID', 'PARTIAL', 'PENDING']).optional().default('PAID'),
   amountReceived: z.coerce.number().min(0, 'Amount received can’t be negative.').optional().nullable(),
   referenceNumber: z.string().trim().max(80).optional().default(''),
-  incomeDate: z.string().trim().min(1, 'Enter the income date.').max(10),
+  incomeDate: bookDate('Enter the income date.'),
 });
 
 // One receipt against an income entry — see dbo.income_receipts.
@@ -47,7 +48,7 @@ const incomeReceiptSchema = z.object({
   amount: z.coerce.number().positive('Enter how much was received.'),
   paymentMethod: z.enum(PAYMENT_METHODS, { error: 'Choose how this was received.' }),
   referenceNumber: z.string().trim().max(80).optional().default(''),
-  receivedDate: z.string().trim().min(1, 'Enter when this was received.').max(10),
+  receivedDate: bookDate('Enter when this was received.'),
 });
 
 const recurringTemplateSchema = z.object({

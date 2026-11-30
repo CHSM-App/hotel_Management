@@ -456,6 +456,9 @@ class BarPayment {
 }
 
 class BarBill {
+  /// Set once the bill has been voided.
+  final String? voidReason;
+  final bool voided;
   final int id;
   final String billNumber;
   final String? billDate;
@@ -480,6 +483,8 @@ class BarBill {
   final List<BarPayment> payments;
 
   const BarBill({
+    this.voided = false,
+    this.voidReason,
     required this.id,
     required this.billNumber,
     this.billDate,
@@ -503,6 +508,8 @@ class BarBill {
   });
 
   factory BarBill.fromJson(Map<String, dynamic> j) => BarBill(
+      voided: j['voidedAt'] != null,
+      voidReason: j['voidReason']?.toString(),
     id: asInt(j['id']),
     billNumber: j['billNumber']?.toString() ?? '',
     billDate: asStringOrNull(j['billDate']),
@@ -535,6 +542,8 @@ class BarBillRow {
   final double taxAmount;
   final double foodTaxAmount;
   final double foodSubtotal;
+  final double creditAmount;
+  final String? documentType;
   final String? customerName;
 
   const BarBillRow({
@@ -545,6 +554,8 @@ class BarBillRow {
     this.taxAmount = 0,
     this.foodTaxAmount = 0,
     this.foodSubtotal = 0,
+    this.creditAmount = 0,
+    this.documentType,
     this.customerName,
   });
 
@@ -556,6 +567,8 @@ class BarBillRow {
     taxAmount: asNum(j['taxAmount']).toDouble(),
     foodTaxAmount: asNum(j['foodTaxAmount']).toDouble(),
     foodSubtotal: asNum(j['foodSubtotal']).toDouble(),
+    creditAmount: asNum(j['creditAmount']).toDouble(),
+    documentType: asStringOrNull(j['documentType']),
     customerName: asStringOrNull(j['customerName']),
   );
 }
@@ -605,6 +618,7 @@ class BarSales {
   final double drinks;
   final double food;
   final double foodTax;
+  final double creditGiven; // billed at the counter but not paid yet
   final int roomInvoices;
   final double roomTotal;
   final List<BarSalesDay> byDay;
@@ -621,6 +635,7 @@ class BarSales {
     this.drinks = 0,
     this.food = 0,
     this.foodTax = 0,
+    this.creditGiven = 0,
     this.roomInvoices = 0,
     this.roomTotal = 0,
     this.byDay = const [],
@@ -640,6 +655,7 @@ class BarSales {
       drinks: asNum(j['drinks']).toDouble(),
       food: asNum(j['food']).toDouble(),
       foodTax: asNum(j['foodTax']).toDouble(),
+      creditGiven: asNum(j['creditGiven']).toDouble(),
       roomInvoices: asInt(room['invoices']),
       roomTotal: asNum(room['total']).toDouble(),
       byDay: _list(

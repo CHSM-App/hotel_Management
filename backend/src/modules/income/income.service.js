@@ -3,6 +3,7 @@ const path = require('path');
 const { getPool, sql } = require('../../config/connection');
 const { ApiError } = require('../../middleware/errorHandler');
 const { UPLOAD_DIR: RECEIPT_UPLOAD_DIR } = require('../../middleware/incomeReceiptUpload');
+const books = require('../accounts/books');
 
 function toNullable(value) {
   return value === '' || value === undefined ? null : value;
@@ -167,6 +168,7 @@ async function listReceipts(lodgeId, incomeId) {
 // Adding a receipt can't push amount_received past the entry's amount —
 // same clamp as expenses.service.js's addPayment.
 async function addReceipt(lodgeId, incomeId, input) {
+  await books.assertOpen(lodgeId, input.receivedDate);
   const pool = await getPool();
   const income = await getIncome(lodgeId, incomeId);
   const remaining = income.amount - income.amountReceived;
@@ -194,6 +196,13 @@ async function addReceipt(lodgeId, incomeId, input) {
 async function deleteReceipt(lodgeId, incomeId, receiptId) {
   const pool = await getPool();
   await getIncome(lodgeId, incomeId);
+  const found = await pool
+    .request()
+    .input('incomeId', sql.BigInt, incomeId)
+    .input('receiptId', sql.BigInt, receiptId)
+    .query('SELECT * FROM dbo.income_receipts WHERE id = @receiptId AND income_id = @incomeId');
+  const kept = found.recordset[0];
+  if (kept) await books.assertOpen(lodgeId, kept.received_date);
 
   const result = await pool
     .request()
@@ -203,6 +212,7 @@ async function deleteReceipt(lodgeId, incomeId, receiptId) {
   if (result.recordset.length === 0) {
     throw new ApiError('Receipt not found.', 404);
   }
+  if (kept) await books.keepDeleted(lodgeId, 'INCOME_RECEIPT', kept);
 
   await recalcIncomePaymentStatus(pool, incomeId);
   return getIncome(lodgeId, incomeId);
@@ -302,6 +312,7 @@ async function assertCategory(pool, lodgeId, categoryId) {
 // (the common "log it, already received" case) rather than being stored
 // directly on the entry — see recalcIncomePaymentStatus.
 async function createIncome(lodgeId, input, userId, receiptFilename) {
+  await books.assertOpen(lodgeId, input.incomeDate);
   const pool = await getPool();
   await assertCategory(pool, lodgeId, input.categoryId);
 
@@ -351,6 +362,8 @@ async function createIncome(lodgeId, input, userId, receiptFilename) {
 
 async function updateIncome(lodgeId, incomeId, input, receiptFilename) {
   const pool = await getPool();
+  const existing = await getIncome(lodgeId, incomeId);
+  await books.assertOpen(lodgeId, existing.incomeDate, input.incomeDate);
   await assertCategory(pool, lodgeId, input.categoryId);
 
   let previousReceipt = null;
@@ -402,6 +415,12 @@ async function updateIncome(lodgeId, incomeId, input, receiptFilename) {
 
 async function deleteIncome(lodgeId, incomeId) {
   const pool = await getPool();
+  const before = await getIncome(lodgeId, incomeId); // 404s if it isn't this lodge's
+  const receipts = await pool
+    .request()
+    .input('incomeId', sql.BigInt, incomeId)
+    .query('SELECT * FROM dbo.income_receipts WHERE income_id = @incomeId');
+  await books.assertOpen(lodgeId, before.incomeDate, ...receipts.recordset.map((r) => r.received_date));
   const result = await pool
     .request()
     .input('lodgeId', sql.BigInt, lodgeId)
@@ -410,6 +429,7 @@ async function deleteIncome(lodgeId, incomeId) {
   if (result.recordset.length === 0) {
     throw new ApiError('Income entry not found.', 404);
   }
+  await books.keepDeleted(lodgeId, 'INCOME', { ...before, receipts: receipts.recordset });
   const receiptDocument = result.recordset[0].receipt_document;
   if (receiptDocument) {
     fs.unlink(path.join(RECEIPT_UPLOAD_DIR, path.basename(receiptDocument))).catch(() => {});

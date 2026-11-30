@@ -58,6 +58,12 @@ abstract class BillingRepository {
     String? phone,
   });
 
+  Future<WhatsAppShareResult> shareAdvanceReceiptWhatsApp(
+    int receiptId,
+    Uint8List pdfBytes,
+    String filename,
+  );
+
   Future<List<AdvanceReceipt>> advanceReceipts(int bookingId);
 
   /// Every advance receipt on file for the lodge, for the Bills list.

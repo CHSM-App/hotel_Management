@@ -4,8 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../domain/models/expense.dart';
 import '../../presentation/providers/view_model_provider.dart';
 import '../../widgets/format.dart';
-import '../../widgets/neu.dart';
 import '../theme.dart';
+import 'report_insights.dart';
 import 'report_widgets.dart';
 
 /// Category donut slice colors, in assignment order — mirrors
@@ -50,6 +50,14 @@ class ExpensesReportTab extends ConsumerWidget {
           null || AsyncLoading() => const ReportLoading(),
           AsyncError(:final error) => ReportError(message: error.toString()),
           AsyncData(:final value) => _Loaded(
+            // The whole history, to compare these dates with the ones before.
+            comparison: comparePeriods(
+              [for (final e in value) (date: e.expenseDate, category: e.categoryName, amount: e.amount)],
+              fromDate,
+              toDate,
+            ),
+            // The chart's year follows the dates chosen above.
+            year: DateTime.tryParse(toDate)?.year ?? DateTime.now().year,
             expenses: [
               for (final e in value)
                 if (e.expenseDate.compareTo(fromDate) >= 0 && e.expenseDate.compareTo(toDate) <= 0) e,
@@ -64,8 +72,10 @@ class ExpensesReportTab extends ConsumerWidget {
 
 class _Loaded extends StatelessWidget {
   final List<Expense> expenses;
+  final int year;
+  final ({num current, num prior, String? topRise, num topRiseBy}) comparison;
 
-  const _Loaded({required this.expenses});
+  const _Loaded({required this.expenses, required this.year, required this.comparison});
 
   @override
   Widget build(BuildContext context) {
@@ -91,7 +101,6 @@ class _Loaded extends StatelessWidget {
     // one per month" shape ReportTrendChart already draws for revenue, so
     // this reads as the same chart language rather than a new one invented
     // for expenses. Mirrors ExpensesReportPanel.jsx's monthlyTrend.
-    final year = DateTime.now().year;
     final monthlyTotals = List<num>.filled(12, 0);
     for (final e in expenses) {
       final d = DateTime.tryParse(e.expenseDate);
@@ -119,6 +128,12 @@ class _Loaded extends StatelessWidget {
             StatItem(label: 'Top category', value: topCategory?.key ?? '—'),
           ],
         ),
+        const SizedBox(height: AppTheme.s16),
+        ReportFindings([
+          ...trendInsights(comparison, spending: true),
+          if (total - paid > 0)
+            ReportInsight(tone: 'warn', title: '${formatPrice(total - paid)} still to pay', body: 'Open Accounts, Expense book, to pay it.'),
+        ]),
         if (expenses.isNotEmpty) ...[
           const SizedBox(height: AppTheme.s16),
           ReportTrendChart(
@@ -158,35 +173,10 @@ class _Loaded extends StatelessWidget {
             ],
           ),
         ],
-        const SizedBox(height: AppTheme.s16),
-        CollapsibleRegister(
-          title: 'All expenses',
-          child: expenses.isEmpty
-              ? const NeuNotice(icon: Icons.receipt_long_rounded, message: 'No expenses logged yet.')
-              : ReportDataTable(
-                  columns: const [
-                    ReportTableColumn('Date', width: 90),
-                    ReportTableColumn('Title', width: 140),
-                    ReportTableColumn('Category', width: 110),
-                    ReportTableColumn('Vendor', width: 110),
-                    ReportTableColumn('Amount', width: 90, align: TextAlign.right),
-                    ReportTableColumn('Paid', width: 90, align: TextAlign.right),
-                    ReportTableColumn('Status', width: 90),
-                  ],
-                  rows: [
-                    for (final e in expenses)
-                      [
-                        formatIsoDate(e.expenseDate),
-                        e.title,
-                        e.categoryName,
-                        e.vendorName ?? '—',
-                        formatPrice(e.amount),
-                        e.amountPaid != null ? formatPrice(e.amountPaid) : '—',
-                        kPaymentStatusLabel[e.paymentStatus] ?? 'Paid',
-                      ],
-                  ],
-                  totals: ['Total', '', '', '', formatPrice(total), formatPrice(paid), ''],
-                ),
+        const SizedBox(height: AppTheme.s8),
+        Text(
+          'Every expense is listed in Accounts, Expense book, and in the PDF and Excel downloads.',
+          style: Theme.of(context).textTheme.bodySmall,
         ),
       ],
     );

@@ -31,6 +31,9 @@ const _kNotReadyLabel = {
 /// ready state (dirty, cleaning, under repair) shares on the web chart.
 const _kTapeNotReadyColor = Color(0xFF8B5E3C);
 
+bool _isSameDay(DateTime a, DateTime b) =>
+    a.year == b.year && a.month == b.month && a.day == b.day;
+
 /// The tape chart: every room down the side, the chosen nights across the
 /// top, coloured tiles where a stay covers a night.
 ///
@@ -165,16 +168,14 @@ class _TapeChartState extends ConsumerState<TapeChart>
     if (picked != null && mounted) await _openDraft(context, picked.id);
   }
 
-  /// Set once the chart has auto-scrolled to today on this mount, so a
-  /// later rebuild (a search hit, a chip tap, the chart quietly regrowing
-  /// past an edge) never yanks the desk's own scroll position back to today
-  /// a second time — this only ever fires the once, right after the chart
-  /// first opens on the current month.
+  /// Set once the window opened for today (see [_openingNight]) is on screen,
+  /// so later rebuilds (a search hit, a chip tap, the chart regrowing past an
+  /// edge) never yank the desk's own scroll position back.
   bool _scrolledToToday = false;
 
   /// True only for the instant [_jumpToToday] is actually moving every
-  /// strip — landing on today deliberately leaves just one tile of margin
-  /// before it, which sits inside [_growWithinPx] of the left edge, so the
+  /// strip — landing on today leaves little or nothing before the view,
+  /// which sits inside [_growWithinPx] of the left edge, so the
   /// jump's own scroll notification would otherwise read as a near-edge
   /// drag and immediately fire [_handleNearEdge], growing the window
   /// further into the past and fighting the very position the jump just
@@ -214,17 +215,16 @@ class _TapeChartState extends ConsumerState<TapeChart>
     }
   }
 
-  /// The current-month start [initState] asked [resetChartToCurrentMonth]
-  /// for. The provider is shared app-wide rather than recreated with this
-  /// widget, so the very first build after a remount can still land on
-  /// whatever window a previous visit had grown or paged to — a stale window
-  /// that happens to contain today at some index is enough to fire the
-  /// scroll-to-today guard above against pixel offsets that make no sense
-  /// once the real reset lands moments later, stranding the desk on the
-  /// wrong nights until it scrolls there by hand. Comparing the loaded
-  /// window's start against this before ever consulting the guard makes sure
-  /// the auto-scroll only fires once the reset has actually taken effect.
-  late DateTime _resetTarget;
+  /// Nights kept in view to the left of today.
+  int get _leadDays => _desktop ? 4 : 1;
+
+  /// The first night of the window the chart opens on. The window itself starts
+  /// here, so today is in place from the first frame — loading from the 1st
+  /// and scrolling afterwards showed today at the far right, then jumped.
+  DateTime get _openingNight {
+    final now = DateTime.now();
+    return DateTime(now.year, now.month, now.day - _leadDays);
+  }
 
   /// One key per category band, so a chip tap can scroll straight to it — the
   /// same jump the web tape chart's own category chips do.
@@ -463,12 +463,11 @@ class _TapeChartState extends ConsumerState<TapeChart>
   /// background, so a stale scroll position or a day boundary crossed while
   /// away never leaves today off-screen.
   void _snapToToday() {
-    final now = DateTime.now();
-    _resetTarget = DateTime(now.year, now.month, 1);
     _scrolledToToday = false;
+    // After the first build, which is what settles [_desktop].
     Future.microtask(() async {
-      final vm = ref.read(bookingViewModelProvider.notifier);
-      await vm.resetChartToCurrentMonth();
+      if (!mounted) return;
+      await ref.read(bookingViewModelProvider.notifier).resetChartFrom(_openingNight);
     });
   }
 
@@ -505,28 +504,16 @@ class _TapeChartState extends ConsumerState<TapeChart>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {}
 
-  /// Jumps every strip straight back to today, the same landing spot the
-  /// chart already picks for itself on first open. If today isn't in the
-  /// currently loaded window (the desk has paged away to some other month)
-  /// there is nothing to jump to yet, so this resets to the current month
-  /// first and lets the usual scroll-to-today guard in [_buildBody] land on
-  /// it once that reload actually arrives.
+  /// Jumps every strip back to today, [_leadDays] in from the left. If the
+  /// loaded window doesn't reach that far back, this reopens it instead.
   void _scrollToToday() {
     final dates = ref.read(bookingViewModelProvider).chartDates;
-    final today = DateTime.now();
-    final todayDate = DateTime(today.year, today.month, today.day);
-    final index = dates.indexWhere(
-      (d) =>
-          d.year == todayDate.year &&
-          d.month == todayDate.month &&
-          d.day == todayDate.day,
-    );
-    if (index != -1) {
-      final offset = (index - 1).clamp(0, dates.length - 1) * _tile;
-      _jumpToToday(offset);
+    final index = dates.indexWhere((d) => _isSameDay(d, DateTime.now()));
+    if (index >= _leadDays) {
+      _jumpToToday((index - _leadDays) * _tile);
     } else {
       _scrolledToToday = false;
-      ref.read(bookingViewModelProvider.notifier).resetChartToCurrentMonth();
+      ref.read(bookingViewModelProvider.notifier).resetChartFrom(_openingNight);
     }
   }
 
@@ -670,39 +657,21 @@ class _TapeChartState extends ConsumerState<TapeChart>
     final today = DateTime.now();
     final todayDate = DateTime(today.year, today.month, today.day);
 
-    // The chart opens on the current month, but a month drawn from day one
-    // still leaves today off to the right of a phone-width screen on any
-    // date past the first week — scrolling every strip to it once, the
-    // first time it appears in a loaded window, means the desk lands on
-    // today without having to drag there by hand, the same as opening a
-    // calendar app. Guarded so this never fires again on this mount: a
-    // search hit, a chip tap, or the window quietly regrowing past an edge
-    // all rebuild this same method, and none of those should yank the
-    // desk's own scroll position back to today mid-visit.
-    if (!_scrolledToToday &&
-        state.chartFrom.year == _resetTarget.year &&
-        state.chartFrom.month == _resetTarget.month) {
-      final todayIndex = dates.indexWhere(
-        (d) =>
-            d.year == todayDate.year &&
-            d.month == todayDate.month &&
-            d.day == todayDate.day,
-      );
-      final offset = (todayIndex - 1).clamp(0, dates.length - 1) * tile;
-      // On desktop, wait until the loaded window is long enough that today can
-      // sit at the left edge (the web's behaviour) instead of being clamped
-      // short; _fillWindow below keeps growing it until then.
-      if (todayIndex != -1 &&
-          (!_desktop || dates.length * tile >= offset + _viewportW)) {
-        _scrolledToToday = true;
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) _jumpToToday(offset);
-        });
+    // Until the window asked for in [_snapToToday] is the loaded one, show the
+    // spinner rather than a frame of whatever window was left from before.
+    if (!_scrolledToToday) {
+      if (!_isSameDay(state.chartFrom, _openingNight)) {
+        return const Center(child: CircularProgressIndicator());
       }
+      _scrolledToToday = true;
+      // Back from a pushed screen the strips may still be scrolled elsewhere.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _jumpToToday(0);
+      });
     }
 
     if (_desktop) {
-      final lead = todayDate.difference(dates.first).inDays - 1;
+      final lead = todayDate.difference(dates.first).inDays - _leadDays;
       _fillWindow(dates.length, tile, lead > 0 ? lead * tile : 0);
     }
 
@@ -751,7 +720,11 @@ class _TapeChartState extends ConsumerState<TapeChart>
           }
           if (metrics.extentAfter < _growWithinPx) {
             _handleNearEdge(metrics, true);
-          } else if (metrics.extentBefore < _growWithinPx) {
+          } else if (metrics.extentBefore < _growWithinPx &&
+              // Only when heading back: the chart opens at this edge, and
+              // prepending nights mid-swipe forward would cut the swipe off.
+              ((notification is ScrollUpdateNotification && (notification.scrollDelta ?? 0) < 0) ||
+                  (notification is OverscrollNotification && notification.overscroll < 0))) {
             _handleNearEdge(metrics, false);
           }
           return false;
@@ -2293,9 +2266,6 @@ class _DateHeaderState extends State<_DateHeader> {
       ],
     );
   }
-
-  bool _isSameDay(DateTime a, DateTime b) =>
-      a.year == b.year && a.month == b.month && a.day == b.day;
 }
 
 // ── One category's band ─────────────────────────────────────────────────────
@@ -2732,9 +2702,6 @@ class _RoomRow extends StatelessWidget {
       ),
     );
   }
-
-  bool _isSameDay(DateTime a, DateTime b) =>
-      a.year == b.year && a.month == b.month && a.day == b.day;
 }
 
 // ── One night's tile ─────────────────────────────────────────────────────────

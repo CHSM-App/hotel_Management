@@ -174,7 +174,7 @@ function Sales({ d }) {
           {d.byDay.length === 0 ? <div className="bar-empty">No bills in this period.</div> : <DayChart days={d.byDay} />}
         </section>
         <section className="bar-card">
-          <h3 className="bar-card__title">How it was paid</h3>
+          <h3 className="bar-card__title">How counter bills were paid</h3>
           <PayMix payments={d.byPayment} total={paid} />
           {d.creditGiven > 0 && (
             <div className="bar-muted">

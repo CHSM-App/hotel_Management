@@ -33,148 +33,147 @@ class InvoicePreviewScreen extends ConsumerWidget {
           overflow: TextOverflow.ellipsis,
         ),
       ),
-      body: Column(
-        children: [
-          Expanded(
-            child: PdfPreview(
-              build: (format) => BillPdf.build(invoice, lodgeName: lodgeName),
-              // The memo's own bar below carries these — no need for the
-              // preview widget's built-in one, sized for a tablet-width toolbar.
-              allowPrinting: false,
-              allowSharing: false,
-              canChangeOrientation: false,
-              canChangePageFormat: false,
-              canDebug: false,
-              scrollViewDecoration: const BoxDecoration(
-                color: Color(0xFFECEEF2),
-              ),
-              previewPageMargin: const EdgeInsets.all(AppTheme.s12),
-              actions: const [],
-            ),
-          ),
-          DecoratedBox(
-            decoration: const BoxDecoration(
-              color: AppTheme.card,
-              border: Border(top: BorderSide(color: AppTheme.border2)),
-              boxShadow: [
-                BoxShadow(
-                  color: Color(0x14000000),
-                  blurRadius: 12,
-                  offset: Offset(0, -2),
-                ),
-              ],
-            ),
-            child: SafeArea(
-              top: false,
-              child: Align(
-                alignment: Alignment.topCenter,
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(maxWidth: AppTheme.formMaxWidth(context)),
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(
-                      AppTheme.s12,
-                      AppTheme.s8,
-                      AppTheme.s12,
-                      AppTheme.s4,
-                    ),
+      // A wide window shows the whole page with the actions beside it; stacked,
+      // the page stretches to the window's width and only its top is visible.
+      body: LayoutBuilder(
+        builder: (context, box) {
+          final wide = box.maxWidth >= 900;
+          // An A5 page is 1.414 times as tall as it is wide.
+          final fitWidth = ((box.maxHeight - AppTheme.s12 * 2) / 1.414).clamp(420.0, 900.0);
+          final preview = PdfPreview(
+            build: (format) => BillPdf.build(invoice, lodgeName: lodgeName),
+            // The buttons here carry these — no need for the preview widget's
+            // built-in bar, sized for a tablet-width toolbar.
+            allowPrinting: false,
+            allowSharing: false,
+            canChangeOrientation: false,
+            canChangePageFormat: false,
+            canDebug: false,
+            maxPageWidth: wide ? fitWidth : null,
+            scrollViewDecoration: const BoxDecoration(color: Color(0xFFECEEF2)),
+            previewPageMargin: const EdgeInsets.all(AppTheme.s12),
+            actions: const [],
+          );
+
+          final printButton = _ActionButton(icon: Icons.print_rounded, label: 'Print', onPressed: () => _printPdf(context, ref));
+          final download = _ActionButton(icon: Icons.download_rounded, label: 'Download', onPressed: () => _downloadPdf(context, ref));
+          final share = _ActionButton(icon: Icons.share_rounded, label: 'Share', onPressed: () => _sharePdf(context, ref));
+          final thermal = _ActionButton(icon: Icons.receipt_long_rounded, label: 'Thermal print', onPressed: () => _thermalPrint(context, ref));
+          // One press: the bill is sent to the guest's WhatsApp number by the
+          // server, link only — no chat to attach it in, same as the web
+          // billing screen's own button.
+          final whatsApp = invoice.status != 'ISSUED'
+              ? null
+              : FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFF25D366),
+                    foregroundColor: Colors.white,
+                    minimumSize: const Size(0, 40),
+                    padding: const EdgeInsets.symmetric(horizontal: AppTheme.s12, vertical: AppTheme.s8),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppTheme.rMedium)),
+                    textStyle: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  onPressed: () => _shareOnWhatsApp(context, ref),
+                  icon: const Icon(Icons.send_rounded, size: 18),
+                  label: const Text('Send this bill on WhatsApp', textAlign: TextAlign.center),
+                );
+          final voidBill = invoice.isVoid
+              ? null
+              : TextButton.icon(
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  onPressed: () => _confirmVoid(context, ref),
+                  icon: const Icon(Icons.block_rounded, size: 16, color: AppTheme.danger),
+                  label: Text(
+                    'Void this bill',
+                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: AppTheme.danger),
+                  ),
+                );
+          const gap = SizedBox(height: AppTheme.s8);
+
+          if (wide) {
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(child: preview),
+                Container(
+                  width: 300,
+                  decoration: const BoxDecoration(
+                    color: AppTheme.card,
+                    border: Border(left: BorderSide(color: AppTheme.border2)),
+                  ),
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(AppTheme.s16),
                     child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: _ActionButton(
-                                icon: Icons.print_rounded,
-                                label: 'Print',
-                                onPressed: () => _printPdf(context, ref),
-                              ),
-                            ),
-                            const SizedBox(width: AppTheme.s8),
-                            Expanded(
-                              child: _ActionButton(
-                                icon: Icons.download_rounded,
-                                label: 'Download',
-                                onPressed: () => _downloadPdf(context, ref),
-                              ),
-                            ),
-                            const SizedBox(width: AppTheme.s8),
-                            Expanded(
-                              child: _ActionButton(
-                                icon: Icons.share_rounded,
-                                label: 'Share',
-                                onPressed: () => _sharePdf(context, ref),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: AppTheme.s8),
-                        SizedBox(
-                          width: double.infinity,
-                          child: _ActionButton(
-                            icon: Icons.receipt_long_rounded,
-                            label: 'Thermal print',
-                            onPressed: () => _thermalPrint(context, ref),
-                          ),
-                        ),
-                        if (invoice.status == 'ISSUED') ...[
-                          const SizedBox(height: AppTheme.s8),
-                          // One press: the bill is sent to the guest's WhatsApp
-                          // number by the server, link only — no chat to attach it
-                          // in, same as the web billing screen's own button.
-                          SizedBox(
-                            width: double.infinity,
-                            child: FilledButton.icon(
-                              style: FilledButton.styleFrom(
-                                backgroundColor: const Color(0xFF25D366),
-                                foregroundColor: Colors.white,
-                                minimumSize: const Size(0, 40),
-                                padding: const EdgeInsets.symmetric(
-                                  vertical: AppTheme.s8,
-                                ),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(
-                                    AppTheme.rMedium,
-                                  ),
-                                ),
-                                textStyle: const TextStyle(
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                              onPressed: () => _shareOnWhatsApp(context, ref),
-                              icon: const Icon(Icons.send_rounded, size: 18),
-                              label: const Text('Send this bill on WhatsApp'),
-                            ),
-                          ),
-                        ],
-                        if (!invoice.isVoid) ...[
-                          Align(
-                            alignment: Alignment.center,
-                            child: TextButton.icon(
-                              style: TextButton.styleFrom(
-                                visualDensity: VisualDensity.compact,
-                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                              ),
-                              onPressed: () => _confirmVoid(context, ref),
-                              icon: const Icon(
-                                Icons.block_rounded,
-                                size: 16,
-                                color: AppTheme.danger,
-                              ),
-                              label: Text(
-                                'Void this bill',
-                                style: Theme.of(context).textTheme.bodyMedium
-                                    ?.copyWith(color: AppTheme.danger),
-                              ),
-                            ),
-                          ),
-                        ],
+                        if (whatsApp != null) ...[whatsApp, const SizedBox(height: AppTheme.s16)],
+                        printButton,
+                        gap,
+                        thermal,
+                        gap,
+                        download,
+                        gap,
+                        share,
+                        // Kept well apart from the everyday buttons.
+                        if (voidBill != null) ...[const Divider(height: AppTheme.s24 * 2), voidBill],
                       ],
                     ),
                   ),
                 ),
+              ],
+            );
+          }
+
+          return Column(
+            children: [
+              Expanded(child: preview),
+              DecoratedBox(
+                decoration: const BoxDecoration(
+                  color: AppTheme.card,
+                  border: Border(top: BorderSide(color: AppTheme.border2)),
+                  boxShadow: [BoxShadow(color: Color(0x14000000), blurRadius: 12, offset: Offset(0, -2))],
+                ),
+                child: SafeArea(
+                  top: false,
+                  child: Align(
+                    // Without this the bar would take all the height it is
+                    // offered and leave the page none.
+                    heightFactor: 1,
+                    alignment: Alignment.topCenter,
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(maxWidth: AppTheme.formMaxWidth(context)),
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(AppTheme.s12, AppTheme.s8, AppTheme.s12, AppTheme.s4),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(child: printButton),
+                                const SizedBox(width: AppTheme.s8),
+                                Expanded(child: download),
+                                const SizedBox(width: AppTheme.s8),
+                                Expanded(child: share),
+                              ],
+                            ),
+                            gap,
+                            thermal,
+                            if (whatsApp != null) ...[gap, whatsApp],
+                            if (voidBill != null) Center(child: voidBill),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
               ),
-            ),
-          ),
-        ],
+            ],
+          );
+        },
       ),
     );
   }

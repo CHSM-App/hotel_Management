@@ -1,4 +1,5 @@
 const { z } = require('zod');
+const { bookDate } = require('../accounts/bookDate');
 
 // Same preprocessor as assets.schema.js — a blank vendor/category picker
 // arrives as '', not absent, and z.coerce.number() would otherwise turn that
@@ -75,7 +76,7 @@ const expenseSchema = z.object({
   paymentStatus: z.enum(['PAID', 'PARTIAL', 'PENDING']).optional().default('PAID'),
   amountPaid: z.coerce.number().min(0, 'Amount paid can’t be negative.').optional().nullable(),
   referenceNumber: z.string().trim().max(80).optional().default(''),
-  expenseDate: z.string().trim().min(1, 'Enter the expense date.').max(10),
+  expenseDate: bookDate('Enter the expense date.'),
 });
 
 // One payment against an expense — see dbo.expense_payments (migration 080).
@@ -88,7 +89,7 @@ const expensePaymentSchema = z.object({
   amount: z.coerce.number().positive('Enter how much was paid.'),
   paymentMethod: z.enum(PAYMENT_METHODS, { error: 'Choose how this was paid.' }),
   referenceNumber: z.string().trim().max(80).optional().default(''),
-  paidDate: z.string().trim().min(1, 'Enter when this was paid.').max(10),
+  paidDate: bookDate('Enter when this was paid.'),
 });
 
 // A template is a repeat schedule, not a commitment to an amount or a

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/constant.dart';
@@ -12,8 +13,8 @@ import 'room_form_pieces.dart';
 import 'room_form_sheet.dart';
 import '../../widgets/adaptive_grid.dart';
 
-/// The room grid — same cards the web "Rooms" tab shows, minus the photo
-/// lightbox (a phone opens one photo full-screen just by tapping it).
+/// The room grid — same cards the web "Rooms" tab shows. Tapping a card's
+/// photo opens it full-screen; tapping anywhere else edits the room.
 ///
 /// Search is held here rather than in the view model — it never leaves the
 /// screen and never touches the server, so state that only this widget's own
@@ -177,7 +178,7 @@ class _RoomsPanelState extends ConsumerState<RoomsPanel> {
                     )
                   else
                     AdaptiveGrid(
-                      minTileWidth: 460,
+                      minTileWidth: AppTheme.isDesktop(context) ? 540 : 460,
                       children: [
                         for (final room in rooms) _RoomCard(room: room),
                       ],
@@ -237,6 +238,8 @@ class _RoomCardState extends ConsumerState<_RoomCard> {
 
   @override
   Widget build(BuildContext context) {
+    // Read at arm's length on a monitor, so a step up from the phone's sizes.
+    final desktop = AppTheme.isDesktop(context);
     return GestureDetector(
       onTapDown: (_) => setState(() => _down = true),
       onTapUp: (_) => setState(() => _down = false),
@@ -257,7 +260,7 @@ class _RoomCardState extends ConsumerState<_RoomCard> {
             children: [
               _CoverImage(
                 room: room,
-                size: 72,
+                size: desktop ? 96 : 72,
                 onToggleActive: () => _confirmToggleActive(context, ref),
               ),
               const SizedBox(width: AppTheme.s12),
@@ -275,10 +278,10 @@ class _RoomCardState extends ConsumerState<_RoomCard> {
                             children: [
                               Text(
                                 'Room ${room.roomNumber}',
-                                style: const TextStyle(
+                                style: TextStyle(
                                   color: AppTheme.heading,
                                   fontWeight: FontWeight.w700,
-                                  fontSize: 15,
+                                  fontSize: desktop ? 18 : 15,
                                 ),
                                 overflow: TextOverflow.ellipsis,
                               ),
@@ -294,10 +297,10 @@ class _RoomCardState extends ConsumerState<_RoomCard> {
                                 ),
                                 child: Text(
                                   room.category.name,
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     color: AppTheme.accent,
                                     fontWeight: FontWeight.w600,
-                                    fontSize: 11,
+                                    fontSize: desktop ? 13 : 11,
                                   ),
                                   overflow: TextOverflow.ellipsis,
                                   maxLines: 1,
@@ -313,18 +316,18 @@ class _RoomCardState extends ConsumerState<_RoomCard> {
                           children: [
                             Text(
                               formatPrice(room.price),
-                              style: const TextStyle(
+                              style: TextStyle(
                                 color: AppTheme.heading,
                                 fontWeight: FontWeight.w700,
-                                fontSize: 15,
+                                fontSize: desktop ? 19 : 15,
                               ),
                             ),
                             const SizedBox(height: 2),
-                            const Text(
+                            Text(
                               'per night',
                               style: TextStyle(
                                 color: AppTheme.muted,
-                                fontSize: 10,
+                                fontSize: desktop ? 13 : 10,
                                 fontWeight: FontWeight.w400,
                               ),
                             ),
@@ -340,10 +343,10 @@ class _RoomCardState extends ConsumerState<_RoomCard> {
                         ),
                       ],
                     ),
-                    const SizedBox(height: 6),
+                    SizedBox(height: desktop ? 10 : 6),
                     Wrap(
-                      spacing: 6,
-                      runSpacing: 4,
+                      spacing: desktop ? 8 : 6,
+                      runSpacing: desktop ? 6 : 4,
                       children: [
                         if (room.floor != null && room.floor!.isNotEmpty)
                           _Chip(Icons.layers_outlined, formatFloor(room.floor)),
@@ -607,6 +610,7 @@ class _CoverImage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final desktop = AppTheme.isDesktop(context);
     final hasPhoto = room.images.isNotEmpty;
     return ClipRRect(
       borderRadius: BorderRadius.circular(AppTheme.rSmall),
@@ -617,10 +621,18 @@ class _CoverImage extends StatelessWidget {
           fit: StackFit.expand,
           children: [
             if (hasPhoto)
-              Image.network(
-                '$baseUrl/room-images/${room.images.first.filename}',
-                fit: BoxFit.cover,
-                errorBuilder: (_, __, ___) => _CoverPlaceholder(roomNumber: room.roomNumber),
+              // Wins over the card's own tap. A room with no photo falls
+              // through to the card.
+              MouseRegion(
+                cursor: SystemMouseCursors.click,
+                child: GestureDetector(
+                  onTap: () => showDialog<void>(context: context, builder: (_) => _RoomPhotos(room: room)),
+                  child: Image.network(
+                    _photoUrl(room.images.first),
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, __, ___) => _CoverPlaceholder(roomNumber: room.roomNumber),
+                  ),
+                ),
               )
             else
               _CoverPlaceholder(roomNumber: room.roomNumber),
@@ -629,7 +641,7 @@ class _CoverImage extends StatelessWidget {
               Positioned(
                 right: 3,
                 bottom: 3,
-                child: Container(
+                child: IgnorePointer(child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
                   decoration: BoxDecoration(
                     color: Colors.black.withValues(alpha: 0.55),
@@ -637,13 +649,13 @@ class _CoverImage extends StatelessWidget {
                   ),
                   child: Text(
                     '${room.images.length}',
-                    style: const TextStyle(
+                    style: TextStyle(
                       color: Colors.white,
-                      fontSize: 9,
+                      fontSize: desktop ? 11 : 9,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
-                ),
+                )),
               ),
 
             // Tappable status badge over the photo — the same spot and the
@@ -655,16 +667,16 @@ class _CoverImage extends StatelessWidget {
               child: GestureDetector(
                 onTap: onToggleActive,
                 child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1.5),
+                  padding: EdgeInsets.symmetric(horizontal: desktop ? 7 : 4, vertical: desktop ? 2.5 : 1.5),
                   decoration: BoxDecoration(
                     color: room.isActive ? AppTheme.vacant : AppTheme.muted,
                     borderRadius: BorderRadius.circular(999),
                   ),
                   child: Text(
                     room.isActive ? 'Active' : 'Inactive',
-                    style: const TextStyle(
+                    style: TextStyle(
                       color: Colors.white,
-                      fontSize: 7.5,
+                      fontSize: desktop ? 10.5 : 7.5,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
@@ -672,6 +684,119 @@ class _CoverImage extends StatelessWidget {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+String _photoUrl(RoomImage image) => '$baseUrl/room-images/${image.filename}';
+
+/// A room's photos full-screen: pinch or scroll to zoom; swipe, the arrows or
+/// the arrow keys to move between them. Esc or the cross closes it.
+class _RoomPhotos extends StatefulWidget {
+  final RoomListing room;
+
+  const _RoomPhotos({required this.room});
+
+  @override
+  State<_RoomPhotos> createState() => _RoomPhotosState();
+}
+
+class _RoomPhotosState extends State<_RoomPhotos> {
+  final _pages = PageController();
+  int _index = 0;
+
+  List<RoomImage> get _images => widget.room.images;
+
+  @override
+  void dispose() {
+    _pages.dispose();
+    super.dispose();
+  }
+
+  void _go(int index) {
+    if (index < 0 || index >= _images.length) return;
+    _pages.animateToPage(index, duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
+  }
+
+  Widget _arrow(IconData icon, String tip, int target) => IconButton.filled(
+    tooltip: tip,
+    style: IconButton.styleFrom(backgroundColor: Colors.black54, foregroundColor: Colors.white),
+    onPressed: () => _go(target),
+    icon: Icon(icon, size: 28),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final many = _images.length > 1;
+    return Dialog.fullscreen(
+      backgroundColor: Colors.black,
+      child: CallbackShortcuts(
+        bindings: {
+          const SingleActivator(LogicalKeyboardKey.arrowLeft): () => _go(_index - 1),
+          const SingleActivator(LogicalKeyboardKey.arrowRight): () => _go(_index + 1),
+        },
+        child: Focus(
+          autofocus: true,
+          child: SafeArea(
+            child: Stack(
+              children: [
+                PageView.builder(
+                  controller: _pages,
+                  itemCount: _images.length,
+                  onPageChanged: (i) => setState(() => _index = i),
+                  itemBuilder: (_, i) => InteractiveViewer(
+                    maxScale: 4,
+                    child: Image.network(
+                      _photoUrl(_images[i]),
+                      fit: BoxFit.contain,
+                      width: double.infinity,
+                      height: double.infinity,
+                      loadingBuilder: (_, child, progress) => progress == null
+                          ? child
+                          : const Center(child: CircularProgressIndicator(color: Colors.white)),
+                      errorBuilder: (_, __, ___) => const Center(
+                        child: Text('Could not load this photo.', style: TextStyle(color: Colors.white70)),
+                      ),
+                    ),
+                  ),
+                ),
+                Positioned(
+                  left: AppTheme.s16,
+                  top: AppTheme.s16,
+                  child: Text(
+                    'Room ${widget.room.roomNumber}${many ? '  ·  ${_index + 1} of ${_images.length}' : ''}',
+                    style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w700),
+                  ),
+                ),
+                Positioned(
+                  right: AppTheme.s8,
+                  top: AppTheme.s8,
+                  child: IconButton.filled(
+                    tooltip: 'Close',
+                    style: IconButton.styleFrom(backgroundColor: Colors.black54, foregroundColor: Colors.white),
+                    onPressed: () => Navigator.pop(context),
+                    icon: const Icon(Icons.close_rounded),
+                  ),
+                ),
+                if (many && _index > 0)
+                  Positioned(
+                    left: AppTheme.s8,
+                    top: 0,
+                    bottom: 0,
+                    child: Center(child: _arrow(Icons.chevron_left_rounded, 'Previous photo', _index - 1)),
+                  ),
+                if (many && _index < _images.length - 1)
+                  Positioned(
+                    right: AppTheme.s8,
+                    top: 0,
+                    bottom: 0,
+                    child: Center(child: _arrow(Icons.chevron_right_rounded, 'Next photo', _index + 1)),
+                  ),
+              ],
+            ),
+          ),
         ),
       ),
     );
@@ -699,10 +824,10 @@ class _CoverPlaceholder extends StatelessWidget {
       ),
       child: Text(
         roomNumber,
-        style: const TextStyle(
+        style: TextStyle(
           color: AppTheme.accent,
           fontWeight: FontWeight.w700,
-          fontSize: 15,
+          fontSize: AppTheme.isDesktop(context) ? 20 : 15,
         ),
         overflow: TextOverflow.ellipsis,
         textAlign: TextAlign.center,
@@ -719,23 +844,29 @@ class _Chip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final desktop = AppTheme.isDesktop(context);
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+      padding: EdgeInsets.symmetric(horizontal: desktop ? 10 : 7, vertical: desktop ? 5 : 3),
       decoration: BoxDecoration(
         color: AppTheme.bg,
         borderRadius: BorderRadius.circular(999),
+        border: desktop ? Border.all(color: AppTheme.border) : null,
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 10.5, color: AppTheme.muted),
-          const SizedBox(width: 3.5),
-          Text(
-            label,
-            style: const TextStyle(
-              color: AppTheme.text,
-              fontSize: 10,
-              fontWeight: FontWeight.w400,
+          Icon(icon, size: desktop ? 15 : 10.5, color: desktop ? AppTheme.accent : AppTheme.muted),
+          SizedBox(width: desktop ? 5 : 3.5),
+          // A long bed list shortens rather than spilling out of the card.
+          Flexible(
+            child: Text(
+              label,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: desktop ? AppTheme.heading : AppTheme.text,
+                fontSize: desktop ? 13 : 10,
+                fontWeight: desktop ? FontWeight.w500 : FontWeight.w400,
+              ),
             ),
           ),
         ],
@@ -743,4 +874,3 @@ class _Chip extends StatelessWidget {
     );
   }
 }
-

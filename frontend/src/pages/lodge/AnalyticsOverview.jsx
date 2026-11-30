@@ -2,6 +2,7 @@ import { formatPrice } from './priceFormat';
 import { TrendChart, Donut, BarList, CountText } from './AnalyticsCharts';
 import './AnalyticsCharts.css';
 import PageLoader from '../../components/PageLoader';
+import SalesBySection from './SalesBySection';
 
 const EVENT_TYPE_LABEL = {
   BIRTHDAY: 'Birthday',
@@ -12,13 +13,15 @@ const EVENT_TYPE_LABEL = {
   OTHER: 'Other',
 };
 
-const PAYMENT_METHOD_LABEL = { CASH: 'Cash', UPI: 'UPI', CARD: 'Card', UNRECORDED: 'Other', CREDIT: 'On credit' };
+const PAYMENT_METHOD_LABEL = { CASH: 'Cash', UPI: 'UPI', CARD: 'Card', UNRECORDED: 'Other', ADVANCE: 'Paid by earlier advance', CREDIT: 'On credit' };
+const SECTION_COLOR = { ROOM: 'var(--brand)', RESTAURANT: '#2FA0A0', BAR: '#7A5FD1', EVENT: 'var(--accent)', OTHER: '#C77D3A' };
 const PAYMENT_METHOD_COLOR = {
   CASH: 'var(--color-success)',
   UPI: 'var(--brand)',
   CARD: 'var(--accent)',
   UNRECORDED: 'var(--border)',
   CREDIT: 'var(--color-warning, #e2a13c)',
+  ADVANCE: '#2FA0A0',
 };
 
 function pctDelta(current, prior) {
@@ -67,45 +70,31 @@ export default function AnalyticsOverview({ lodge, bookings, occupancy, gst, eve
     );
   }
 
-  // Revenue actually billed this period, by stream — the same basis the old
-  // Overview hero used, kept here so the headline figure a returning owner
-  // is used to reading does not silently change definition. A cancellation
-  // charge is real, settled income on a booking that otherwise contributes
-  // nothing here (cancelled stays are excluded from billedAmount entirely),
-  // so it's added in on its own rather than lost between the two categories.
-  // Kept separate from stayRevenue below: it corresponds to zero room-nights,
-  // and folding it into the rate math would inflate ADR/RevPAR.
-  const stayRevenue = Number(bookings.summary.billedAmount || 0);
+  // One basis for the headline, the mix, the trend and the comparison: every
+  // bill dated in the period (stay, restaurant, bar, function, service), tax
+  // included, after discounts.
+  const sales = data.salesByStream;
+  const totalRevenue = sales.totalBilled;
+  const priorTotal = data.priorSalesByStream.totalBilled;
   const cancellationChargesKept = Number(bookings.summary.cancellationChargesKept || 0);
-  const roomsBilled = stayRevenue + cancellationChargesKept;
+
   const roomsUnbilled = Number(bookings.summary.unbilledValue || 0);
-  let eventsBilled = 0;
   let eventsUnbilled = 0;
   if (lodge?.hasEvents && events) {
     for (const ev of events.events) {
-      if (ev.status === 'CANCELLED') continue;
-      if (ev.invoiceNumber) eventsBilled += Number(ev.totalAmount || 0);
-      else eventsUnbilled += Number(ev.totalAmount || 0);
+      if (ev.status === 'CANCELLED' || ev.status === 'DRAFT' || ev.invoiceNumber) continue;
+      eventsUnbilled += Number(ev.totalAmount || 0);
     }
   }
-  const foodBilled = lodge?.servesFood && foodOrders ? Number(foodOrders.summary.billedValue || 0) : 0;
   const foodUnbilled = lodge?.servesFood && foodOrders ? Number(foodOrders.summary.unbilledDeliveredValue || 0) : 0;
-  const totalRevenue = roomsBilled + eventsBilled + foodBilled;
   const totalUnbilled = roomsUnbilled + eventsUnbilled + foodUnbilled;
 
-  const priorTotal = data.priorPeriod.dailyTrend.reduce((sum, d) => sum + d.totalRevenue, 0);
-  const currentTrendTotal = data.dailyTrend.reduce((sum, d) => sum + d.totalRevenue, 0);
+  const { adr, revpar } = data.roomRate;
 
-  const adr = bookings.summary.roomNights > 0 ? stayRevenue / bookings.summary.roomNights : 0;
-  const revpar = occupancy.totalRooms > 0 && data.dailyTrend.length > 0
-    ? stayRevenue / (occupancy.totalRooms * data.dailyTrend.length)
-    : 0;
-
-  const revenueMixSlices = [
-    { label: 'Rooms', value: roomsBilled, color: 'var(--brand)' },
-    ...(lodge?.hasEvents ? [{ label: 'Event & Functions', value: eventsBilled, color: 'var(--accent)' }] : []),
-    ...(lodge?.servesFood ? [{ label: 'Food', value: foodBilled, color: '#2FA0A0' }] : []),
-  ];
+  const revenueMixSlices = sales.rows
+    .filter((r) => r.billed > 0)
+    .map((r) => ({ label: r.label, value: r.billed, color: SECTION_COLOR[r.stream] }));
+  const mixTotal = sales.totals.billed;
 
   const categoryBars = data.revenueByRoomCategory.map((c) => ({ label: c.categoryName, value: c.revenue }));
   const functionTypeBars = data.revenueByFunctionType.map((f) => ({
@@ -125,17 +114,17 @@ export default function AnalyticsOverview({ lodge, bookings, occupancy, gst, eve
       body: 'Stays, functions or food orders that are complete but have not been converted to a bill yet — worth clearing before the month closes.',
     });
   }
-  if (showComparison && currentTrendTotal > priorTotal && priorTotal > 0) {
+  if (showComparison && totalRevenue > priorTotal && priorTotal > 0) {
     insights.push({
       tone: 'good',
-      title: `Revenue up ${Math.round(((currentTrendTotal - priorTotal) / priorTotal) * 100)}% on the prior period`,
-      body: `${formatPrice(currentTrendTotal)} billed this period against ${formatPrice(priorTotal)} in the one before it.`,
+      title: `Billed sales up ${Math.round(((totalRevenue - priorTotal) / priorTotal) * 100)}% on the prior period`,
+      body: `${formatPrice(totalRevenue)} billed this period against ${formatPrice(priorTotal)} in the one before it.`,
     });
-  } else if (showComparison && priorTotal > 0 && currentTrendTotal < priorTotal) {
+  } else if (showComparison && priorTotal > 0 && totalRevenue < priorTotal) {
     insights.push({
       tone: 'info',
-      title: `Revenue down ${Math.round(((priorTotal - currentTrendTotal) / priorTotal) * 100)}% on the prior period`,
-      body: `${formatPrice(currentTrendTotal)} billed this period against ${formatPrice(priorTotal)} in the one before it.`,
+      title: `Billed sales down ${Math.round(((priorTotal - totalRevenue) / priorTotal) * 100)}% on the prior period`,
+      body: `${formatPrice(totalRevenue)} billed this period against ${formatPrice(priorTotal)} in the one before it.`,
     });
   }
   if (data.topGuests.length > 0) {
@@ -143,7 +132,7 @@ export default function AnalyticsOverview({ lodge, bookings, occupancy, gst, eve
     insights.push({
       tone: 'info',
       title: `${top.guestName} is this period's top guest`,
-      body: `${formatPrice(top.totalSpend)} across ${top.bookingCount} ${top.bookingCount === 1 ? 'stay' : 'stays'}.`,
+      body: `${formatPrice(top.totalSpend)} booked value across ${top.bookingCount} ${top.bookingCount === 1 ? 'stay' : 'stays'}.`,
     });
   }
 
@@ -151,10 +140,13 @@ export default function AnalyticsOverview({ lodge, bookings, occupancy, gst, eve
     <div className="analytics-section">
       <div className="kpi-row">
         <div className="kpi-card kpi-card--primary">
-          <span className="kpi-label">Revenue billed</span>
+          <span className="kpi-label">Total billed sales</span>
           <span className="kpi-value"><CountText value={formatPrice(totalRevenue)} /></span>
-          {showComparison && <DeltaBadge current={currentTrendTotal} prior={priorTotal} />}
-          <span className="kpi-sub">Rooms, functions and food, billed only</span>
+          {showComparison && <DeltaBadge current={totalRevenue} prior={priorTotal} />}
+          <span className="kpi-sub">
+            All bills by bill date, tax included
+            {cancellationChargesKept > 0 && ` · plus ${formatPrice(cancellationChargesKept)} room cancellation charges, not in this figure`}
+          </span>
         </div>
         <div className="kpi-card">
           <span className="kpi-label">Occupancy</span>
@@ -171,7 +163,7 @@ export default function AnalyticsOverview({ lodge, bookings, occupancy, gst, eve
         <div className="kpi-card">
           <span className="kpi-label">Average daily rate</span>
           <span className="kpi-value"><CountText value={formatPrice(adr)} /></span>
-          <span className="kpi-sub">RevPAR {formatPrice(Math.round(revpar * 100) / 100)}</span>
+          <span className="kpi-sub">RevPAR {formatPrice(revpar)} · room only, without tax</span>
         </div>
         <div className="kpi-card kpi-card--warn">
           <span className="kpi-label">Not yet billed</span>
@@ -180,11 +172,13 @@ export default function AnalyticsOverview({ lodge, bookings, occupancy, gst, eve
         </div>
       </div>
 
-      <p className="reports-panel__section-label">Revenue &amp; occupancy trend</p>
+      <SalesBySection data={sales} />
+
+      <p className="reports-panel__section-label">Sales &amp; occupancy trend</p>
       <div className="analytics-grid-2">
         <div className="analytics-card">
           <div className="analytics-card-head">
-            <span className="analytics-card-title">Daily revenue</span>
+            <span className="analytics-card-title">Daily billed sales</span>
             {showComparison && (
               <div className="analytics-legend">
                 <span className="analytics-legend-item"><span className="analytics-legend-dot" style={{ background: 'var(--brand)' }} />This period</span>
@@ -202,11 +196,11 @@ export default function AnalyticsOverview({ lodge, bookings, occupancy, gst, eve
 
         <div className="analytics-card">
           <div className="analytics-card-head">
-            <span className="analytics-card-title">Revenue mix</span>
-            <span className="analytics-card-meta">{formatPrice(totalRevenue)} total</span>
+            <span className="analytics-card-title">Sales mix by section</span>
+            <span className="analytics-card-meta">{formatPrice(mixTotal)} before round off</span>
           </div>
           <div style={{ display: 'flex', justifyContent: 'center' }}>
-            <Donut slices={revenueMixSlices} centerLabel={formatPrice(totalRevenue)} centerSub="this period" />
+            <Donut slices={revenueMixSlices} centerLabel={formatPrice(mixTotal)} centerSub="this period" />
           </div>
           <div className="mix-rows">
             {revenueMixSlices.map((s) => (
@@ -214,7 +208,7 @@ export default function AnalyticsOverview({ lodge, bookings, occupancy, gst, eve
                 <span className="mix-dot" style={{ background: s.color }} />
                 <span className="mix-name">{s.label}</span>
                 <span className="mix-val">{formatPrice(s.value)}</span>
-                <span className="mix-pct">{totalRevenue > 0 ? Math.round((s.value / totalRevenue) * 100) : 0}%</span>
+                <span className="mix-pct">{mixTotal > 0 ? Math.round((s.value / mixTotal) * 100) : 0}%</span>
               </div>
             ))}
           </div>
@@ -224,7 +218,7 @@ export default function AnalyticsOverview({ lodge, bookings, occupancy, gst, eve
       <p className="reports-panel__section-label">Where it's coming from</p>
       <div className="analytics-grid-3">
         <div className="analytics-card">
-          <div className="analytics-card-head"><span className="analytics-card-title">Revenue by room category</span></div>
+          <div className="analytics-card-head"><span className="analytics-card-title">Room sales by category</span></div>
           {categoryBars.length > 0 ? <BarList rows={categoryBars} /> : <p className="analytics-empty">No billed room revenue in this period.</p>}
         </div>
 
@@ -236,7 +230,7 @@ export default function AnalyticsOverview({ lodge, bookings, occupancy, gst, eve
         )}
 
         <div className="analytics-card">
-          <div className="analytics-card-head"><span className="analytics-card-title">Payment mix</span></div>
+          <div className="analytics-card-head"><span className="analytics-card-title">How these bills were settled</span></div>
           {data.paymentMix.length > 0 ? (
             <>
               <div style={{ display: 'flex', height: 20, borderRadius: 7, overflow: 'hidden' }}>

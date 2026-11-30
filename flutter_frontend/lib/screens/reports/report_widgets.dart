@@ -1166,46 +1166,49 @@ class ReportRankList extends StatelessWidget {
 /// A register/list section that starts collapsed, with its title on the
 /// left and a "View list"/"Hide list" toggle (arrow + label) on the right —
 /// so a long table doesn't dominate the tab on first open.
-class CollapsibleRegister extends StatefulWidget {
+/// A report page shows figures and findings; the rows behind them open here,
+/// on their own screen, only when someone wants to check a figure. The full
+/// lists are in the PDF and Excel downloads.
+class ReportDetails extends StatelessWidget {
   final String title;
   final Widget child;
-  final bool initiallyExpanded;
 
-  const CollapsibleRegister({
-    super.key,
-    required this.title,
-    required this.child,
-    this.initiallyExpanded = false,
-  });
-
-  @override
-  State<CollapsibleRegister> createState() => _CollapsibleRegisterState();
-}
-
-class _CollapsibleRegisterState extends State<CollapsibleRegister> {
-  late bool _expanded = widget.initiallyExpanded;
+  const ReportDetails({super.key, required this.title, required this.child});
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text(widget.title, style: Theme.of(context).textTheme.titleMedium),
-            TextButton.icon(
-              onPressed: () => setState(() => _expanded = !_expanded),
-              icon: Icon(_expanded ? Icons.expand_less_rounded : Icons.expand_more_rounded),
-              label: Text(_expanded ? 'Hide list' : 'View list'),
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: TextButton.icon(
+        onPressed: () => Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => Scaffold(
+              backgroundColor: AppTheme.bg,
+              appBar: AppBar(title: Text(title)),
+              body: ListView(padding: const EdgeInsets.all(AppTheme.s16), children: [child]),
             ),
-          ],
+          ),
         ),
-        if (_expanded) ...[
-          const SizedBox(height: AppTheme.s8),
-          widget.child,
-        ],
-      ],
+        icon: const Icon(Icons.table_rows_rounded, size: 18),
+        label: Text('View details: $title'),
+      ),
+    );
+  }
+}
+
+/// "What needs a look" for one report; says so plainly when nothing does.
+class ReportFindings extends StatelessWidget {
+  final List<ReportInsight> insights;
+
+  const ReportFindings(this.insights, {super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppTheme.s16),
+      child: insights.isEmpty
+          ? Text('Nothing here needs attention for these dates.', style: Theme.of(context).textTheme.bodySmall)
+          : ReportInsightList(title: 'What needs a look', insights: insights),
     );
   }
 }

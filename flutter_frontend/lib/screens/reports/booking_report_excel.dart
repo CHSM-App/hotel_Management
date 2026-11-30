@@ -14,8 +14,8 @@ import 'report_pdf_style.dart';
 /// (the same register the PDF's part 3 and the on-screen data grid share —
 /// see booking_register_rows.dart) plus a footed totals row.
 class BookingReportExcel {
-  static Future<String> download(BookingsReport report) async {
-    final bytes = build(report);
+  static Future<String> download(BookingsReport report, {OccupancyReport? occupancy}) async {
+    final bytes = build(report, occupancy: occupancy);
     return saveBytesToDevice(bytes, _filename(report));
   }
 
@@ -27,20 +27,30 @@ class BookingReportExcel {
   static num _advanceDeducted(BookingsReport report) {
     num sum = 0;
     for (final b in report.bookings) {
-      if (b.status != 'CANCELLED' && b.advancePaid != null) sum += b.advancePaid!;
+      if (b.status != 'CANCELLED' && b.advancePaid != null) sum += b.advancePaid! - b.advanceToOtherSections;
     }
     return (sum * 100).round() / 100;
   }
 
-  static Uint8List build(BookingsReport report) {
+  static Uint8List build(BookingsReport report, {OccupancyReport? occupancy}) {
     final bills = report.summary.bills.withAdvanceDeducted(_advanceDeducted(report));
     final excel = xl.Excel.createExcel();
     final defaultSheet = excel.getDefaultSheet();
 
     _summarySheet(excel, report, bills);
     _bookingsSheet(excel, report, bills);
+    if (occupancy != null) {
+      final sheet = excel['Daily occupancy'];
+      sheet.appendRow([for (final h in ['Date', 'Occupied', 'Rooms', 'Occupancy %']) xl.TextCellValue(h)]);
+      for (final d in occupancy.days) {
+        sheet.appendRow([
+          xl.TextCellValue(d.date), xl.IntCellValue(d.occupiedRooms), xl.IntCellValue(d.totalRooms),
+          xl.DoubleCellValue(d.occupancyPercent.toDouble()),
+        ]);
+      }
+    }
 
-    if (defaultSheet != null && defaultSheet != 'Summary' && defaultSheet != 'Bookings') {
+    if (defaultSheet != null && defaultSheet != 'Summary' && defaultSheet != 'Bookings' && defaultSheet != 'Daily occupancy') {
       excel.delete(defaultSheet);
     }
 
@@ -79,35 +89,38 @@ class BookingReportExcel {
     bold([t('1. MONEY RECEIVED IN ${period.toUpperCase()}')]);
     sheet.appendRow([t('Advances received'), m(summary.advanceCollected)]);
     sheet.appendRow([t('Final payments received'), m(summary.balanceCollected)]);
-    if (summary.cancellationChargesKept > 0) {
-      sheet.appendRow([t('Cancellation charges kept'), m(summary.cancellationChargesKept)]);
+    if (summary.cancellationChargesCollected > 0) {
+      sheet.appendRow([t('Cancellation fees collected'), m(summary.cancellationChargesCollected)]);
+    }
+    if (summary.refundsPaid > 0) {
+      sheet.appendRow([t('Less: refunds paid'), m(-summary.refundsPaid)]);
     }
     bold([t('Total received'), m(summary.totalCollected)]);
     sheet.appendRow([]);
 
-    bold([t('By payment mode'), t('Advances'), t('Final payments'), t('Total')]);
+    bold([t('By payment mode'), t('Advances'), t('Final payments'), t('Refunds paid'), t('Net total')]);
     const modes = ['CASH', 'UPI', 'CARD', 'UNRECORDED'];
     for (final mode in modes) {
       final split = summary.byPaymentMode[mode];
       if (split == null || (mode == 'UNRECORDED' && split.total == 0)) continue;
-      sheet.appendRow([t(paymentModeLabel(mode)), m(split.advance), m(split.balance), m(split.total)]);
+      sheet.appendRow([t(paymentModeLabel(mode)), m(split.advance), m(split.balance), m(split.refund), m(split.total)]);
     }
-    final modeSplitTotal = summary.advanceCollected + summary.balanceCollected;
-    bold([t('Total by mode'), m(summary.advanceCollected), m(summary.balanceCollected), m(modeSplitTotal)]);
+    final modeSplitTotal = summary.advanceCollected + summary.balanceCollected - summary.refundsPaid;
+    bold([t('Total by mode'), m(summary.advanceCollected), m(summary.balanceCollected), m(summary.refundsPaid), m(modeSplitTotal)]);
     sheet.appendRow([]);
 
     final byStay = summary.collections.byStayPeriod;
     if (byStay.isNotEmpty) {
-      bold([t('By the stay it was for'), t('Advances'), t('Final payments'), t('Total')]);
+      bold([t('By the stay it was for'), t('Advances'), t('Final payments'), t('Refunds paid'), t('Net total')]);
       for (final (key, label) in [
         ('EARLIER', 'Stays that checked in before this period'),
         ('THIS', 'Stays checking in this period'),
         ('LATER', 'Stays checking in after this period'),
       ]) {
         final s = byStay[key];
-        sheet.appendRow([t(label), m(s?.advance ?? 0), m(s?.balance ?? 0), m(s?.total ?? 0)]);
+        sheet.appendRow([t(label), m(s?.advance ?? 0), m(s?.balance ?? 0), m(s?.refund ?? 0), m(s?.total ?? 0)]);
       }
-      bold([t('Total by stay'), m(summary.advanceCollected), m(summary.balanceCollected), m(modeSplitTotal)]);
+      bold([t('Total by stay'), m(summary.advanceCollected), m(summary.balanceCollected), m(summary.refundsPaid), m(modeSplitTotal)]);
       sheet.appendRow([]);
     }
 
@@ -135,7 +148,7 @@ class BookingReportExcel {
     sheet.appendRow([]);
 
     bold([t('BILLS ISSUED FOR THESE STAYS')]);
-    for (final (label, value, isCount) in _billTotalPairs(bills, report.servesFood)) {
+    for (final (label, value, isCount) in _billTotalPairs(bills)) {
       sheet.appendRow([t(label), isCount ? i(value.toInt()) : m(value)]);
     }
     sheet.appendRow([]);
@@ -145,10 +158,10 @@ class BookingReportExcel {
       t('Accommodation'), t('996311'), m(bills.roomTaxable), m(bills.roomCgst), m(bills.roomSgst),
       m(bills.roomCgst + bills.roomSgst),
     ]);
-    if (report.servesFood) {
+    if (bills.serviceTaxable != 0) {
       sheet.appendRow([
-        t('Food'), t('996331'), m(bills.foodTaxable), m(bills.foodCgst), m(bills.foodSgst),
-        m(bills.foodCgst + bills.foodSgst),
+        t('Other services'), t(''), m(bills.serviceTaxable), m(bills.serviceCgst), m(bills.serviceSgst),
+        m(bills.serviceCgst + bills.serviceSgst),
       ]);
       bold([
         t('Total'), t(''), m(bills.taxableValue), m(bills.cgstAmount), m(bills.sgstAmount), m(bills.totalTax),
@@ -177,19 +190,22 @@ class BookingReportExcel {
 
     bold([t('SETTLEMENT OF THESE BILLS')]);
     sheet.appendRow([t('Billed total'), m(bills.totalAmount)]);
-    sheet.appendRow([t('Less: advance deducted on the bills'), m(bills.advanceDeducted)]);
+    sheet.appendRow([t('Less: advance used for room bills'), m(bills.advanceDeducted)]);
     sheet.appendRow([t('Less: balance collected on the bills'), m(summary.stayBalance)]);
+    if (summary.stayCreditGiven != 0) {
+      sheet.appendRow([t('Less: put on credit'), m(summary.stayCreditGiven)]);
+    }
     bold([t('Balance still due'), m(summary.stayBalanceDue)]);
   }
 
-  static List<(String, num, bool)> _billTotalPairs(ReportBillTotals bills, bool servesFood) => [
+  static List<(String, num, bool)> _billTotalPairs(ReportBillTotals bills) => [
     ('Bills issued', bills.count, true),
     ('Gross amount (tax inside)', bills.grossAmount, false),
     ('Less: discount', bills.discountAmount, false),
     ('Net amount', bills.netAmount, false),
-    if (servesFood) ...[
+    if (bills.serviceTaxable != 0) ...[
       ('Taxable value - rooms', bills.roomTaxable, false),
-      ('Taxable value - food', bills.foodTaxable, false),
+      ('Taxable value - other services', bills.serviceTaxable, false),
     ],
     ('Taxable value', bills.taxableValue, false),
     ('CGST', bills.cgstAmount, false),
@@ -221,7 +237,7 @@ class BookingReportExcel {
       sheet.appendRow([for (final cell in registerRow(b)) xl.TextCellValue(cell)]);
     }
 
-    final totals = registerTotalsRow(report.summary, bills);
+    final totals = registerTotalsRow(report.summary, bills, report.bookings);
     sheet.appendRow([for (final cell in totals) xl.TextCellValue(cell)]);
     final totalsRow = sheet.maxRows - 1;
     for (var c = 0; c < totals.length; c++) {

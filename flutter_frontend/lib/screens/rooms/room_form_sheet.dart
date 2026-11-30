@@ -48,7 +48,6 @@ class _EditRoomPageState extends ConsumerState<EditRoomPage> {
   // One key per required section, in the order the form asks them — a failed
   // save jumps straight to the first thing wrong (same as Add room).
   final _roomNumberKey = GlobalKey();
-  final _floorKey = GlobalKey();
   final _categoryKey = GlobalKey();
   final _bathroomKey = GlobalKey();
   final _dormitoryKey = GlobalKey();
@@ -90,11 +89,6 @@ class _EditRoomPageState extends ConsumerState<EditRoomPage> {
     if (_backendErrorField == 'roomNumber') return _error;
     if (!_submitAttempted) return null;
     return _roomNumber.text.trim().isEmpty ? 'Enter a room number.' : null;
-  }
-
-  String? get _floorError {
-    if (!_submitAttempted) return null;
-    return _floor.text.trim().isEmpty ? 'Enter the floor.' : null;
   }
 
   String? get _categoryError {
@@ -252,12 +246,9 @@ class _EditRoomPageState extends ConsumerState<EditRoomPage> {
                       ),
                       const SizedBox(height: AppTheme.s12),
                       NeuField(
-                        key: _floorKey,
                         controller: _floor,
-                        label: 'Floor',
+                        label: 'Floor (optional)',
                         hint: '1',
-                        required: true,
-                        errorText: _floorError,
                         onChanged: (_) => setState(() {}),
                         dense: true,
                       ),
@@ -601,7 +592,6 @@ class _EditRoomPageState extends ConsumerState<EditRoomPage> {
     // Checked top to bottom, so the scroll lands on the first thing wrong.
     final checks = <(String?, GlobalKey)>[
       (_roomNumberError, _roomNumberKey),
-      (_floorError, _floorKey),
       (_categoryError, _categoryKey),
       (_bathroomError, _bathroomKey),
       (_dormitoryError, _dormitoryKey),

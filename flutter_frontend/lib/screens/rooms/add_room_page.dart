@@ -43,7 +43,6 @@ class _AddRoomPageState extends ConsumerState<AddRoomPage> {
   // leaving the desk to hunt for a red line it may not have noticed.
   final _roomNumberKey = GlobalKey();
   final _categoryKey = GlobalKey();
-  final _floorKey = GlobalKey();
   final _bathroomKey = GlobalKey();
   final _bedsKey = GlobalKey();
   final _occupancyKey = GlobalKey();
@@ -114,11 +113,6 @@ class _AddRoomPageState extends ConsumerState<AddRoomPage> {
   String? get _categoryError {
     if (!_submitAttempted) return null;
     return _categoryId == null ? 'Choose a category.' : null;
-  }
-
-  String? get _floorError {
-    if (!_submitAttempted) return null;
-    return _floor.text.trim().isEmpty ? 'Enter the floor.' : null;
   }
 
   String? get _bathroomError {
@@ -208,6 +202,464 @@ class _AddRoomPageState extends ConsumerState<AddRoomPage> {
     return '$count room${count == 1 ? '' : 's'}';
   }
 
+  /// On a desktop the pickers stand as tall as the roomy fields beside them.
+  Widget _sized(BuildContext context, Widget picker) =>
+      RoomyForm.on(context) ? SizedBox(height: RoomyForm.height(context, 40), child: picker) : picker;
+
+  /// Room number (or range), the dormitory switch with its fields, and the
+  /// category that prices it.
+  List<Widget> _basics(BuildContext context, {bool wide = false}) => [
+      SectionLabel(
+        _bulkMode ? 'Room range' : 'Room number',
+        number: 1,
+        icon: Icons.tag_rounded,
+      ),
+      const SizedBox(height: AppTheme.s8),
+      if (!_bulkMode)
+        NeuField(
+          key: _roomNumberKey,
+          controller: _roomNumber,
+          label: 'Room number',
+          hint: '101',
+          required: true,
+          errorText: _roomNumberError,
+          keyboardType: TextInputType.text,
+          onChanged: (_) => setState(() {}),
+          forceUppercase: true,
+          dense: true,
+        )
+      else
+        KeyedSubtree(
+          key: _roomNumberKey,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: NeuField(
+                      controller: _rangeStart,
+                      label: 'From',
+                      hint: '101',
+                      required: true,
+                      keyboardType: TextInputType.number,
+                      onChanged: (_) => setState(() {}),
+                      dense: true,
+                    ),
+                  ),
+                  const SizedBox(width: AppTheme.s12),
+                  Expanded(
+                    child: NeuField(
+                      controller: _rangeEnd,
+                      label: 'To',
+                      hint: '110',
+                      required: true,
+                      keyboardType: TextInputType.number,
+                      onChanged: (_) => setState(() {}),
+                      dense: true,
+                    ),
+                  ),
+                ],
+              ),
+              if (_rangeError != null) ...[
+                const SizedBox(height: AppTheme.s4),
+                Text(
+                  _rangeError!,
+                  style: const TextStyle(color: AppTheme.danger, fontSize: 12),
+                ),
+              ],
+            ],
+          ),
+        ),
+      const SizedBox(height: AppTheme.s8),
+      GestureDetector(
+        onTap: () => setState(() {
+          _isDormitory = !_isDormitory;
+          if (_isDormitory) _bulkMode = false;
+        }),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 150),
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppTheme.s12,
+            vertical: AppTheme.s8,
+          ),
+          decoration: BoxDecoration(
+            color: _isDormitory
+                ? AppTheme.accent.withValues(alpha: 0.07)
+                : AppTheme.bg,
+            borderRadius: BorderRadius.circular(AppTheme.rMedium),
+            border: Border.all(
+              color: _isDormitory
+                  ? AppTheme.accent.withValues(alpha: 0.35)
+                  : AppTheme.border,
+            ),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 30,
+                height: 30,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: _isDormitory
+                      ? AppTheme.accent.withValues(alpha: 0.12)
+                      : AppTheme.card,
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(
+                  Icons.bed_rounded,
+                  size: 16,
+                  color: _isDormitory ? AppTheme.accent : AppTheme.muted,
+                ),
+              ),
+              const SizedBox(width: AppTheme.s12),
+              Expanded(
+                child: Text(
+                  'This is a dormitory (sold bed-by-bed)',
+                  style: Theme.of(context).textTheme.bodyMedium,
+                ),
+              ),
+              Switch(
+                value: _isDormitory,
+                onChanged: (v) => setState(() {
+                  _isDormitory = v;
+                  if (v) _bulkMode = false;
+                }),
+                activeThumbColor: AppTheme.accent,
+              ),
+            ],
+          ),
+        ),
+      ),
+      if (_isDormitory) ..._dormitoryFields(context, wide),
+      const SectionDivider(),
+      const SectionLabel('Pricing', number: 2, icon: Icons.payments_rounded),
+      const SizedBox(height: AppTheme.s8),
+      const RequiredLabel('Category'),
+      const SizedBox(height: AppTheme.s4),
+      KeyedSubtree(
+        key: _categoryKey,
+        child: _sized(context, CategoryDropdown(
+          categories: widget.categories,
+          selectedId: _categoryId,
+          hasError: _categoryError != null,
+          onSelect: (id) => setState(() => _categoryId = id),
+        )),
+      ),
+      if (_categoryError != null) ...[
+        const SizedBox(height: AppTheme.s4),
+        Text(
+          _categoryError!,
+          style: const TextStyle(color: AppTheme.danger, fontSize: 12),
+        ),
+      ],
+  ];
+
+  /// What only a dormitory is asked. [wide] sets the four side by side in
+  /// pairs, so the form fits a desktop window without scrolling.
+  List<Widget> _dormitoryFields(BuildContext context, bool wide) {
+    Widget labelled(String text, Widget field) => Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [RequiredLabel(text), const SizedBox(height: AppTheme.s4), field],
+    );
+    final who = labelled(
+      'Who is this dormitory for',
+      _sized(context, OptionDropdown(
+        values: dormitoryGenders,
+        labels: dormitoryGenderLabel,
+        selected: _dormitoryGender,
+        hasError: _dormitoryError != null && _dormitoryGender == null,
+        onSelect: (v) => setState(() => _dormitoryGender = v),
+      )),
+    );
+    final ac = labelled(
+      'AC',
+      _sized(context, OptionDropdown(
+        values: dormitoryAcOptions,
+        labels: dormitoryAcLabel,
+        selected: _dormitoryIsAc,
+        hasError: _dormitoryError != null && _dormitoryIsAc == null,
+        onSelect: (v) => setState(() => _dormitoryIsAc = v),
+      )),
+    );
+    final price = NeuField(
+      controller: _dormitoryPrice,
+      label: 'Price per bed, per night',
+      hint: '500',
+      required: true,
+      keyboardType: TextInputType.number,
+      onChanged: (_) => setState(() {}),
+      dense: true,
+    );
+    final beds = labelled(
+      'Beds',
+      _sized(context, Container(
+      padding: const EdgeInsets.symmetric(horizontal: AppTheme.s4),
+      decoration: BoxDecoration(
+        color: AppTheme.bg,
+        borderRadius: BorderRadius.circular(AppTheme.rMedium),
+        border: Border.all(color: AppTheme.border),
+      ),
+      child: Row(
+        children: [
+          IconButton(
+            icon: const Icon(Icons.remove_circle_outline_rounded),
+            color: AppTheme.muted,
+            onPressed: _dormitoryBedCount <= 1
+                ? null
+                : () => setState(() => _dormitoryBedCount--),
+          ),
+          SizedBox(
+            width: 32,
+            child: Text(
+              '$_dormitoryBedCount',
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                color: AppTheme.heading,
+                fontWeight: FontWeight.w700,
+                fontSize: 16,
+              ),
+            ),
+          ),
+          IconButton(
+            icon: const Icon(Icons.add_circle_outline_rounded),
+            color: AppTheme.accent,
+            onPressed: _dormitoryBedCount >= 60
+                ? null
+                : () => setState(() => _dormitoryBedCount++),
+          ),
+          const SizedBox(width: AppTheme.s4),
+          Expanded(
+            child: Text(
+              'bed${_dormitoryBedCount == 1 ? '' : 's'} in this room',
+              style: const TextStyle(color: AppTheme.muted, fontSize: 13),
+            ),
+          ),
+        ],
+      ),
+    )),
+    );
+    Widget pair(Widget left, Widget right) => Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [Expanded(child: left), const SizedBox(width: AppTheme.s12), Expanded(child: right)],
+    );
+    const gap = SizedBox(height: AppTheme.s8);
+
+    return [
+      gap,
+      // A failed submit scrolls here, to where the dormitory's error shows.
+      KeyedSubtree(
+        key: _dormitoryKey,
+        child: wide ? pair(who, ac) : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [who, gap, ac]),
+      ),
+      gap,
+      if (wide) pair(price, beds) else ...[price, gap, beds],
+      if (_dormitoryError != null) ...[
+        const SizedBox(height: AppTheme.s4),
+        Text(_dormitoryError!, style: const TextStyle(color: AppTheme.danger, fontSize: 12)),
+      ],
+      const SizedBox(height: AppTheme.s4),
+      const Text(
+        'Every bed is charged the price per bed. The room saves with its beds.',
+        style: TextStyle(color: AppTheme.muted, fontSize: 11),
+      ),
+    ];
+  }
+
+  /// Floor, occupancy, bathroom, an ordinary room's beds, and the description.
+  List<Widget> _details(BuildContext context) => [
+      const SectionLabel('Room details', number: 3, icon: Icons.king_bed_rounded),
+      const SizedBox(height: AppTheme.s8),
+      Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: NeuField(
+              controller: _floor,
+              label: 'Floor (optional)',
+              hint: '1',
+              keyboardType: TextInputType.number,
+              onChanged: (_) => setState(() {}),
+              dense: true,
+            ),
+          ),
+          if (!_isDormitory) ...[
+            const SizedBox(width: AppTheme.s12),
+            Expanded(
+              child: NeuField(
+                key: _occupancyKey,
+                controller: _maxOccupancy,
+                label: 'Max occupancy',
+                hint: '2',
+                required: true,
+                errorText: _occupancyError,
+                keyboardType: TextInputType.number,
+                onChanged: (_) => setState(() {}),
+                dense: true,
+              ),
+            ),
+          ],
+        ],
+      ),
+      const SizedBox(height: AppTheme.s8),
+      const RequiredLabel('Bathroom'),
+      const SizedBox(height: AppTheme.s4),
+      KeyedSubtree(
+        key: _bathroomKey,
+        child: _sized(context, OptionDropdown(
+          values: bathroomTypes,
+          labels: bathroomLabel,
+          selected: _bathroomType,
+          hasError: _bathroomError != null,
+          onSelect: (v) => setState(() => _bathroomType = v),
+        )),
+      ),
+      if (_bathroomError != null) ...[
+        const SizedBox(height: AppTheme.s4),
+        Text(
+          _bathroomError!,
+          style: const TextStyle(color: AppTheme.danger, fontSize: 12),
+        ),
+      ],
+      const SizedBox(height: AppTheme.s8),
+
+      if (!_isDormitory) ...[
+      const RequiredLabel('Beds'),
+      const SizedBox(height: AppTheme.s8),
+      KeyedSubtree(
+        key: _bedsKey,
+        child: Column(
+          children: [
+      for (var i = 0; i < _beds.length; i++)
+        Container(
+          margin: const EdgeInsets.only(bottom: AppTheme.s8),
+          padding: const EdgeInsets.symmetric(horizontal: AppTheme.s8, vertical: AppTheme.s4),
+          decoration: BoxDecoration(
+            color: AppTheme.bg,
+            borderRadius: BorderRadius.circular(AppTheme.rMedium),
+            border: Border.all(color: AppTheme.border),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                flex: 2,
+                child: OptionDropdown(
+                  values: bedSizes,
+                  labels: bedSizeLabel,
+                  selected: _beds[i].size.isEmpty ? null : _beds[i].size,
+                  onSelect: (v) => setState(() => _beds[i].size = v),
+                ),
+              ),
+              const SizedBox(width: AppTheme.s8),
+              SizedBox(
+                width: 64,
+                child: NeuField(
+                  controller: _beds[i].countController,
+                  label: '',
+                  keyboardType: TextInputType.number,
+                  onChanged: (v) => _beds[i].count = int.tryParse(v) ?? 1,
+                  dense: true,
+                ),
+              ),
+              if (_beds.length > 1)
+                IconButton(
+                  icon: const Icon(Icons.close_rounded, size: 18),
+                  color: AppTheme.muted,
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => setState(() {
+                    _beds[i].countController.dispose();
+                    _beds.removeAt(i);
+                  }),
+                ),
+            ],
+          ),
+        ),
+      GestureDetector(
+        onTap: () => setState(() => _beds.add(BedDraft())),
+        child: Container(
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppTheme.s12,
+            vertical: AppTheme.s8,
+          ),
+          decoration: BoxDecoration(
+            color: AppTheme.accent.withValues(alpha: 0.07),
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(color: AppTheme.accent.withValues(alpha: 0.3)),
+          ),
+          child: const Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.add_rounded, color: AppTheme.accent, size: 16),
+              SizedBox(width: 4),
+              Text(
+                'Add another bed',
+                style: TextStyle(
+                  color: AppTheme.accent,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+      if (_bedsError != null) ...[
+        const SizedBox(height: AppTheme.s4),
+        Text(
+          _bedsError!,
+          style: const TextStyle(color: AppTheme.danger, fontSize: 12),
+        ),
+      ],
+          ],
+        ),
+      ),
+      ],
+      const SizedBox(height: AppTheme.s8),
+
+      NeuField(
+        controller: _description,
+        label: 'Description (optional)',
+        hint: 'Corner room, quiet side, good morning light',
+        maxLength: 200,
+        dense: true,
+      ),
+  ];
+
+  List<Widget> _photos(BuildContext context) => [
+      SectionLabel(
+        'Photos',
+        number: 4,
+        icon: Icons.photo_camera_rounded,
+        trailing: _newPhotos.isEmpty ? null : '${_newPhotos.length}',
+      ),
+      const SizedBox(height: AppTheme.s8),
+      Wrap(
+        spacing: AppTheme.s8,
+        runSpacing: AppTheme.s8,
+        children: [
+          for (final file in _newPhotos)
+            PhotoThumb(
+              imageProvider: FileImage(File(file.path)),
+              onRemove: () => setState(() => _newPhotos.remove(file)),
+            ),
+          if (_newPhotos.length < maxRoomImages)
+            AddPhotoTile(onTap: _pickPhotos),
+        ],
+      ),
+      const SizedBox(height: AppTheme.s8),
+      Text(
+        'Up to $maxRoomImages photos, JPG/PNG/WEBP, 5MB each.',
+        style: const TextStyle(color: AppTheme.muted, fontSize: 11),
+      ),
+  ];
+
+  Widget _card(List<Widget> children, {required EdgeInsets padding}) => NeuCard(
+    radius: AppTheme.rLarge,
+    shadow: AppTheme.elevated,
+    padding: padding,
+    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: children),
+  );
+
   @override
   Widget build(BuildContext context) {
     final submitting = ref.watch(roomsViewModelProvider).submitting;
@@ -220,505 +672,130 @@ class _AddRoomPageState extends ConsumerState<AddRoomPage> {
           maxLines: 1,
         ),
       ),
-      body: SafeArea(
-        child: Align(
-          alignment: Alignment.topCenter,
-          child: ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: AppTheme.formMaxWidth(context)),
-            child: ListView(
-          controller: _scrollController,
-          padding: const EdgeInsets.fromLTRB(
-            AppTheme.s12,
-            AppTheme.s8,
-            AppTheme.s12,
-            AppTheme.s12,
-          ),
-          children: [
-                  // A dormitory can't be added as a bulk range — its beds are
-                  // added one at a time after the room exists, so there's no
-                  // one bed list a whole range could share.
-                  ModeToggle(
-                    expanded: true,
-                    options: const {'single': 'Single', 'bulk': 'Bulk range'},
-                    selected: _bulkMode ? 'bulk' : 'single',
-                    onSelect: submitting || _isDormitory
-                        ? (_) {}
-                        : (v) => setState(() => _bulkMode = v == 'bulk'),
-                  ),
-                  const SizedBox(height: AppTheme.s8),
-                  if (_error != null &&
-                      _backendErrorField != 'roomNumber' &&
-                      _backendErrorField != 'rangeStart') ...[
-                    Container(
-                      padding: const EdgeInsets.all(AppTheme.s12),
-                      decoration: BoxDecoration(
-                        color: AppTheme.danger.withValues(alpha: 0.08),
-                        borderRadius: BorderRadius.circular(AppTheme.rSmall),
-                      ),
-                      child: Row(
-                        children: [
-                          const Icon(Icons.error_outline, color: AppTheme.danger, size: 18),
-                          const SizedBox(width: AppTheme.s8),
-                          Expanded(
-                            child: Text(_error!, style: const TextStyle(color: AppTheme.danger, fontSize: 13)),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: AppTheme.s8),
-                  ],
+      // Bigger, outlined fields on a desktop; no effect on a phone.
+      body: RoomyForm(
+        child: SafeArea(
+          // Below the scope, so the pickers can see it.
+          child: LayoutBuilder(builder: (context, box) => _form(context, box.maxWidth >= 1000, submitting)),
+        ),
+      ),
+    );
+  }
 
-                  NeuCard(
-                    radius: AppTheme.rLarge,
-                    shadow: AppTheme.elevated,
-                    padding: const EdgeInsets.all(AppTheme.s12),
-                    child: Column(
+  /// [wide] puts the form in two columns with the Add room bar held at the
+  /// foot of the window. Narrower, it is one column with the bar at its end.
+  Widget _form(BuildContext context, bool wide, bool submitting) {
+    // A dormitory can't be added as a bulk range — its beds are added one at a
+    // time after the room exists, so there's no one bed list a range could share.
+    final mode = ModeToggle(
+      expanded: true,
+      options: const {'single': 'Single', 'bulk': 'Bulk range'},
+      selected: _bulkMode ? 'bulk' : 'single',
+      onSelect: submitting || _isDormitory ? (_) {} : (v) => setState(() => _bulkMode = v == 'bulk'),
+    );
+    final top = <Widget>[
+      if (wide) Align(alignment: Alignment.centerLeft, child: SizedBox(width: 360, child: mode)) else mode,
+      const SizedBox(height: AppTheme.s8),
+      if (_error != null &&
+          _backendErrorField != 'roomNumber' &&
+          _backendErrorField != 'rangeStart') ...[
+        Container(
+          padding: const EdgeInsets.all(AppTheme.s12),
+          decoration: BoxDecoration(
+            color: AppTheme.danger.withValues(alpha: 0.08),
+            borderRadius: BorderRadius.circular(AppTheme.rSmall),
+          ),
+          child: Row(
+            children: [
+              const Icon(Icons.error_outline, color: AppTheme.danger, size: 18),
+              const SizedBox(width: AppTheme.s8),
+              Expanded(
+                child: Text(_error!, style: const TextStyle(color: AppTheme.danger, fontSize: 13)),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: AppTheme.s8),
+      ],
+    ];
+    final footer = RoomFormFooter(
+      roomCountLabel: _roomCountLabel,
+      category: _selectedCategory,
+      submitting: submitting,
+      onCancel: () => Navigator.of(context).pop(),
+      onSubmit: _submit,
+      inline: wide,
+    );
+
+    if (!wide) {
+      return Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: AppTheme.formMaxWidth(context)),
+          child: ListView(
+            controller: _scrollController,
+            padding: const EdgeInsets.fromLTRB(AppTheme.s12, AppTheme.s8, AppTheme.s12, AppTheme.s12),
+            children: [
+              ...top,
+              _card([
+                ..._basics(context),
+                const SectionDivider(),
+                ..._details(context),
+                if (!_bulkMode) ...[const SectionDivider(), ..._photos(context)],
+              ], padding: const EdgeInsets.all(AppTheme.s12)),
+              const SizedBox(height: AppTheme.s16),
+              footer,
+            ],
+          ),
+        ),
+      );
+    }
+
+    const pad = EdgeInsets.all(AppTheme.s16);
+    return Column(
+      children: [
+        Expanded(
+          // Not a ListView: a failed submit scrolls to a field's key, which
+          // has to be built even when it is off screen.
+          child: SingleChildScrollView(
+            controller: _scrollController,
+            padding: const EdgeInsets.fromLTRB(AppTheme.s16, AppTheme.s8, AppTheme.s16, AppTheme.s8),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 1440),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    ...top,
+                    Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        SectionLabel(
-                          _bulkMode ? 'Room range' : 'Room number',
-                          number: 1,
-                          icon: Icons.tag_rounded,
+                        Expanded(child: _card(_basics(context, wide: true), padding: pad)),
+                        const SizedBox(width: AppTheme.s16),
+                        // Photos ride with the shorter column.
+                        Expanded(
+                          child: _card([
+                            ..._details(context),
+                            if (!_bulkMode) ...[const SectionDivider(), ..._photos(context)],
+                          ], padding: pad),
                         ),
-                        const SizedBox(height: AppTheme.s8),
-                        if (!_bulkMode)
-                          NeuField(
-                            key: _roomNumberKey,
-                            controller: _roomNumber,
-                            label: 'Room number',
-                            hint: '101',
-                            required: true,
-                            errorText: _roomNumberError,
-                            keyboardType: TextInputType.text,
-                            onChanged: (_) => setState(() {}),
-                            forceUppercase: true,
-                            dense: true,
-                          )
-                        else
-                          KeyedSubtree(
-                            key: _roomNumberKey,
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
-                                  children: [
-                                    Expanded(
-                                      child: NeuField(
-                                        controller: _rangeStart,
-                                        label: 'From',
-                                        hint: '101',
-                                        required: true,
-                                        keyboardType: TextInputType.number,
-                                        onChanged: (_) => setState(() {}),
-                                        dense: true,
-                                      ),
-                                    ),
-                                    const SizedBox(width: AppTheme.s12),
-                                    Expanded(
-                                      child: NeuField(
-                                        controller: _rangeEnd,
-                                        label: 'To',
-                                        hint: '110',
-                                        required: true,
-                                        keyboardType: TextInputType.number,
-                                        onChanged: (_) => setState(() {}),
-                                        dense: true,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                if (_rangeError != null) ...[
-                                  const SizedBox(height: AppTheme.s4),
-                                  Text(
-                                    _rangeError!,
-                                    style: const TextStyle(color: AppTheme.danger, fontSize: 12),
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ),
-                        const SectionDivider(),
-                        const SectionLabel('Pricing', number: 2, icon: Icons.payments_rounded),
-                        const SizedBox(height: AppTheme.s8),
-                        const RequiredLabel('Category'),
-                        const SizedBox(height: AppTheme.s4),
-                        KeyedSubtree(
-                          key: _categoryKey,
-                          child: CategoryDropdown(
-                            categories: widget.categories,
-                            selectedId: _categoryId,
-                            hasError: _categoryError != null,
-                            onSelect: (id) => setState(() => _categoryId = id),
-                          ),
-                        ),
-                        if (_categoryError != null) ...[
-                          const SizedBox(height: AppTheme.s4),
-                          Text(
-                            _categoryError!,
-                            style: const TextStyle(color: AppTheme.danger, fontSize: 12),
-                          ),
-                        ],
-                        const SectionDivider(),
-                        const SectionLabel('Room details', number: 3, icon: Icons.king_bed_rounded),
-                        const SizedBox(height: AppTheme.s8),
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Expanded(
-                              child: NeuField(
-                                key: _floorKey,
-                                controller: _floor,
-                                label: 'Floor',
-                                hint: '1',
-                                required: true,
-                                errorText: _floorError,
-                                keyboardType: TextInputType.number,
-                                onChanged: (_) => setState(() {}),
-                                dense: true,
-                              ),
-                            ),
-                            if (!_isDormitory) ...[
-                              const SizedBox(width: AppTheme.s12),
-                              Expanded(
-                                child: NeuField(
-                                  key: _occupancyKey,
-                                  controller: _maxOccupancy,
-                                  label: 'Max occupancy',
-                                  hint: '2',
-                                  required: true,
-                                  errorText: _occupancyError,
-                                  keyboardType: TextInputType.number,
-                                  onChanged: (_) => setState(() {}),
-                                  dense: true,
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
-                        const SizedBox(height: AppTheme.s8),
-                        const RequiredLabel('Bathroom'),
-                        const SizedBox(height: AppTheme.s4),
-                        KeyedSubtree(
-                          key: _bathroomKey,
-                          child: OptionDropdown(
-                            values: bathroomTypes,
-                            labels: bathroomLabel,
-                            selected: _bathroomType,
-                            hasError: _bathroomError != null,
-                            onSelect: (v) => setState(() => _bathroomType = v),
-                          ),
-                        ),
-                        if (_bathroomError != null) ...[
-                          const SizedBox(height: AppTheme.s4),
-                          Text(
-                            _bathroomError!,
-                            style: const TextStyle(color: AppTheme.danger, fontSize: 12),
-                          ),
-                        ],
-                        const SizedBox(height: AppTheme.s8),
-
-                        KeyedSubtree(
-                          key: _dormitoryKey,
-                          child: GestureDetector(
-                            onTap: () => setState(() {
-                              _isDormitory = !_isDormitory;
-                              if (_isDormitory) _bulkMode = false;
-                            }),
-                            child: AnimatedContainer(
-                              duration: const Duration(milliseconds: 150),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: AppTheme.s12,
-                                vertical: AppTheme.s8,
-                              ),
-                              decoration: BoxDecoration(
-                                color: _isDormitory
-                                    ? AppTheme.accent.withValues(alpha: 0.07)
-                                    : AppTheme.bg,
-                                borderRadius: BorderRadius.circular(AppTheme.rMedium),
-                                border: Border.all(
-                                  color: _isDormitory
-                                      ? AppTheme.accent.withValues(alpha: 0.35)
-                                      : AppTheme.border,
-                                ),
-                              ),
-                              child: Row(
-                                children: [
-                                  Container(
-                                    width: 30,
-                                    height: 30,
-                                    alignment: Alignment.center,
-                                    decoration: BoxDecoration(
-                                      color: _isDormitory
-                                          ? AppTheme.accent.withValues(alpha: 0.12)
-                                          : AppTheme.card,
-                                      shape: BoxShape.circle,
-                                    ),
-                                    child: Icon(
-                                      Icons.bed_rounded,
-                                      size: 16,
-                                      color: _isDormitory ? AppTheme.accent : AppTheme.muted,
-                                    ),
-                                  ),
-                                  const SizedBox(width: AppTheme.s12),
-                                  Expanded(
-                                    child: Text(
-                                      'This is a dormitory (sold bed-by-bed)',
-                                      style: Theme.of(context).textTheme.bodyMedium,
-                                    ),
-                                  ),
-                                  Switch(
-                                    value: _isDormitory,
-                                    onChanged: (v) => setState(() {
-                                      _isDormitory = v;
-                                      if (v) _bulkMode = false;
-                                    }),
-                                    activeThumbColor: AppTheme.accent,
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                        if (_isDormitory) ...[
-                          const SizedBox(height: AppTheme.s8),
-                          const RequiredLabel('Who is this dormitory for'),
-                          const SizedBox(height: AppTheme.s8),
-                          OptionDropdown(
-                            values: dormitoryGenders,
-                            labels: dormitoryGenderLabel,
-                            selected: _dormitoryGender,
-                            hasError: _dormitoryError != null && _dormitoryGender == null,
-                            onSelect: (v) => setState(() => _dormitoryGender = v),
-                          ),
-                          const SizedBox(height: AppTheme.s8),
-                          NeuField(
-                            controller: _dormitoryPrice,
-                            label: 'Price per bed, per night',
-                            hint: '500',
-                            required: true,
-                            keyboardType: TextInputType.number,
-                            onChanged: (_) => setState(() {}),
-                            dense: true,
-                          ),
-                          const SizedBox(height: AppTheme.s8),
-                          const RequiredLabel('AC'),
-                          const SizedBox(height: AppTheme.s8),
-                          OptionDropdown(
-                            values: dormitoryAcOptions,
-                            labels: dormitoryAcLabel,
-                            selected: _dormitoryIsAc,
-                            hasError: _dormitoryError != null && _dormitoryIsAc == null,
-                            onSelect: (v) => setState(() => _dormitoryIsAc = v),
-                          ),
-                          const SizedBox(height: AppTheme.s8),
-                          const RequiredLabel('Beds'),
-                          const SizedBox(height: AppTheme.s4),
-                          const Text(
-                            'Every bed charges the room\'s own rate, set above.',
-                            style: TextStyle(color: AppTheme.muted, fontSize: 11),
-                          ),
-                          const SizedBox(height: AppTheme.s8),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: AppTheme.s4),
-                            decoration: BoxDecoration(
-                              color: AppTheme.bg,
-                              borderRadius: BorderRadius.circular(AppTheme.rMedium),
-                              border: Border.all(color: AppTheme.border),
-                            ),
-                            child: Row(
-                              children: [
-                                IconButton(
-                                  icon: const Icon(Icons.remove_circle_outline_rounded),
-                                  color: AppTheme.muted,
-                                  onPressed: _dormitoryBedCount <= 1
-                                      ? null
-                                      : () => setState(() => _dormitoryBedCount--),
-                                ),
-                                SizedBox(
-                                  width: 32,
-                                  child: Text(
-                                    '$_dormitoryBedCount',
-                                    textAlign: TextAlign.center,
-                                    style: const TextStyle(
-                                      color: AppTheme.heading,
-                                      fontWeight: FontWeight.w700,
-                                      fontSize: 16,
-                                    ),
-                                  ),
-                                ),
-                                IconButton(
-                                  icon: const Icon(Icons.add_circle_outline_rounded),
-                                  color: AppTheme.accent,
-                                  onPressed: _dormitoryBedCount >= 60
-                                      ? null
-                                      : () => setState(() => _dormitoryBedCount++),
-                                ),
-                                const SizedBox(width: AppTheme.s4),
-                                Expanded(
-                                  child: Text(
-                                    'bed${_dormitoryBedCount == 1 ? '' : 's'} in this room',
-                                    style: const TextStyle(color: AppTheme.muted, fontSize: 13),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          if (_dormitoryError != null) ...[
-                            const SizedBox(height: AppTheme.s4),
-                            Text(
-                              _dormitoryError!,
-                              style: const TextStyle(color: AppTheme.danger, fontSize: 12),
-                            ),
-                          ],
-                          const SizedBox(height: AppTheme.s4),
-                          const Text(
-                            'Fill in the room number, category, floor, bathroom, who this dormitory is for, its price and bed count. The room then saves with its beds.',
-                            style: TextStyle(color: AppTheme.muted, fontSize: 11),
-                          ),
-                        ] else ...[
-                        const RequiredLabel('Beds'),
-                        const SizedBox(height: AppTheme.s8),
-                        KeyedSubtree(
-                          key: _bedsKey,
-                          child: Column(
-                            children: [
-                        for (var i = 0; i < _beds.length; i++)
-                          Container(
-                            margin: const EdgeInsets.only(bottom: AppTheme.s8),
-                            padding: const EdgeInsets.symmetric(horizontal: AppTheme.s8, vertical: AppTheme.s4),
-                            decoration: BoxDecoration(
-                              color: AppTheme.bg,
-                              borderRadius: BorderRadius.circular(AppTheme.rMedium),
-                              border: Border.all(color: AppTheme.border),
-                            ),
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  flex: 2,
-                                  child: OptionDropdown(
-                                    values: bedSizes,
-                                    labels: bedSizeLabel,
-                                    selected: _beds[i].size.isEmpty ? null : _beds[i].size,
-                                    onSelect: (v) => setState(() => _beds[i].size = v),
-                                  ),
-                                ),
-                                const SizedBox(width: AppTheme.s8),
-                                SizedBox(
-                                  width: 64,
-                                  child: NeuField(
-                                    controller: _beds[i].countController,
-                                    label: '',
-                                    keyboardType: TextInputType.number,
-                                    onChanged: (v) => _beds[i].count = int.tryParse(v) ?? 1,
-                                    dense: true,
-                                  ),
-                                ),
-                                if (_beds.length > 1)
-                                  IconButton(
-                                    icon: const Icon(Icons.close_rounded, size: 18),
-                                    color: AppTheme.muted,
-                                    visualDensity: VisualDensity.compact,
-                                    onPressed: () => setState(() {
-                                      _beds[i].countController.dispose();
-                                      _beds.removeAt(i);
-                                    }),
-                                  ),
-                              ],
-                            ),
-                          ),
-                        GestureDetector(
-                          onTap: () => setState(() => _beds.add(BedDraft())),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: AppTheme.s12,
-                              vertical: AppTheme.s8,
-                            ),
-                            decoration: BoxDecoration(
-                              color: AppTheme.accent.withValues(alpha: 0.07),
-                              borderRadius: BorderRadius.circular(999),
-                              border: Border.all(color: AppTheme.accent.withValues(alpha: 0.3)),
-                            ),
-                            child: const Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(Icons.add_rounded, color: AppTheme.accent, size: 16),
-                                SizedBox(width: 4),
-                                Text(
-                                  'Add another bed',
-                                  style: TextStyle(
-                                    color: AppTheme.accent,
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                        if (_bedsError != null) ...[
-                          const SizedBox(height: AppTheme.s4),
-                          Text(
-                            _bedsError!,
-                            style: const TextStyle(color: AppTheme.danger, fontSize: 12),
-                          ),
-                        ],
-                            ],
-                          ),
-                        ),
-                        ],
-                        const SizedBox(height: AppTheme.s8),
-
-                        NeuField(
-                          controller: _description,
-                          label: 'Description (optional)',
-                          hint: 'Corner room, quiet side, good morning light',
-                          maxLength: 200,
-                          dense: true,
-                        ),
-                        if (!_bulkMode) ...[
-                          const SectionDivider(),
-                          SectionLabel(
-                            'Photos',
-                            number: 4,
-                            icon: Icons.photo_camera_rounded,
-                            trailing: _newPhotos.isEmpty ? null : '${_newPhotos.length}',
-                          ),
-                          const SizedBox(height: AppTheme.s8),
-                          Wrap(
-                            spacing: AppTheme.s8,
-                            runSpacing: AppTheme.s8,
-                            children: [
-                              for (final file in _newPhotos)
-                                PhotoThumb(
-                                  imageProvider: FileImage(File(file.path)),
-                                  onRemove: () => setState(() => _newPhotos.remove(file)),
-                                ),
-                              if (_newPhotos.length < maxRoomImages)
-                                AddPhotoTile(onTap: _pickPhotos),
-                            ],
-                          ),
-                          const SizedBox(height: AppTheme.s8),
-                          Text(
-                            'Up to $maxRoomImages photos, JPG/PNG/WEBP, 5MB each.',
-                            style: const TextStyle(color: AppTheme.muted, fontSize: 11),
-                          ),
-                        ],
                       ],
                     ),
-                  ),
-                  const SizedBox(height: AppTheme.s16),
-                  RoomFormFooter(
-                    roomCountLabel: _roomCountLabel,
-                    category: _selectedCategory,
-                    submitting: submitting,
-                    onCancel: () => Navigator.of(context).pop(),
-                    onSubmit: _submit,
-                  ),
-                ],
+                  ],
+                ),
+              ),
             ),
           ),
         ),
-      ),
+        Container(
+          width: double.infinity,
+          color: AppTheme.bg,
+          child: Center(
+            heightFactor: 1,
+            child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 1440), child: footer),
+          ),
+        ),
+      ],
     );
   }
 
@@ -772,10 +849,6 @@ class _AddRoomPageState extends ConsumerState<AddRoomPage> {
     }
     if (_roomNumberError != null || _rangeError != null) {
       _scrollToError(_roomNumberKey);
-      return;
-    }
-    if (_floorError != null) {
-      _scrollToError(_floorKey);
       return;
     }
     if (_bathroomError != null) {
@@ -887,6 +960,9 @@ class RoomFormFooter extends StatelessWidget {
   final VoidCallback onCancel;
   final VoidCallback onSubmit;
 
+  /// Summary and buttons on one line, for a desktop window short on height.
+  final bool inline;
+
   const RoomFormFooter({
     super.key,
     this.submitLabel = 'Add room',
@@ -897,23 +973,14 @@ class RoomFormFooter extends StatelessWidget {
     required this.submitting,
     required this.onCancel,
     required this.onSubmit,
+    this.inline = false,
   });
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(AppTheme.s12, AppTheme.s8, AppTheme.s12, AppTheme.s8),
-      decoration: const BoxDecoration(
-        color: AppTheme.bg,
-        border: Border(top: BorderSide(color: AppTheme.border)),
-      ),
-      child: SafeArea(
-        top: false,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (category != null) ...[
-              Container(
+    final summary = category == null
+        ? null
+        : Container(
                 width: double.infinity,
                 padding: const EdgeInsets.symmetric(horizontal: AppTheme.s12, vertical: AppTheme.s8),
                 decoration: BoxDecoration(
@@ -963,26 +1030,17 @@ class RoomFormFooter extends StatelessWidget {
                     ),
                   ],
                 ),
-              ),
-              const SizedBox(height: AppTheme.s8),
-            ],
-            Row(
-              children: [
-                Expanded(
-                  child: NeuButton(
-                    onPressed: submitting ? null : onCancel,
-                    padding: const EdgeInsets.symmetric(vertical: AppTheme.s12),
-                    child: Text(cancelLabel),
-                  ),
-                ),
-                const SizedBox(width: AppTheme.s12),
-                Expanded(
-                  flex: 2,
-                  child: NeuButton(
-                    primary: true,
-                    onPressed: submitting ? null : onSubmit,
-                    padding: const EdgeInsets.symmetric(vertical: AppTheme.s12),
-                    child: submitting
+              );
+    final cancel = NeuButton(
+      onPressed: submitting ? null : onCancel,
+      padding: const EdgeInsets.symmetric(vertical: AppTheme.s12),
+      child: Text(cancelLabel),
+    );
+    final submit = NeuButton(
+      primary: true,
+      onPressed: submitting ? null : onSubmit,
+      padding: const EdgeInsets.symmetric(vertical: AppTheme.s12),
+      child: submitting
                         ? const SizedBox(
                             height: 16,
                             width: 16,
@@ -999,12 +1057,34 @@ class RoomFormFooter extends StatelessWidget {
                               ],
                             ),
                           ),
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
+    );
+    const gap = SizedBox(width: AppTheme.s12);
+
+    return Container(
+      padding: const EdgeInsets.fromLTRB(AppTheme.s12, AppTheme.s8, AppTheme.s12, AppTheme.s8),
+      decoration: const BoxDecoration(
+        color: AppTheme.bg,
+        border: Border(top: BorderSide(color: AppTheme.border)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: inline
+            ? Row(
+                children: [
+                  if (summary != null) Expanded(child: summary) else const Spacer(),
+                  gap,
+                  SizedBox(width: 160, child: cancel),
+                  gap,
+                  SizedBox(width: 260, child: submit),
+                ],
+              )
+            : Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (summary != null) ...[summary, const SizedBox(height: AppTheme.s8)],
+                  Row(children: [Expanded(child: cancel), gap, Expanded(flex: 2, child: submit)]),
+                ],
+              ),
       ),
     );
   }

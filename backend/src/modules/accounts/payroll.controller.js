@@ -7,6 +7,7 @@ const {
   entrySchema,
   paySchema,
   advanceSchema,
+  settleSchema,
 } = require('./payroll.schema');
 
 function parse(schema, body) {
@@ -53,6 +54,8 @@ module.exports = {
   payEntryHandler: handle((req) =>
     payroll.payEntry(req.user.lodgeId, idParam(req), parse(paySchema, req.body), req.user.id)
   ),
+  settleAdvanceHandler: handle((req) => payroll.settleAdvance(req.user.lodgeId, idParam(req), parse(settleSchema, req.body))),
+  discardEntryHandler: handle((req) => payroll.discardEntry(req.user.lodgeId, idParam(req))),
   listAdvancesHandler: handle((req) =>
     payroll.listAdvances(req.user.lodgeId, req.query.employeeId ? Number(req.query.employeeId) || null : null)
   ),

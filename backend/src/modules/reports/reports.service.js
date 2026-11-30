@@ -1,5 +1,8 @@
 const { getPool, sql } = require('../../config/connection');
-const { netOfDiscount, applyDiscounts } = require('../billing/billing.service');
+const {
+  STREAM_LABELS, INVOICE_COLUMNS, istDate, todayIst, billFigures, invoiceLines, barBillFigures,
+  barBillLine, summariseStreams, reconcileSales, allocateStayMoney, splitSettlements, loadSales,
+} = require('./sales');
 const assetsService = require('../assets/assets.service');
 const housekeepingService = require('../housekeeping/housekeeping.service');
 const { depreciationForAssets, fyStart, fyEnd } = require('../assets/depreciation');
@@ -39,6 +42,10 @@ function parseRoomsJson(json, fallback) {
     checkInDate: toIsoDate(r.check_in_date),
     checkOutDate: toIsoDate(r.check_out_date),
   }));
+}
+
+function nightsBetween(from, to) {
+  return Math.max(1, Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86400000));
 }
 
 // Inclusive of both ends — a report for "1 Aug to 3 Aug" covers all three
@@ -105,81 +112,6 @@ function mergeTenders(parts) {
     .map((method) => ({ method, amount: byMethod.get(method) }));
 }
 
-// The figures a bill states, derived from its stored columns exactly the way
-// the printed document derives them — so the register row and the bill in the
-// guest's hand can never disagree.
-//
-// Every price in this system is GST-inclusive. room_subtotal and food_subtotal
-// are the gross (what was sold, tax inside, before any discount); the discount
-// is stored once for the whole bill and was apportioned across the two supplies
-// when the tax was computed. The taxable value is therefore what is left of the
-// discounted gross once the tax inside it comes out — never the gross itself,
-// which would overstate the taxable value by exactly the tax.
-//
-// The identity every reader can check on the page:
-//   gross − discount = net;  net − CGST − SGST = taxable;
-//   taxable + CGST + SGST + round off = billed total.
-function billFigures(row) {
-  const roomGross = Number(row.room_subtotal ?? 0);
-  const foodGross = Number(row.food_subtotal ?? 0);
-  const roomCgst = Number(row.cgst_amount ?? 0);
-  const roomSgst = Number(row.sgst_amount ?? 0);
-  const foodCgst = Number(row.food_cgst_amount ?? 0);
-  const foodSgst = Number(row.food_sgst_amount ?? 0);
-  // Other services — a third supply (see billing.service buildBreakdown).
-  const serviceGross = Number(row.service_subtotal ?? 0);
-  const serviceCgst = Number(row.service_cgst_amount ?? 0);
-  const serviceSgst = Number(row.service_sgst_amount ?? 0);
-  // Bar orders posted to the room bill: drinks (no GST, the bar's own tax) and dishes (food GST).
-  const barGross = round2(Number(row.bar_subtotal ?? 0) + Number(row.bar_food_subtotal ?? 0));
-  const barFoodTax = Number(row.bar_food_tax_amount ?? 0);
-  const discountAmount = Number(row.discount_amount ?? 0);
-  const grossAmount = round2(roomGross + foodGross + serviceGross + barGross);
-  const foodDiscount = Number(row.food_discount_amount ?? 0);
-  const barDiscount = Number(row.bar_discount_amount ?? 0);
-  const [roomNetOfDiscount, foodNetOfDiscount, serviceNetOfDiscount, barNetOfDiscount] = applyDiscounts(
-    [roomGross, foodGross, serviceGross, barGross],
-    { foodDiscount, barDiscount, general: round2(discountAmount - foodDiscount - barDiscount) }
-  ).net;
-  const roomTaxable = round2(roomNetOfDiscount - roomCgst - roomSgst);
-  const foodTaxable = round2(foodNetOfDiscount - foodCgst - foodSgst);
-  const serviceTaxable = round2(serviceNetOfDiscount - serviceCgst - serviceSgst);
-  // Only the dishes' GST is GST; the drinks tax stays inside the bar's taxable value.
-  const barCgst = round2(barFoodTax / 2);
-  const barSgst = round2(barFoodTax - barCgst);
-  const barTaxable = round2(barNetOfDiscount - barFoodTax);
-  return {
-    grossAmount,
-    barGross,
-    barTaxable,
-    barCgst,
-    barSgst,
-    // What the bar part of the bill came to, tax inside, after its share of the discount.
-    barBilled: barNetOfDiscount,
-    roomGross,
-    foodGross,
-    serviceGross,
-    discountAmount,
-    netAmount: round2(grossAmount - discountAmount),
-    lateCheckoutCharge: Number(row.late_checkout_charge ?? 0),
-    roomTaxable,
-    foodTaxable,
-    serviceTaxable,
-    taxableValue: round2(roomTaxable + foodTaxable + serviceTaxable + barTaxable),
-    roomCgst,
-    roomSgst,
-    foodCgst,
-    foodSgst,
-    serviceCgst,
-    serviceSgst,
-    cgstAmount: round2(roomCgst + foodCgst + serviceCgst + barCgst),
-    sgstAmount: round2(roomSgst + foodSgst + serviceSgst + barSgst),
-    totalTax: round2(roomCgst + foodCgst + serviceCgst + roomSgst + foodSgst + serviceSgst + barCgst + barSgst),
-    roundOff: Number(row.round_off ?? 0),
-    billedAmount: Number(row.total_amount ?? 0),
-  };
-}
-
 // Money actually taken in the period, on a cash basis — which is a different
 // question to the booking register's, and needs its own queries.
 //
@@ -200,13 +132,13 @@ function billFigures(row) {
 // labels it as such rather than pretending it reconciles.
 async function getCollectionsInPeriod(pool, lodgeId, fromDate, toDate) {
   const byPaymentMode = Object.fromEntries(
-    [...PAYMENT_METHODS, 'UNRECORDED'].map((m) => [m, { advance: 0, balance: 0, total: 0 }])
+    [...PAYMENT_METHODS, 'UNRECORDED'].map((m) => [m, { advance: 0, balance: 0, refund: 0, total: 0 }])
   );
   const add = (method, kind, amount) => {
     if (!amount) return;
     const key = PAYMENT_METHODS.includes(method) ? method : 'UNRECORDED';
     byPaymentMode[key][kind] = round2(byPaymentMode[key][kind] + amount);
-    byPaymentMode[key].total = round2(byPaymentMode[key].total + amount);
+    byPaymentMode[key].total = round2(byPaymentMode[key].total + (kind === 'refund' ? -amount : amount));
   };
 
   const period = (request) =>
@@ -215,15 +147,12 @@ async function getCollectionsInPeriod(pool, lodgeId, fromDate, toDate) {
       .input('fromDate', sql.Date, fromDate)
       .input('toDate', sql.Date, toDate);
 
-  // Cancelled stays are excluded from the advance and balance halves: their
-  // advances largely went back to the guest, and counting them as income would
-  // overstate takings on exactly the stays that produced none. What a
-  // cancellation *kept* is different — since cancellations settle the money
-  // (refund recorded, remainder held as the cancellation charge), the kept
-  // slice is real income, and it is reported below as its own line, dated by
-  // the day of cancellation, rather than folded into the advance figure it
-  // would only muddy. Cancellations from before settlements existed have no
-  // charge recorded and still contribute nothing, which is truthful for them.
+  // Cash basis: money counts on the day it moved and never moves afterwards. An
+  // advance stays in the day it was received even if the stay is cancelled
+  // later; whatever went back to the guest is a refund on the day of
+  // cancellation. A fee collected at cancellation from a guest who had paid no
+  // advance is new money on that day. (A charge kept out of an advance is not
+  // new money: it was counted when the advance came in.)
   const stayPeriodCase = `
     CASE
       WHEN b.check_in_date < @fromDate THEN 'EARLIER'
@@ -237,9 +166,8 @@ async function getCollectionsInPeriod(pool, lodgeId, fromDate, toDate) {
     JOIN dbo.bookings b ON b.id = ar.booking_id
     WHERE ar.lodge_id = @lodgeId
       AND ar.status = 'ISSUED'
-      AND b.status <> 'CANCELLED'
       AND ar.amount_received > 0
-      AND CAST(ar.created_at AS DATE) BETWEEN @fromDate AND @toDate
+      AND ${istDate('ar.created_at')} BETWEEN @fromDate AND @toDate
   `);
 
   // Advance money on a booking that its issued receipts do not account for.
@@ -254,20 +182,50 @@ async function getCollectionsInPeriod(pool, lodgeId, fromDate, toDate) {
       WHERE booking_id = b.id AND status = 'ISSUED'
     ) r
     WHERE b.lodge_id = @lodgeId
-      AND b.status <> 'CANCELLED'
       AND b.advance_amount > ISNULL(r.total, 0)
-      AND CAST(b.created_at AS DATE) BETWEEN @fromDate AND @toDate
+      AND ${istDate('b.created_at')} BETWEEN @fromDate AND @toDate
   `);
 
-  // Money kept from cancelled stays, dated by when each stay was cancelled —
-  // that is the day the advance stopped being a deposit and became income.
-  const cancellationCharges = await period(pool.request()).query(`
-    SELECT b.id, b.cancellation_charge, ${stayPeriodCase}
+  // Settlements of cancelled stays, dated by the day of cancellation.
+  const cancellations = await period(pool.request()).query(`
+    SELECT b.id, b.cancellation_charge, b.advance_amount, b.refund_amount, b.refund_payment_method,
+           b.cancellation_charge_payment_method, ${stayPeriodCase}
     FROM dbo.bookings b
     WHERE b.lodge_id = @lodgeId
       AND b.status = 'CANCELLED'
-      AND b.cancellation_charge > 0
-      AND CAST(b.cancelled_at AS DATE) BETWEEN @fromDate AND @toDate
+      AND (b.cancellation_charge > 0 OR b.refund_amount > 0)
+      AND ${istDate('b.cancelled_at')} BETWEEN @fromDate AND @toDate
+  `);
+
+  // Rooms paid for at their own checkout, every one whose payment date or
+  // final bill matters to this period (see splitSettlements).
+  const settlementRows = await period(pool.request()).query(`
+    SELECT rs.id, rs.collected, rs.invoice_id, ${stayPeriodCase},
+           CASE WHEN ${istDate('rs.created_at')} BETWEEN @fromDate AND @toDate THEN 1 ELSE 0 END AS in_period
+    FROM dbo.room_settlements rs
+    JOIN dbo.bookings b ON b.id = rs.booking_id
+    WHERE rs.lodge_id = @lodgeId AND rs.collected > 0
+      AND rs.booking_id IN (
+        SELECT s2.booking_id FROM dbo.room_settlements s2
+        LEFT JOIN dbo.invoices i2 ON i2.id = s2.invoice_id
+        WHERE s2.lodge_id = @lodgeId
+          AND (${istDate('s2.created_at')} BETWEEN @fromDate AND @toDate
+               OR ${istDate('i2.created_at')} BETWEEN @fromDate AND @toDate))
+    ORDER BY rs.id
+  `);
+  const settlementLines = await period(pool.request()).query(`
+    SELECT pl.id, pl.method, pl.amount, rs.id AS settlement_id, pl.invoice_id
+    FROM dbo.room_settlements rs
+    JOIN dbo.payment_lines pl
+      ON pl.room_settlement_id = rs.id OR (rs.invoice_id IS NOT NULL AND pl.invoice_id = rs.invoice_id)
+    WHERE rs.lodge_id = @lodgeId AND pl.lodge_id = @lodgeId
+      AND rs.booking_id IN (
+        SELECT s2.booking_id FROM dbo.room_settlements s2
+        LEFT JOIN dbo.invoices i2 ON i2.id = s2.invoice_id
+        WHERE s2.lodge_id = @lodgeId
+          AND (${istDate('s2.created_at')} BETWEEN @fromDate AND @toDate
+               OR ${istDate('i2.created_at')} BETWEEN @fromDate AND @toDate))
+    ORDER BY pl.id
   `);
 
   // The extra columns past balance_collected are only here so each row's
@@ -275,19 +233,16 @@ async function getCollectionsInPeriod(pool, lodgeId, fromDate, toDate) {
   // own total — a ROOM_FOOD stay pays one combined balance, and this report
   // is the room register, not the restaurant's.
   const balances = await period(pool.request()).query(`
-    SELECT i.id, i.balance_collected, i.credit_amount, i.balance_payment_method, ${stayPeriodCase},
-           i.room_subtotal, i.food_subtotal, i.service_subtotal,
-           i.bar_subtotal, i.bar_food_subtotal, i.bar_tax_amount, i.bar_food_tax_amount,
-           i.cgst_amount, i.sgst_amount, i.food_cgst_amount, i.food_sgst_amount,
-           i.service_cgst_amount, i.service_sgst_amount, i.discount_amount, i.food_discount_amount, i.bar_discount_amount,
-           i.round_off, i.total_amount
+    SELECT ${INVOICE_COLUMNS}, i.status AS invoice_status, i.balance_payment_method, ${stayPeriodCase},
+           (SELECT ISNULL(SUM(rs.collected), 0) FROM dbo.room_settlements rs
+              WHERE rs.invoice_id = i.id AND rs.lodge_id = @lodgeId) AS settled_cash
     FROM dbo.invoices i
     JOIN dbo.bookings b ON b.id = i.booking_id
     WHERE i.lodge_id = @lodgeId
-      AND i.status = 'ISSUED'
+      AND (i.status = 'ISSUED' OR (i.status = 'VOID' AND i.track_balance = 1))
       AND b.status <> 'CANCELLED'
       AND (i.balance_collected > 0 OR i.credit_amount > 0)
-      AND CAST(i.created_at AS DATE) BETWEEN @fromDate AND @toDate
+      AND ${istDate('i.created_at')} BETWEEN @fromDate AND @toDate
   `);
 
   // The lines behind those figures, over exactly the same filtered sets —
@@ -303,8 +258,7 @@ async function getCollectionsInPeriod(pool, lodgeId, fromDate, toDate) {
       WHERE pl.lodge_id = @lodgeId
         AND ar.lodge_id = @lodgeId
         AND ar.status = 'ISSUED'
-        AND b.status <> 'CANCELLED'
-        AND CAST(ar.created_at AS DATE) BETWEEN @fromDate AND @toDate
+        AND ${istDate('ar.created_at')} BETWEEN @fromDate AND @toDate
       GROUP BY pl.advance_receipt_id, pl.method
       ORDER BY pl.advance_receipt_id, MIN(pl.id)
     `)
@@ -318,9 +272,9 @@ async function getCollectionsInPeriod(pool, lodgeId, fromDate, toDate) {
       JOIN dbo.bookings b ON b.id = i.booking_id
       WHERE pl.lodge_id = @lodgeId
         AND i.lodge_id = @lodgeId
-        AND i.status = 'ISSUED'
+        AND (i.status = 'ISSUED' OR (i.status = 'VOID' AND i.track_balance = 1))
         AND b.status <> 'CANCELLED'
-        AND CAST(i.created_at AS DATE) BETWEEN @fromDate AND @toDate
+        AND ${istDate('i.created_at')} BETWEEN @fromDate AND @toDate
       GROUP BY pl.invoice_id, pl.method
       ORDER BY pl.invoice_id, MIN(pl.id)
     `)
@@ -331,12 +285,12 @@ async function getCollectionsInPeriod(pool, lodgeId, fromDate, toDate) {
   // this month's takings is for this month, and how much is for later" —
   // without it a single advances figure hides money that is really next
   // month's business, which is exactly what looks like a mismatch.
-  const bucket = () => ({ advance: 0, balance: 0, total: 0, count: 0 });
+  const bucket = () => ({ advance: 0, balance: 0, refund: 0, total: 0, count: 0 });
   const byStayPeriod = { EARLIER: bucket(), THIS: bucket(), LATER: bucket() };
   const file = (row, kind, amount) => {
     const b = byStayPeriod[row.stay_period] || byStayPeriod.THIS;
     b[kind] = round2(b[kind] + amount);
-    b.total = round2(b.total + amount);
+    b.total = round2(b.total + (kind === 'refund' ? -amount : amount));
     b.count += 1;
   };
 
@@ -369,36 +323,65 @@ async function getCollectionsInPeriod(pool, lodgeId, fromDate, toDate) {
   // separately (see getBookingsReport's foodBalanceCollected) rather than
   // folded into this register, which is room-only throughout.
   let foodBalanceCollected = 0;
+  // Split the settlements' payment lines: those belong to the settlement date.
+  const settlementsByKey = new Map();
+  for (const s of settlementRows.recordset) {
+    const key = s.invoice_id == null ? `open-${s.id}` : String(s.invoice_id);
+    const list = settlementsByKey.get(key) ?? [];
+    list.push(s);
+    settlementsByKey.set(key, list);
+  }
+  const settledOnInvoice = new Map();
+  const linesLeftOnInvoice = new Map();
+  for (const [key, list] of settlementsByKey) {
+    const ids = new Set(list.map((s) => String(s.id)));
+    const lines = settlementLines.recordset.filter((l) =>
+      l.invoice_id != null ? String(l.invoice_id) === key : ids.has(String(l.settlement_id))
+    );
+    // The join repeats an invoice's line once per settlement of that bill.
+    const unique = [...new Map(lines.map((l) => [String(l.id), l])).values()];
+    const split = splitSettlements(unique, list, null);
+    if (!key.startsWith('open-')) {
+      settledOnInvoice.set(key, round2(list.reduce((sum, s) => sum + Number(s.collected), 0)));
+      linesLeftOnInvoice.set(key, split.remainingLines);
+    }
+    for (const s of split.settlements) {
+      if (!s.in_period) continue;
+      const amount = round2(Number(s.collected));
+      balanceCount += 1;
+      balanceCollected = round2(balanceCollected + amount);
+      for (const part of s.tenders) add(part.method, 'balance', part.amount);
+      file(s, 'balance', amount);
+    }
+  }
+
   for (const row of balances.recordset) {
     const amount = Number(row.balance_collected);
-    // The advance was always room money (taken before any room-service food
-    // existed to bill), so it's the room side that's already partly paid —
-    // food is still owed in full. The balance therefore settles food first,
-    // up to what food actually cost, and whatever is left over is room's.
-    // This isn't a guess at which literal rupee paid for which dish; it's
-    // the split that makes balanceDue land on exactly 0 for a settled bill,
-    // which a proportional share of the whole bill cannot guarantee once an
-    // advance is in the mix.
     const figures = billFigures(row);
     const foodBilled = round2(figures.foodTaxable + figures.foodCgst + figures.foodSgst);
-    const foodPart = round2(Math.min(amount, foodBilled));
-    // Bar orders on the stay bill come next; they are reported under Bar, not as room money.
-    const barPart = round2(Math.min(amount - foodPart, figures.barBilled));
-    const roomPart = round2(amount - foodPart - barPart);
-    // Credit is the part of the balance nobody paid yet. It settles whatever cash left open, in the same
-    // order cash does — food, then bar, then room — so room cash + room credit lands on the room's share.
-    const credit = round2(Number(row.credit_amount ?? 0));
-    const foodCredit = round2(Math.min(credit, Math.max(0, foodBilled - foodPart)));
-    const barCredit = round2(Math.min(credit - foodCredit, Math.max(0, figures.barBilled - barPart)));
-    const roomCredit = round2(credit - foodCredit - barCredit);
-    roomCreditGiven = round2(roomCreditGiven + roomCredit);
-    foodCreditGiven = round2(foodCreditGiven + foodCredit);
-    barCreditGiven = round2(barCreditGiven + barCredit);
-    if (amount > 0) {
+    const roomBilled = round2(figures.billedAmount - foodBilled - figures.barBilled);
+    const split = allocateStayMoney({
+      advance: Number(row.advance_paid ?? 0),
+      cash: amount,
+      // A voided bill's credit was cancelled with it.
+      credit: row.invoice_status === 'VOID' ? 0 : Number(row.credit_amount ?? 0),
+      roomBilled,
+      foodBilled,
+      barBilled: figures.barBilled,
+      settledCash: Number(row.settled_cash ?? 0),
+    });
+    roomCreditGiven = round2(roomCreditGiven + split.credit.room);
+    foodCreditGiven = round2(foodCreditGiven + split.credit.food);
+    barCreditGiven = round2(barCreditGiven + split.credit.bar);
+    foodBalanceCollected = round2(foodBalanceCollected + split.cash.food);
+    // Room money already counted on the day its room checked out.
+    const key = String(row.id);
+    const roomPart = round2(Math.max(0, split.cash.room - (settledOnInvoice.get(key) ?? 0)));
+    if (roomPart > 0) {
       balanceCount += 1;
       balanceCollected = round2(balanceCollected + roomPart);
-      foodBalanceCollected = round2(foodBalanceCollected + foodPart);
-      for (const part of splitAcross(roomPart, balanceLines.get(String(row.id)), row.balance_payment_method)) {
+      const lines = linesLeftOnInvoice.get(key) ?? balanceLines.get(key);
+      for (const part of splitAcross(roomPart, lines, row.balance_payment_method)) {
         add(part.method, 'balance', part.amount);
       }
       file(row, 'balance', roomPart);
@@ -409,14 +392,52 @@ async function getCollectionsInPeriod(pool, lodgeId, fromDate, toDate) {
   // Kept out of byPaymentMode / byStayPeriod — it is not for this period's stays — and reported by method.
   const creditRecovered = await getCreditRecoveredInPeriod(pool, lodgeId, fromDate, toDate);
 
-  // Summed on its own rather than through add()/file(): the charge was
-  // tendered when the advance was, possibly split across methods, so filing
-  // it under a payment mode here would claim a precision the record does not
-  // have. It is a figure of its own, and the report prints it as one.
-  let cancellationChargesKept = 0;
-  for (const row of cancellationCharges.recordset) {
-    cancellationChargesKept = round2(cancellationChargesKept + Number(row.cancellation_charge));
+  // Money paid back to, or collected from, guests after their stay bill.
+  const guestMoney = await period(pool.request()).query(`
+    SELECT g.direction, g.amount, g.method, ${stayPeriodCase}
+    FROM dbo.acc_guest_payments g
+    JOIN dbo.invoices i ON i.id = g.invoice_id
+    JOIN dbo.bookings b ON b.id = i.booking_id
+    WHERE g.lodge_id = @lodgeId AND g.pay_date BETWEEN @fromDate AND @toDate
+  `);
+
+  let refundsPaid = 0;
+  for (const row of guestMoney.recordset) {
+    const amount = round2(Number(row.amount));
+    // ponytail: the whole entry is filed with the room register; split it by
+    // section if a stay's restaurant refunds ever need reporting apart.
+    if (row.direction === 'OUT') {
+      refundsPaid = round2(refundsPaid + amount);
+      add(row.method, 'refund', amount);
+      file(row, 'refund', amount);
+    } else {
+      balanceCount += 1;
+      balanceCollected = round2(balanceCollected + amount);
+      add(row.method, 'balance', amount);
+      file(row, 'balance', amount);
+    }
   }
+  let cancellationChargesKept = 0;
+  let cancellationChargesCollected = 0;
+  let cancellationChargeCount = 0;
+  for (const row of cancellations.recordset) {
+    const charge = Number(row.cancellation_charge ?? 0);
+    const refund = Number(row.refund_amount ?? 0);
+    if (charge > 0) {
+      cancellationChargeCount += 1;
+      cancellationChargesKept = round2(cancellationChargesKept + charge);
+      // No advance held: the fee itself was paid at cancellation.
+      if (!(Number(row.advance_amount ?? 0) > 0)) {
+        cancellationChargesCollected = round2(cancellationChargesCollected + charge);
+      }
+    }
+    if (refund > 0) {
+      refundsPaid = round2(refundsPaid + refund);
+      add(row.refund_payment_method, 'refund', refund);
+      file(row, 'refund', refund);
+    }
+  }
+  const totalCollected = round2(advanceCollected + balanceCollected + cancellationChargesCollected - refundsPaid);
 
   return {
     advanceCollected,
@@ -427,19 +448,21 @@ async function getCollectionsInPeriod(pool, lodgeId, fromDate, toDate) {
     // totalCollected above — surfaced so the bookings summary can point to
     // it (and the Restaurant report can show it) rather than it just vanishing.
     foodBalanceCollected,
-    // Cancellation charges are income of the period too — money the house
-    // kept when a stay fell through — but they ride outside the advance and
-    // balance halves, so byPaymentMode still foots against those two alone.
+    // Income memo: what cancellations earned, however the money arrived.
     cancellationChargesKept,
-    cancellationChargeCount: cancellationCharges.recordset.length,
-    totalCollected: round2(advanceCollected + balanceCollected + cancellationChargesKept),
+    cancellationChargeCount,
+    // Cash: fees paid at cancellation (outside the mode tables), and money
+    // returned to guests (already taken off the mode and stay tables).
+    cancellationChargesCollected,
+    refundsPaid,
+    totalCollected,
     // Billed but not paid yet: the room register's own share, and what is still owed overall.
     creditGiven: roomCreditGiven,
     foodCreditGiven,
     barCreditGiven,
     creditRecovered,
     // Cash actually received in the period for rooms: collected at billing + earlier credit paid now.
-    totalCashReceived: round2(advanceCollected + balanceCollected + cancellationChargesKept + creditRecovered.rooms.total),
+    totalCashReceived: round2(totalCollected + creditRecovered.rooms.total),
     byPaymentMode,
     byStayPeriod,
   };
@@ -461,7 +484,7 @@ async function getCreditRecoveredInPeriod(pool, lodgeId, fromDate, toDate) {
       JOIN dbo.credit_receipts r ON r.id = a.receipt_id
       JOIN dbo.credit_entries e ON e.id = a.credit_entry_id
       WHERE r.lodge_id = @lodgeId AND e.lodge_id = @lodgeId AND r.status = 'ACTIVE'
-        AND CAST(r.received_at AS DATE) BETWEEN @fromDate AND @toDate
+        AND ${istDate('r.received_at')} BETWEEN @fromDate AND @toDate
       GROUP BY r.method, e.source_type
     `);
   const blank = () => ({ total: 0, byMethod: Object.fromEntries(CREDIT_RECEIPT_METHODS.map((m) => [m, 0])) });
@@ -561,11 +584,13 @@ async function getOccupancyReport(lodgeId, fromDate, toDate) {
     .input('fromDate', sql.Date, fromDate)
     .input('toDate', sql.Date, toDate)
     .query(`
-      SELECT br.room_id, br.check_in_date, br.check_out_date
+      SELECT br.room_id, br.check_in_date,
+             CASE WHEN br.status = 'CHECKED_IN' AND br.check_out_date < CAST(SWITCHOFFSET(SYSDATETIMEOFFSET(), '+05:30') AS DATE)
+                  THEN CAST(SWITCHOFFSET(SYSDATETIMEOFFSET(), '+05:30') AS DATE) ELSE br.check_out_date END AS check_out_date
       FROM dbo.booking_rooms br
       JOIN dbo.bookings b ON b.id = br.booking_id
       WHERE b.lodge_id = @lodgeId AND br.status IN ('CHECKED_IN', 'CHECKED_OUT')
-        AND br.check_in_date < DATEADD(day, 1, @toDate) AND br.check_out_date > @fromDate
+        AND br.check_in_date < DATEADD(day, 1, @toDate) AND (br.check_out_date > @fromDate OR br.status = 'CHECKED_IN')
     `);
 
   const dates = datesInRange(fromDate, toDate);
@@ -608,7 +633,7 @@ async function getOccupancyReport(lodgeId, fromDate, toDate) {
 }
 
 function emptyTotals() {
-  return { count: 0, taxableValue: 0, cgstAmount: 0, sgstAmount: 0, totalAmount: 0 };
+  return { count: 0, taxableValue: 0, nonGstValue: 0, nonGstBillValue: 0, cgstAmount: 0, sgstAmount: 0, roundOff: 0, totalAmount: 0 };
 }
 
 function addToTotals(totals, invoice) {
@@ -616,6 +641,12 @@ function addToTotals(totals, invoice) {
   totals.taxableValue = round2(totals.taxableValue + invoice.taxableValue);
   totals.cgstAmount = round2(totals.cgstAmount + invoice.cgstAmount);
   totals.sgstAmount = round2(totals.sgstAmount + invoice.sgstAmount);
+  totals.nonGstValue = round2(totals.nonGstValue + invoice.nonGstValue);
+  // Part of taxableValue raised on non-GST bills, shown apart for the accountant.
+  if (invoice.billingSide === 'NON_GST') {
+    totals.nonGstBillValue = round2(totals.nonGstBillValue + invoice.taxableValue);
+  }
+  totals.roundOff = round2(totals.roundOff + invoice.roundOff);
   totals.totalAmount = round2(totals.totalAmount + invoice.totalAmount);
 }
 
@@ -631,24 +662,44 @@ async function getGstSummary(lodgeId, fromDate, toDate) {
     .input('fromDate', sql.Date, fromDate)
     .input('toDate', sql.Date, toDate)
     .query(`
-      SELECT i.id, i.document_type, i.billing_side, i.invoice_number, i.room_subtotal,
-             i.cgst_amount, i.sgst_amount, i.round_off, i.total_amount, i.created_at,
-             i.event_booking_id, i.booking_id, i.discount_amount, i.food_discount_amount, i.bar_discount_amount,
-             i.food_subtotal, i.food_cgst_amount, i.food_sgst_amount,
-             i.service_subtotal, i.service_cgst_amount, i.service_sgst_amount,
-             COALESCE(b.guest_name, eb.organiser_name) AS guest_name
+      SELECT ${INVOICE_COLUMNS},
+             COALESCE(b.guest_name, eb.organiser_name, i.customer_name) AS guest_name
       FROM dbo.invoices i
       -- LEFT: a food bill has no stay and a function's bill has no booking row;
       -- an inner join here dropped both from the filing summary.
       LEFT JOIN dbo.bookings b ON b.id = i.booking_id
       LEFT JOIN dbo.event_bookings eb ON eb.id = i.event_booking_id
       WHERE i.lodge_id = @lodgeId AND i.status = 'ISSUED'
-        AND CAST(i.created_at AS DATE) BETWEEN @fromDate AND @toDate
+        AND ${istDate('i.created_at')} BETWEEN @fromDate AND @toDate
       ORDER BY i.created_at ASC
     `);
 
-  const invoices = result.recordset.map((row) => {
+  // Bar counter bills carry GST on restaurant dishes, so they are part of the
+  // filing too; their drinks are a non-GST supply.
+  const barResult = await pool
+    .request()
+    .input('lodgeId', sql.BigInt, lodgeId)
+    .input('fromDate', sql.Date, fromDate)
+    .input('toDate', sql.Date, toDate)
+    .query(`
+      SELECT id, bill_seq, bill_date, created_at, subtotal, total, tax_amount, food_subtotal, food_tax_amount, customer_name
+      FROM dbo.bar_bills
+      WHERE lodge_id = @lodgeId AND voided_at IS NULL AND bill_date BETWEEN @fromDate AND @toDate
+      ORDER BY bill_date ASC, bill_seq ASC
+    `);
+
+  const lodgeResult = await pool
+    .request()
+    .input('lodgeId', sql.BigInt, lodgeId)
+    .query('SELECT name, gstin, is_gst_registered FROM dbo.lodges WHERE id = @lodgeId');
+  const lodge = lodgeResult.recordset[0];
+  const gstin = lodge?.is_gst_registered ? lodge.gstin || null : null;
+
+  const documents = [];
+  const invoiceRows = result.recordset.map((row) => {
     const figures = billFigures(row);
+    const lines = invoiceLines(row);
+    documents.push({ lines, roundOff: Number(row.round_off ?? 0), total: Number(row.total_amount) });
     return {
       id: row.id,
       invoiceNumber: row.invoice_number,
@@ -659,7 +710,9 @@ async function getGstSummary(lodgeId, fromDate, toDate) {
       // same identity billFigures derives for the printed bill — never the
       // gross room_subtotal, which would double-count the tax inside it and
       // omit food entirely.
-      taxableValue: figures.taxableValue,
+      // GST supplies only; liquor and drinks are listed apart as non-GST.
+      taxableValue: round2(figures.taxableValue - figures.nonGstValue),
+      nonGstValue: figures.nonGstValue,
       cgstAmount: figures.cgstAmount,
       sgstAmount: figures.sgstAmount,
       roundOff: Number(row.round_off),
@@ -679,12 +732,45 @@ async function getGstSummary(lodgeId, fromDate, toDate) {
       foodTaxable: figures.foodTaxable,
       serviceCgst: figures.serviceCgst,
       serviceSgst: figures.serviceSgst,
-      barTaxable: figures.barTaxable,
+      // Restaurant dishes billed through the bar.
+      barTaxable: round2(figures.barTaxable - figures.nonGstValue),
       barCgst: figures.barCgst,
       barSgst: figures.barSgst,
       serviceTaxable: figures.serviceTaxable,
+      sections: lines.map((l) => STREAM_LABELS[l.stream]),
     };
   });
+
+  const barRows = barResult.recordset.map((row) => {
+    const bar = barBillFigures(row);
+    documents.push({ lines: [barBillLine(row)], roundOff: 0, total: bar.total });
+    return {
+      // Negative so it can never collide with an invoice id.
+      id: -Number(row.id),
+      invoiceNumber: `BAR-${row.bill_seq}`,
+      documentType: bar.cgst + bar.sgst > 0 && gstin ? 'TAX_INVOICE' : 'CASH_RECEIPT',
+      billingSide: gstin ? 'GST' : 'NON_GST',
+      guestName: row.customer_name,
+      taxableValue: bar.taxable,
+      nonGstValue: bar.nonGst,
+      cgstAmount: bar.cgst,
+      sgstAmount: bar.sgst,
+      roundOff: 0,
+      totalAmount: bar.total,
+      // The bill's own date: a DATE column, so it cannot shift with a timezone.
+      createdAt: row.created_at,
+      isEvent: false,
+      source: 'BAR',
+      roomCgst: 0, roomSgst: 0, foodCgst: 0, foodSgst: 0, foodTaxable: 0,
+      serviceCgst: 0, serviceSgst: 0, serviceTaxable: 0,
+      barTaxable: bar.taxable,
+      barCgst: bar.cgst,
+      barSgst: bar.sgst,
+      sections: [STREAM_LABELS.BAR],
+    };
+  });
+
+  const invoices = [...invoiceRows, ...barRows].sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
 
   const totals = emptyTotals();
   const byDocumentType = {};
@@ -693,6 +779,7 @@ async function getGstSummary(lodgeId, fromDate, toDate) {
     FUNCTIONS: { cgstAmount: 0, sgstAmount: 0 },
     FOOD: { cgstAmount: 0, sgstAmount: 0 },
     SERVICES: { cgstAmount: 0, sgstAmount: 0 },
+    BAR: { cgstAmount: 0, sgstAmount: 0 },
   };
 
   for (const invoice of invoices) {
@@ -709,7 +796,24 @@ async function getGstSummary(lodgeId, fromDate, toDate) {
     byRevenueStream.FOOD.sgstAmount = round2(byRevenueStream.FOOD.sgstAmount + invoice.foodSgst);
     byRevenueStream.SERVICES.cgstAmount = round2(byRevenueStream.SERVICES.cgstAmount + invoice.serviceCgst);
     byRevenueStream.SERVICES.sgstAmount = round2(byRevenueStream.SERVICES.sgstAmount + invoice.serviceSgst);
+    byRevenueStream.BAR.cgstAmount = round2(byRevenueStream.BAR.cgstAmount + invoice.barCgst);
+    byRevenueStream.BAR.sgstAmount = round2(byRevenueStream.BAR.sgstAmount + invoice.barSgst);
   }
+
+  // Accounts vouchers are typed by hand and have no bill number or CGST/SGST
+  // split, so they are not in the return; their tax is shown so it is not missed.
+  const manualResult = await pool
+    .request()
+    .input('lodgeId', sql.BigInt, lodgeId)
+    .input('fromDate', sql.Date, fromDate)
+    .input('toDate', sql.Date, toDate)
+    .query(`
+      SELECT COUNT(*) AS cnt, ISNULL(SUM(amount), 0) AS amount, ISNULL(SUM(tax_amount), 0) AS tax
+      FROM dbo.acc_manual_vouchers
+      WHERE lodge_id = @lodgeId AND voucher_type = 'SALE' AND status = 'ACTIVE'
+        AND voucher_date BETWEEN @fromDate AND @toDate
+    `);
+  const manual = manualResult.recordset[0];
 
   // Voided bill numbers: excluded from every figure above, but a return has to
   // account for the whole number series, so they are listed rather than dropped.
@@ -722,7 +826,7 @@ async function getGstSummary(lodgeId, fromDate, toDate) {
       SELECT invoice_number, document_type, total_amount, created_at
       FROM dbo.invoices
       WHERE lodge_id = @lodgeId AND status = 'VOID'
-        AND CAST(created_at AS DATE) BETWEEN @fromDate AND @toDate
+        AND ${istDate('created_at')} BETWEEN @fromDate AND @toDate
       ORDER BY created_at ASC
     `);
   const voided = voidedResult.recordset.map((row) => ({
@@ -732,17 +836,13 @@ async function getGstSummary(lodgeId, fromDate, toDate) {
     createdAt: row.created_at,
   }));
 
-  const lodgeResult = await pool
-    .request()
-    .input('lodgeId', sql.BigInt, lodgeId)
-    .query('SELECT name, gstin, is_gst_registered FROM dbo.lodges WHERE id = @lodgeId');
-  const lodge = lodgeResult.recordset[0];
-
   return {
     fromDate,
     toDate,
     lodgeName: lodge?.name || null,
-    gstin: lodge?.is_gst_registered ? lodge.gstin || null : null,
+    gstin,
+    byStream: summariseStreams(documents),
+    manualSales: { count: manual.cnt, amount: round2(Number(manual.amount)), tax: round2(Number(manual.tax)) },
     generatedAt: new Date().toISOString(),
     totals,
     byDocumentType,
@@ -761,13 +861,15 @@ function emptyBillTotals() {
     grossAmount: 0,
     discountAmount: 0,
     netAmount: 0,
+    // Room register: accommodation + other services only. Restaurant and bar on
+    // a stay bill are reported in their own reports.
     roomTaxable: 0,
-    foodTaxable: 0,
+    serviceTaxable: 0,
     taxableValue: 0,
     roomCgst: 0,
     roomSgst: 0,
-    foodCgst: 0,
-    foodSgst: 0,
+    serviceCgst: 0,
+    serviceSgst: 0,
     cgstAmount: 0,
     sgstAmount: 0,
     totalTax: 0,
@@ -842,6 +944,8 @@ async function getBookingsReport(lodgeId, fromDate, toDate, billingSide = 'ALL')
              i.round_off, i.total_amount,
              i.advance_paid, i.balance_collected, i.balance_payment_method,
              i.credit_amount, i.credit_party_id,
+             (SELECT ISNULL(SUM(rs.collected), 0) FROM dbo.room_settlements rs
+              WHERE rs.invoice_id = i.invoice_id AND rs.lodge_id = @lodgeId) AS settled_cash,
              (SELECT cp.name FROM dbo.credit_parties cp WHERE cp.id = i.credit_party_id AND cp.lodge_id = @lodgeId) AS credit_party_name,
              (SELECT SUM(ce.amount - ce.paid_amount) FROM dbo.credit_entries ce
               WHERE ce.invoice_id = i.invoice_id AND ce.lodge_id = @lodgeId AND ce.status <> 'VOID') AS credit_open
@@ -889,25 +993,23 @@ async function getBookingsReport(lodgeId, fromDate, toDate, billingSide = 'ALL')
       roomSide.billed = round2(figures.billedAmount - roomSide.foodBilled - figures.barBilled);
     }
     const advanceAmount = row.advance_amount != null ? Number(row.advance_amount) : 0;
-    // The advance was always room money (taken before any room-service food
-    // existed to bill), so it's the room side that already carries a
-    // payment — food is still owed in full. The one balance payment that
-    // settles both therefore reads as food first, up to what food actually
-    // cost, and whatever is left over is room's. That isn't a claim about
-    // which literal rupee paid for which dish; it's the split that makes
-    // balanceDue land on exactly 0 for a settled bill, every figure below
-    // reads room-only and foots against the others, same as billedAmount
-    // above — a proportional share of the whole bill can't promise either.
-    const balanceCollectedRaw = billed ? Number(row.balance_collected ?? 0) : null;
-    const foodBalanceCollected = billed ? round2(Math.min(balanceCollectedRaw, roomSide.foodBilled)) : null;
-    const balanceCollected = billed ? round2(balanceCollectedRaw - foodBalanceCollected) : null;
-    // What was left on credit settles whatever cash left open, food first, then bar, then room, so the
-    // room side's own credit is what remains. A bill with no credit gives 0 and nothing below changes.
+    // One bill, one pot of money, shared out the same way the collections
+    // figures share it (see allocateStayMoney).
+    const split = billed
+      ? allocateStayMoney({
+          advance: Number(row.advance_paid ?? 0),
+          cash: Number(row.balance_collected ?? 0),
+          credit: Number(row.credit_amount ?? 0),
+          roomBilled: roomSide.billed,
+          foodBilled: roomSide.foodBilled,
+          barBilled: figures.barBilled,
+          settledCash: Number(row.settled_cash ?? 0),
+        })
+      : null;
+    const balanceCollected = split ? split.cash.room : null;
+    const foodBalanceCollected = split ? split.cash.food : null;
     const creditTotal = billed ? round2(Number(row.credit_amount ?? 0)) : 0;
-    const barCash = billed ? round2(Math.min(Math.max(balanceCollectedRaw - foodBalanceCollected, 0), figures.barBilled)) : 0;
-    const foodCredit = billed ? round2(Math.min(creditTotal, Math.max(0, roomSide.foodBilled - foodBalanceCollected))) : 0;
-    const barCredit = billed ? round2(Math.min(creditTotal - foodCredit, Math.max(0, figures.barBilled - barCash))) : 0;
-    const roomCredit = billed ? round2(creditTotal - foodCredit - barCredit) : 0;
+    const roomCredit = split ? split.credit.room : 0;
     const creditOpenTotal = billed && row.credit_open != null ? Number(row.credit_open) : 0;
     const roomCreditOutstanding = creditTotal > 0 ? round2((creditOpenTotal * roomCredit) / creditTotal) : 0;
     return {
@@ -920,6 +1022,12 @@ async function getBookingsReport(lodgeId, fromDate, toDate, billingSide = 'ALL')
       checkInDate: toIsoDate(row.check_in_date),
       checkOutDate: toIsoDate(row.check_out_date),
       nights: row.nights,
+      // Nights across every room the booking holds; a same-day room counts as one.
+      roomNights: parseRoomsJson(row.rooms_json, {
+        roomNumber: row.room_number,
+        checkInDate: toIsoDate(row.check_in_date),
+        checkOutDate: toIsoDate(row.check_out_date),
+      }).reduce((sum, r) => sum + nightsBetween(r.checkInDate, r.checkOutDate), 0),
       // Each room this booking holds, with its own dates — one entry even on
       // a single-room stay, so the register can always read a booking's
       // rooms off this list rather than special-casing the common case.
@@ -998,13 +1106,12 @@ async function getBookingsReport(lodgeId, fromDate, toDate, billingSide = 'ALL')
           )
         : [],
       // Left unpaid on the room side — 0 on a stay whose bill is settled.
-      // Against roomSide.billed/balanceCollected rather than the bill's full
-      // figures, so it reads consistently with everything else in this row.
-      // Credit given is not unpaid-and-forgotten: it is reported on its own below, so this stays 0 on a
-      // settled bill whether the guest paid in cash or the room's share went on credit.
-      balanceDue: billed
-        ? round2(roomSide.billed - Number(row.advance_paid ?? 0) - balanceCollected - roomCredit)
-        : null,
+      // billed = (advance − advanceToOtherSections) + balance + credit + due.
+      balanceDue: split ? split.roomDue : null,
+      advanceToOtherSections: split ? split.advanceToOthers : 0,
+      serviceTaxable: figures?.serviceTaxable ?? null,
+      serviceCgst: figures?.serviceCgst ?? null,
+      serviceSgst: figures?.serviceSgst ?? null,
       // Put on credit (this stay's room share), to whom, and how much of it is still unpaid today.
       creditAmount: billed ? roomCredit : null,
       creditParty: billed && creditTotal > 0 ? row.credit_party_name || null : null,
@@ -1064,7 +1171,7 @@ async function getBookingsReport(lodgeId, fromDate, toDate, billingSide = 'ALL')
     }
 
     summary.activeBookings += 1;
-    summary.roomNights += booking.nights;
+    summary.roomNights += booking.roomNights;
     summary.bookedValue = round2(summary.bookedValue + booking.totalPrice);
     summary.stayAdvance = round2(summary.stayAdvance + booking.advanceAmount);
 
@@ -1097,6 +1204,8 @@ async function getBookingsReport(lodgeId, fromDate, toDate, billingSide = 'ALL')
   summary.advanceCollected = collections.advanceCollected;
   summary.balanceCollected = collections.balanceCollected;
   summary.cancellationChargesKept = collections.cancellationChargesKept;
+  summary.cancellationChargesCollected = collections.cancellationChargesCollected;
+  summary.refundsPaid = collections.refundsPaid;
   summary.totalCollected = collections.totalCollected;
   // Cash basis, rooms only: credit given in the period is not cash; credit recovered is cash.
   summary.creditGiven = collections.creditGiven;
@@ -1188,13 +1297,15 @@ async function getEventsReport(lodgeId, fromDate, toDate) {
              v.name AS venue_name,
              i.invoice_number, i.document_type, i.created_at AS invoice_created_at,
              i.credit_amount, i.balance_collected,
+             i.total_amount AS billed_total, i.discount_amount AS billed_discount,
              (SELECT cp.name FROM dbo.credit_parties cp WHERE cp.id = i.credit_party_id AND cp.lodge_id = @lodgeId) AS credit_party_name,
              (SELECT SUM(ce.amount - ce.paid_amount) FROM dbo.credit_entries ce
               WHERE ce.invoice_id = i.invoice_id AND ce.lodge_id = @lodgeId AND ce.status <> 'VOID') AS credit_open
       FROM dbo.event_bookings e
       JOIN dbo.event_venues v ON v.id = e.venue_id
       OUTER APPLY (
-        SELECT TOP 1 id AS invoice_id, invoice_number, document_type, created_at, credit_amount, credit_party_id, balance_collected
+        SELECT TOP 1 id AS invoice_id, invoice_number, document_type, created_at, credit_amount, credit_party_id, balance_collected,
+               total_amount, discount_amount
         FROM dbo.invoices
         WHERE event_booking_id = e.id AND status = 'ISSUED'
         ORDER BY created_at DESC
@@ -1205,8 +1316,14 @@ async function getEventsReport(lodgeId, fromDate, toDate) {
 
   const events = result.recordset.map((row) => {
     const advanceAmount = row.advance_amount != null ? Number(row.advance_amount) : 0;
-    const totalAmount = Number(row.total_amount);
     const invoiced = row.invoice_number != null;
+    // A billed function is worth what its bill says: extras added and discounts
+    // given at billing are not written back to the booking.
+    const totalAmount = Number(invoiced ? row.billed_total : row.total_amount);
+    const discountAmount = Number(invoiced ? row.billed_discount : row.discount_amount);
+    const billingExtras = invoiced
+      ? round2(totalAmount + discountAmount - Number(row.venue_charge) - Number(row.catering_amount) - Number(row.addons_total))
+      : 0;
     const creditAmount = invoiced ? round2(Number(row.credit_amount ?? 0)) : 0;
     const creditOutstanding = invoiced && row.credit_open != null ? round2(Number(row.credit_open)) : 0;
     return {
@@ -1223,8 +1340,10 @@ async function getEventsReport(lodgeId, fromDate, toDate) {
       finalPax: row.final_pax == null ? null : Number(row.final_pax),
       venueCharge: Number(row.venue_charge),
       cateringAmount: Number(row.catering_amount),
-      addonsTotal: Number(row.addons_total),
-      discountAmount: Number(row.discount_amount),
+      // Extras and round off added on the bill count with the add-ons, so
+      // venue + catering + add-ons − discount = total on every row.
+      addonsTotal: round2(Number(row.addons_total) + billingExtras),
+      discountAmount,
       totalAmount,
       advanceAmount,
       advancePaymentMethod: row.advance_payment_method || null,
@@ -1250,6 +1369,8 @@ async function getEventsReport(lodgeId, fromDate, toDate) {
   const cancelled = { count: 0, advanceHeld: 0, refunded: 0, chargesKept: 0 };
   const totals = emptyEventTotals();
   const byEventType = {};
+  // Drafts are enquiries, not business: counted apart, never in the totals.
+  const drafts = { count: 0, value: 0 };
 
   for (const ev of events) {
     if (byStatus[ev.status] === undefined) byStatus[ev.status] = 0;
@@ -1260,6 +1381,12 @@ async function getEventsReport(lodgeId, fromDate, toDate) {
       cancelled.advanceHeld = round2(cancelled.advanceHeld + ev.advanceAmount);
       cancelled.refunded = round2(cancelled.refunded + (ev.refundAmount ?? 0));
       cancelled.chargesKept = round2(cancelled.chargesKept + (ev.cancellationCharge ?? 0));
+      continue;
+    }
+
+    if (ev.status === 'DRAFT') {
+      drafts.count += 1;
+      drafts.value = round2(drafts.value + ev.totalAmount);
       continue;
     }
 
@@ -1277,6 +1404,7 @@ async function getEventsReport(lodgeId, fromDate, toDate) {
       totalEvents: events.length,
       byStatus,
       cancelled,
+      drafts,
       totals,
       byEventType,
     },
@@ -1314,7 +1442,7 @@ async function getServicesReport(lodgeId, fromDate, toDate) {
       LEFT JOIN dbo.rooms r ON r.id = u.room_id
       -- The bill whatever its state, so a voided one is reported as voided.
       LEFT JOIN dbo.invoices i ON i.id = COALESCE(u.invoice_id, u.voided_invoice_id)
-      WHERE u.lodge_id = @lodgeId AND CAST(u.started_at AS DATE) BETWEEN @fromDate AND @toDate
+      WHERE u.lodge_id = @lodgeId AND ${istDate('u.started_at')} BETWEEN @fromDate AND @toDate
       ORDER BY u.started_at ASC
     `);
 
@@ -1397,7 +1525,7 @@ async function getLaundryReport(lodgeId, fromDate, toDate) {
       SELECT m.linen_item_id, m.kind, m.source, LTRIM(RTRIM(ISNULL(m.washed_by, ''))) AS washed_by, SUM(m.quantity) AS quantity,
              SUM(ISNULL(m.wash_charge, 0)) AS charge
       FROM dbo.linen_movements m
-      WHERE m.lodge_id = @lodgeId AND CAST(m.created_at AS DATE) BETWEEN @fromDate AND @toDate
+      WHERE m.lodge_id = @lodgeId AND ${istDate('m.created_at')} BETWEEN @fromDate AND @toDate
       GROUP BY m.linen_item_id, m.kind, m.source, LTRIM(RTRIM(ISNULL(m.washed_by, '')))
     `),
     request().query(`
@@ -1406,7 +1534,7 @@ async function getLaundryReport(lodgeId, fromDate, toDate) {
       FROM dbo.laundry_orders o
       LEFT JOIN dbo.laundry_order_items i ON i.order_id = o.id
       LEFT JOIN dbo.rooms r ON r.id = o.room_id
-      WHERE o.lodge_id = @lodgeId AND CAST(o.received_at AS DATE) BETWEEN @fromDate AND @toDate
+      WHERE o.lodge_id = @lodgeId AND ${istDate('o.received_at')} BETWEEN @fromDate AND @toDate
       GROUP BY o.id, o.tag_number, o.status, o.guest_name, o.received_at, o.delivered_at, o.washed_by, o.wash_charge, r.room_number
       ORDER BY o.received_at ASC
     `),
@@ -1748,48 +1876,54 @@ async function getFoodOrdersReport(lodgeId, fromDate, toDate) {
 // to draw a line chart.
 // ---------------------------------------------------------------------------
 
-// An invoice's revenue, split into the stream it belongs to. STAY and EVENT
-// invoices are told apart by event_booking_id (mirrors billing.service's
-// mapInvoice kind test); an EVENT invoice's "room" columns actually hold the
-// venue/catering charge, never room revenue, so it is never added to
-// roomRevenue even when event_booking_id is set. food_subtotal is added to
-// foodRevenue regardless of which invoice carries it — a stay's invoice can
-// include room-service food, and that slice is food revenue wherever it rides.
-const STREAM_REVENUE_EXPR = `
-  SUM(CASE WHEN i.event_booking_id IS NULL THEN i.room_subtotal + i.cgst_amount + i.sgst_amount ELSE 0 END) AS room_revenue,
-  SUM(CASE WHEN i.event_booking_id IS NOT NULL THEN i.room_subtotal + i.cgst_amount + i.sgst_amount ELSE 0 END) AS function_revenue,
-  SUM(ISNULL(i.food_subtotal, 0) + ISNULL(i.food_cgst_amount, 0) + ISNULL(i.food_sgst_amount, 0)) AS food_revenue,
-  SUM(ISNULL(i.service_subtotal, 0) + ISNULL(i.service_cgst_amount, 0) + ISNULL(i.service_sgst_amount, 0)) AS service_revenue
-`;
+// One day of billed sales per section, tax inside, after discount: exactly what
+// the bills of that day add up to. totalRevenue includes round off.
+const DAY_KEY = { ROOM: 'roomRevenue', EVENT: 'functionRevenue', RESTAURANT: 'foodRevenue', OTHER: 'serviceRevenue', BAR: 'barRevenue' };
 
-// Revenue per calendar day, split by stream, dated by when the bill was
-// issued — the same basis Overview's hero and getCollectionsInPeriod use,
-// since a chart of "how the month went" has to move with when money was
-// actually billed, not with when a stay happened to start.
-async function getDailyRevenueByStream(pool, lodgeId, fromDate, toDate) {
+const emptyDay = () => ({ roomRevenue: 0, functionRevenue: 0, foodRevenue: 0, serviceRevenue: 0, barRevenue: 0, totalRevenue: 0 });
+
+function revenueByDay(documents) {
+  const byDate = new Map();
+  for (const doc of documents) {
+    const day = byDate.get(doc.date) ?? emptyDay();
+    for (const l of doc.lines) day[DAY_KEY[l.stream]] = round2(day[DAY_KEY[l.stream]] + l.billed);
+    day.totalRevenue = round2(day.totalRevenue + doc.total);
+    byDate.set(doc.date, day);
+  }
+  return byDate;
+}
+
+// Average daily rate and RevPAR, one definition for every screen. Room money only
+// (accommodation, without GST, restaurant, bar or services), from billed stays
+// arriving in the period, over the room-nights those same bills cover. A
+// three-room, two-night booking is six room-nights. RevPAR = ADR × occupancy.
+async function getRoomRate(pool, lodgeId, fromDate, toDate, occupancyFraction) {
   const result = await pool
     .request()
     .input('lodgeId', sql.BigInt, lodgeId)
     .input('fromDate', sql.Date, fromDate)
     .input('toDate', sql.Date, toDate)
     .query(`
-      SELECT CAST(i.created_at AS DATE) AS day, ${STREAM_REVENUE_EXPR}
+      SELECT ${INVOICE_COLUMNS},
+             COALESCE(
+               (SELECT SUM(CASE WHEN DATEDIFF(day, br.check_in_date, br.check_out_date) < 1 THEN 1
+                                ELSE DATEDIFF(day, br.check_in_date, br.check_out_date) END)
+                FROM dbo.booking_rooms br WHERE br.booking_id = b.id AND br.status <> 'CANCELLED'),
+               CASE WHEN DATEDIFF(day, b.check_in_date, b.check_out_date) < 1 THEN 1
+                    ELSE DATEDIFF(day, b.check_in_date, b.check_out_date) END) AS room_nights
       FROM dbo.invoices i
-      WHERE i.lodge_id = @lodgeId AND i.status = 'ISSUED'
-        AND CAST(i.created_at AS DATE) BETWEEN @fromDate AND @toDate
-      GROUP BY CAST(i.created_at AS DATE)
+      JOIN dbo.bookings b ON b.id = i.booking_id
+      WHERE i.lodge_id = @lodgeId AND i.status = 'ISSUED' AND b.status <> 'CANCELLED'
+        AND b.check_in_date BETWEEN @fromDate AND @toDate
     `);
-
-  const byDate = new Map();
+  let roomRevenue = 0;
+  let soldNights = 0;
   for (const row of result.recordset) {
-    byDate.set(toIsoDate(row.day), {
-      roomRevenue: round2(Number(row.room_revenue)),
-      functionRevenue: round2(Number(row.function_revenue)),
-      foodRevenue: round2(Number(row.food_revenue)),
-      serviceRevenue: round2(Number(row.service_revenue)),
-    });
+    roomRevenue = round2(roomRevenue + billFigures(row).roomTaxable);
+    soldNights += Number(row.room_nights);
   }
-  return byDate;
+  const adr = soldNights > 0 ? round2(roomRevenue / soldNights) : 0;
+  return { roomRevenue, soldNights, adr, revpar: round2(adr * occupancyFraction) };
 }
 
 // Occupied rooms per calendar day, optionally narrowed to one room category —
@@ -1807,12 +1941,14 @@ async function getOccupiedRoomsByDate(pool, lodgeId, fromDate, toDate, categoryI
   const categoryFilter = categoryId != null ? 'AND r.category_id = @categoryId' : '';
 
   const result = await request.query(`
-    SELECT br.room_id, br.check_in_date, br.check_out_date
+    SELECT br.room_id, br.check_in_date,
+             CASE WHEN br.status = 'CHECKED_IN' AND br.check_out_date < CAST(SWITCHOFFSET(SYSDATETIMEOFFSET(), '+05:30') AS DATE)
+                  THEN CAST(SWITCHOFFSET(SYSDATETIMEOFFSET(), '+05:30') AS DATE) ELSE br.check_out_date END AS check_out_date
     FROM dbo.booking_rooms br
     JOIN dbo.bookings b ON b.id = br.booking_id
     ${categoryJoin}
     WHERE b.lodge_id = @lodgeId AND br.status IN ('CHECKED_IN', 'CHECKED_OUT')
-      AND br.check_in_date < DATEADD(day, 1, @toDate) AND br.check_out_date > @fromDate
+      AND br.check_in_date < DATEADD(day, 1, @toDate) AND (br.check_out_date > @fromDate OR br.status = 'CHECKED_IN')
       ${categoryFilter}
   `);
 
@@ -1884,21 +2020,17 @@ async function getAnalyticsOverview(lodgeId, fromDate, toDate, compareMode = 'pr
   const totalRooms = totalRoomsResult.recordset[0].total;
 
   const dates = datesInRange(fromDate, toDate);
-  const [revenueByDate, occupiedByDate] = await Promise.all([
-    getDailyRevenueByStream(pool, lodgeId, fromDate, toDate),
+  const [sales, occupiedByDate] = await Promise.all([
+    loadSales(pool, sql, lodgeId, fromDate, toDate),
     getOccupiedRoomsByDate(pool, lodgeId, fromDate, toDate),
   ]);
+  const revenueByDate = revenueByDay(sales);
 
   const dailyTrend = dates.map((date) => {
-    const rev = revenueByDate.get(date) || { roomRevenue: 0, functionRevenue: 0, foodRevenue: 0, serviceRevenue: 0 };
     const occupiedRooms = occupiedByDate.get(date).size;
     return {
       date,
-      roomRevenue: rev.roomRevenue,
-      functionRevenue: rev.functionRevenue,
-      foodRevenue: rev.foodRevenue,
-      serviceRevenue: rev.serviceRevenue,
-      totalRevenue: round2(rev.roomRevenue + rev.functionRevenue + rev.foodRevenue + rev.serviceRevenue),
+      ...(revenueByDate.get(date) || emptyDay()),
       occupiedRooms,
       totalRooms,
       occupancyPercent: totalRooms > 0 ? round2((occupiedRooms / totalRooms) * 100) : 0,
@@ -1908,25 +2040,26 @@ async function getAnalyticsOverview(lodgeId, fromDate, toDate, compareMode = 'pr
   const priorRange = compareMode === 'previous_year'
     ? shiftPriorYear(fromDate, toDate)
     : shiftPriorPeriod(fromDate, toDate);
-  const priorRevenueByDate = await getDailyRevenueByStream(pool, lodgeId, priorRange.fromDate, priorRange.toDate);
-  const priorDailyTrend = datesInRange(priorRange.fromDate, priorRange.toDate).map((date) => {
-    const rev = priorRevenueByDate.get(date) || { roomRevenue: 0, functionRevenue: 0, foodRevenue: 0, serviceRevenue: 0 };
-    return {
-      date,
-      totalRevenue: round2(rev.roomRevenue + rev.functionRevenue + rev.foodRevenue + rev.serviceRevenue),
-    };
-  });
+  const priorSales = await loadSales(pool, sql, lodgeId, priorRange.fromDate, priorRange.toDate);
+  const priorRevenueByDate = revenueByDay(priorSales);
+  const priorDailyTrend = datesInRange(priorRange.fromDate, priorRange.toDate).map((date) => ({
+    date,
+    totalRevenue: (priorRevenueByDate.get(date) || emptyDay()).totalRevenue,
+  }));
 
-  const revenueByRoomCategoryResult = await pool
+  const occupancyFraction =
+    totalRooms > 0 ? dailyTrend.reduce((sum, d) => sum + d.occupiedRooms, 0) / (totalRooms * dates.length) : 0;
+  const roomRate = await getRoomRate(pool, lodgeId, fromDate, toDate, occupancyFraction);
+
+  const categoryShareResult = await pool
     .request()
     .input('lodgeId', sql.BigInt, lodgeId)
     .input('fromDate', sql.Date, fromDate)
     .input('toDate', sql.Date, toDate)
     .query(`
-      SELECT rc.id AS category_id, rc.name AS category_name,
-             SUM((i.room_subtotal + i.cgst_amount + i.sgst_amount)
-                 * CASE WHEN bt.total > 0 THEN CAST(br.total_price AS DECIMAL(18,6)) / bt.total
-                        ELSE CAST(1 AS DECIMAL(18,6)) / bt.n END) AS revenue
+      SELECT i.id AS invoice_id, rc.id AS category_id, rc.name AS category_name,
+             CASE WHEN bt.total > 0 THEN CAST(br.total_price AS DECIMAL(18,6)) / bt.total
+                  ELSE CAST(1 AS DECIMAL(18,6)) / bt.n END AS share
       FROM dbo.invoices i
       JOIN dbo.bookings b ON b.id = i.booking_id
       JOIN dbo.booking_rooms br ON br.booking_id = b.id AND br.status <> 'CANCELLED'
@@ -1937,75 +2070,73 @@ async function getAnalyticsOverview(lodgeId, fromDate, toDate, compareMode = 'pr
       JOIN dbo.rooms r ON r.id = br.room_id
       JOIN dbo.room_categories rc ON rc.id = r.category_id
       WHERE i.lodge_id = @lodgeId AND i.status = 'ISSUED' AND i.event_booking_id IS NULL
-        AND CAST(i.created_at AS DATE) BETWEEN @fromDate AND @toDate
-      GROUP BY rc.id, rc.name
-      ORDER BY revenue DESC
+        AND ${istDate('i.created_at')} BETWEEN @fromDate AND @toDate
     `);
-  const revenueByRoomCategory = revenueByRoomCategoryResult.recordset.map((row) => ({
-    categoryId: row.category_id,
-    categoryName: row.category_name,
-    revenue: round2(Number(row.revenue)),
-  }));
+  const roomBilledByInvoice = new Map(
+    sales
+      .filter((d) => d.kind === 'INVOICE')
+      .map((d) => [String(d.id), d.lines.find((l) => l.stream === 'ROOM')?.billed ?? 0])
+  );
+  const categoryTotals = new Map();
+  for (const row of categoryShareResult.recordset) {
+    const entry = categoryTotals.get(String(row.category_id)) ?? {
+      categoryId: row.category_id,
+      categoryName: row.category_name,
+      revenue: 0,
+    };
+    entry.revenue += (roomBilledByInvoice.get(String(row.invoice_id)) ?? 0) * Number(row.share);
+    categoryTotals.set(String(row.category_id), entry);
+  }
+  const revenueByRoomCategory = [...categoryTotals.values()]
+    .map((c) => ({ ...c, revenue: round2(c.revenue) }))
+    .sort((a, b) => b.revenue - a.revenue);
 
-  const revenueByFunctionTypeResult = await pool
-    .request()
-    .input('lodgeId', sql.BigInt, lodgeId)
-    .input('fromDate', sql.Date, fromDate)
-    .input('toDate', sql.Date, toDate)
-    .query(`
-      SELECT e.event_type, COUNT(*) AS cnt,
-             SUM(i.room_subtotal + i.cgst_amount + i.sgst_amount + ISNULL(i.food_subtotal, 0) + ISNULL(i.food_cgst_amount, 0) + ISNULL(i.food_sgst_amount, 0)) AS revenue
-      FROM dbo.invoices i
-      JOIN dbo.event_bookings e ON e.id = i.event_booking_id
-      WHERE i.lodge_id = @lodgeId AND i.status = 'ISSUED'
-        AND CAST(i.created_at AS DATE) BETWEEN @fromDate AND @toDate
-      GROUP BY e.event_type
-      ORDER BY revenue DESC
-    `);
-  const revenueByFunctionType = revenueByFunctionTypeResult.recordset.map((row) => ({
-    eventType: row.event_type,
-    count: row.cnt,
-    revenue: round2(Number(row.revenue)),
-  }));
+  const functionTypes = new Map();
+  for (const doc of sales) {
+    const eventLine = doc.kind === 'INVOICE' && doc.row.event_type ? doc.lines.find((l) => l.stream === 'EVENT') : null;
+    if (!eventLine) continue;
+    const entry = functionTypes.get(doc.row.event_type) ?? { eventType: doc.row.event_type, count: 0, revenue: 0 };
+    entry.count += 1;
+    entry.revenue = round2(entry.revenue + eventLine.billed);
+    functionTypes.set(doc.row.event_type, entry);
+  }
+  const revenueByFunctionType = [...functionTypes.values()].sort((a, b) => b.revenue - a.revenue);
 
-  // Payment mix across all three streams, invoices only (advances are a
-  // deposit against a bill not yet issued, so mixing them in here would count
-  // some of this period's money twice once the bill it belongs to lands in a
-  // later period's mix).
+  // How this period's bills were settled: advance already held, money taken on
+  // the bill (stay, restaurant, service and bar counter), and credit.
   const paymentMixResult = await pool
     .request()
     .input('lodgeId', sql.BigInt, lodgeId)
     .input('fromDate', sql.Date, fromDate)
     .input('toDate', sql.Date, toDate)
     .query(`
-      SELECT pl.method, SUM(pl.amount) AS amount
-      FROM dbo.payment_lines pl
-      JOIN dbo.invoices i ON i.id = pl.invoice_id
-      WHERE pl.lodge_id = @lodgeId AND i.lodge_id = @lodgeId AND i.status = 'ISSUED'
-        AND CAST(i.created_at AS DATE) BETWEEN @fromDate AND @toDate
-      GROUP BY pl.method
+      SELECT x.method, SUM(x.amount) AS amount FROM (
+        SELECT pl.method, pl.amount
+        FROM dbo.payment_lines pl
+        JOIN dbo.invoices i ON i.id = pl.invoice_id
+        WHERE pl.lodge_id = @lodgeId AND i.lodge_id = @lodgeId AND i.status = 'ISSUED'
+          AND ${istDate('i.created_at')} BETWEEN @fromDate AND @toDate
+        UNION ALL
+        SELECT p.method, p.amount
+        FROM dbo.bar_bill_payments p
+        JOIN dbo.bar_bills bb ON bb.id = p.bill_id
+        WHERE bb.lodge_id = @lodgeId AND bb.voided_at IS NULL AND bb.bill_date BETWEEN @fromDate AND @toDate
+      ) x
+      GROUP BY x.method
     `);
-  const paymentMixByMethod = new Map(
-    paymentMixResult.recordset.map((row) => [row.method, round2(Number(row.amount))])
-  );
+  const mixByMethod = new Map();
+  for (const row of paymentMixResult.recordset) {
+    const key = PAYMENT_METHODS.includes(row.method) ? row.method : 'UNRECORDED';
+    mixByMethod.set(key, round2((mixByMethod.get(key) ?? 0) + Number(row.amount)));
+  }
   const paymentMix = [...PAYMENT_METHODS, 'UNRECORDED']
-    .filter((m) => paymentMixByMethod.has(m))
-    .map((method) => ({ method, amount: paymentMixByMethod.get(method) }));
-
-  // What was billed but left on credit in the same period, so the mix still adds up to the bills written:
-  // cash + UPI + card + credit. Shown as its own slice; it is not money received.
-  const creditMixResult = await pool
-    .request()
-    .input('lodgeId', sql.BigInt, lodgeId)
-    .input('fromDate', sql.Date, fromDate)
-    .input('toDate', sql.Date, toDate)
-    .query(`
-      SELECT COALESCE(SUM(credit_amount), 0) AS amount
-      FROM dbo.invoices
-      WHERE lodge_id = @lodgeId AND status = 'ISSUED' AND credit_amount > 0
-        AND CAST(created_at AS DATE) BETWEEN @fromDate AND @toDate
-    `);
-  const creditMix = round2(Number(creditMixResult.recordset[0]?.amount ?? 0));
+    .filter((m) => mixByMethod.has(m))
+    .map((method) => ({ method, amount: mixByMethod.get(method) }));
+  const advanceAdjusted = round2(
+    sales.reduce((sum, d) => sum + (d.kind === 'INVOICE' ? Number(d.row.advance_paid ?? 0) : 0), 0)
+  );
+  if (advanceAdjusted > 0) paymentMix.push({ method: 'ADVANCE', amount: advanceAdjusted });
+  const creditMix = round2(sales.reduce((sum, d) => sum + Number(d.row.credit_amount ?? 0), 0));
   if (creditMix > 0) paymentMix.push({ method: 'CREDIT', amount: creditMix });
 
   const topGuestsResult = await pool
@@ -2109,10 +2240,11 @@ async function getAnalyticsOverview(lodgeId, fromDate, toDate, compareMode = 'pr
     .input('fromDate', sql.Date, fromDate)
     .input('toDate', sql.Date, toDate)
     .query(`
-      SELECT DATEPART(HOUR, placed_at) AS hr, COUNT(*) AS cnt
+      SELECT DATEPART(HOUR, SWITCHOFFSET(placed_at, '+05:30')) AS hr, COUNT(*) AS cnt
       FROM dbo.food_orders
       WHERE lodge_id = @lodgeId AND order_date BETWEEN @fromDate AND @toDate AND bar_order_id IS NULL
-      GROUP BY DATEPART(HOUR, placed_at)
+        AND status <> 'CANCELLED'
+      GROUP BY DATEPART(HOUR, SWITCHOFFSET(placed_at, '+05:30'))
     `);
   const ordersByHourMap = new Map(ordersByHourResult.recordset.map((row) => [row.hr, row.cnt]));
   const ordersByHour = Array.from({ length: 24 }, (_, hour) => ({
@@ -2128,10 +2260,11 @@ async function getAnalyticsOverview(lodgeId, fromDate, toDate, compareMode = 'pr
     .query(`
       SELECT TOP 10 foi.item_name,
              SUM(foi.quantity) AS qty,
-             SUM(foi.quantity * foi.unit_price) AS revenue
+             SUM(foi.line_total) AS revenue
       FROM dbo.food_order_items foi
       JOIN dbo.food_orders fo ON fo.id = foi.order_id
-      WHERE fo.lodge_id = @lodgeId AND fo.order_date BETWEEN @fromDate AND @toDate
+      LEFT JOIN dbo.invoices inv ON inv.id = fo.invoice_id
+      WHERE (inv.id IS NULL OR inv.status <> 'VOID') AND fo.lodge_id = @lodgeId AND fo.order_date BETWEEN @fromDate AND @toDate
         AND fo.status <> 'CANCELLED' AND fo.bar_order_id IS NULL
       GROUP BY foi.item_name
       ORDER BY revenue DESC
@@ -2149,6 +2282,9 @@ async function getAnalyticsOverview(lodgeId, fromDate, toDate, compareMode = 'pr
     lodgeName: lodgeResult.recordset[0]?.name || '',
     compareMode,
     dailyTrend,
+    salesByStream: summariseStreams(sales),
+    priorSalesByStream: summariseStreams(priorSales),
+    roomRate,
     priorPeriod: { fromDate: priorRange.fromDate, toDate: priorRange.toDate, dailyTrend: priorDailyTrend },
     revenueByRoomCategory,
     revenueByFunctionType,
@@ -2195,20 +2331,9 @@ async function getRoomsAnalytics(lodgeId, fromDate, toDate) {
   const occupiedRoomNights = occupancyTrend.reduce((sum, d) => sum + d.occupiedRooms, 0);
   const totalRoomNights = totalRooms * dates.length;
 
-  const roomRevenueResult = await pool
-    .request()
-    .input('lodgeId', sql.BigInt, lodgeId)
-    .input('fromDate', sql.Date, fromDate)
-    .input('toDate', sql.Date, toDate)
-    .query(`
-      SELECT SUM(i.room_subtotal + i.cgst_amount + i.sgst_amount) AS revenue
-      FROM dbo.invoices i
-      WHERE i.lodge_id = @lodgeId AND i.status = 'ISSUED' AND i.event_booking_id IS NULL
-        AND i.booking_id IS NOT NULL
-        AND CAST(i.created_at AS DATE) BETWEEN @fromDate AND @toDate
-    `);
-  const roomRevenue = round2(Number(roomRevenueResult.recordset[0].revenue ?? 0));
-  const revpar = totalRoomNights > 0 ? round2(roomRevenue / totalRoomNights) : 0;
+  const rate = await getRoomRate(
+    pool, lodgeId, fromDate, toDate, totalRoomNights > 0 ? occupiedRoomNights / totalRoomNights : 0
+  );
 
   const stayStatsResult = await pool
     .request()
@@ -2262,7 +2387,8 @@ async function getRoomsAnalytics(lodgeId, fromDate, toDate) {
     fromDate,
     toDate,
     generatedAt: new Date().toISOString(),
-    revpar,
+    revpar: rate.revpar,
+    adr: rate.adr,
     alos,
     cancellationRate,
     occupancyTrend,
@@ -2281,46 +2407,38 @@ async function getRoomsAnalytics(lodgeId, fromDate, toDate) {
 // assets/depreciation.js), apportioned to whatever slice of each financial
 // year falls inside the report's date range.
 
-// Taxable (net-of-GST) revenue by stream, for exactly the identity
-// billFigures/getGstSummary use elsewhere: taxable = gross − discount − tax.
-// A dedicated query rather than reusing getGstSummary's per-invoice loop —
-// P/L only needs the three stream totals, not every invoice row.
+// Revenue by section with every tax taken out (GST, and the bar's own tax on
+// drinks): the tax is the government's money. Covers every issued invoice and
+// every bar counter bill. Sales typed as Accounts vouchers have no section bill,
+// so they are their own line.
 async function getRevenueByStream(pool, lodgeId, fromDate, toDate) {
-  const result = await pool
+  const sales = await loadSales(pool, sql, lodgeId, fromDate, toDate);
+  const byStream = summariseStreams(sales);
+  const net = Object.fromEntries(byStream.rows.map((r) => [r.stream, r.netRevenue]));
+
+  const manualResult = await pool
     .request()
     .input('lodgeId', sql.BigInt, lodgeId)
     .input('fromDate', sql.Date, fromDate)
     .input('toDate', sql.Date, toDate)
     .query(`
-      SELECT i.room_subtotal, i.food_subtotal, i.cgst_amount, i.sgst_amount,
-             i.food_cgst_amount, i.food_sgst_amount, i.discount_amount, i.food_discount_amount, i.bar_discount_amount, i.event_booking_id,
-             i.service_subtotal, i.service_cgst_amount, i.service_sgst_amount,
-             i.bar_subtotal, i.bar_food_subtotal, i.bar_tax_amount, i.bar_food_tax_amount
-      FROM dbo.invoices i
-      WHERE i.lodge_id = @lodgeId AND i.status = 'ISSUED'
-        AND CAST(i.created_at AS DATE) BETWEEN @fromDate AND @toDate
+      SELECT ISNULL(SUM(amount - ISNULL(tax_amount, 0)), 0) AS total, ISNULL(SUM(amount), 0) AS gross
+      FROM dbo.acc_manual_vouchers
+      WHERE lodge_id = @lodgeId AND voucher_type = 'SALE' AND status = 'ACTIVE'
+        AND voucher_date BETWEEN @fromDate AND @toDate
     `);
+  const manualSales = round2(Number(manualResult.recordset[0].total));
 
-  let roomRevenue = 0;
-  let functionRevenue = 0;
-  let foodRevenue = 0;
-  let serviceRevenue = 0;
-  for (const row of result.recordset) {
-    const figures = billFigures(row);
-    if (row.event_booking_id != null) {
-      functionRevenue = round2(functionRevenue + figures.roomTaxable);
-    } else {
-      roomRevenue = round2(roomRevenue + figures.roomTaxable);
-    }
-    foodRevenue = round2(foodRevenue + figures.foodTaxable);
-    serviceRevenue = round2(serviceRevenue + figures.serviceTaxable);
-  }
   return {
-    roomRevenue,
-    functionRevenue,
-    foodRevenue,
-    serviceRevenue,
-    totalRevenue: round2(roomRevenue + functionRevenue + foodRevenue + serviceRevenue),
+    roomRevenue: net.ROOM,
+    functionRevenue: net.EVENT,
+    foodRevenue: net.RESTAURANT,
+    barRevenue: net.BAR,
+    serviceRevenue: net.OTHER,
+    manualSales,
+    manualSalesGross: round2(Number(manualResult.recordset[0].gross ?? 0)),
+    totalRevenue: round2(byStream.totals.netRevenue + manualSales),
+    byStream,
   };
 }
 
@@ -2343,7 +2461,7 @@ async function getCancellationChargesKept(pool, lodgeId, fromDate, toDate) {
       SELECT ISNULL(SUM(cancellation_charge), 0) AS total
       FROM dbo.bookings
       WHERE lodge_id = @lodgeId AND status = 'CANCELLED' AND cancellation_charge > 0
-        AND CAST(cancelled_at AS DATE) BETWEEN @fromDate AND @toDate
+        AND ${istDate('cancelled_at')} BETWEEN @fromDate AND @toDate
     `);
   const events = await pool
     .request()
@@ -2354,7 +2472,7 @@ async function getCancellationChargesKept(pool, lodgeId, fromDate, toDate) {
       SELECT ISNULL(SUM(cancellation_charge), 0) AS total
       FROM dbo.event_bookings
       WHERE lodge_id = @lodgeId AND status = 'CANCELLED' AND cancellation_charge > 0
-        AND CAST(cancelled_at AS DATE) BETWEEN @fromDate AND @toDate
+        AND ${istDate('cancelled_at')} BETWEEN @fromDate AND @toDate
     `);
   const roomsKept = round2(Number(bookings.recordset[0].total));
   const functionsKept = round2(Number(events.recordset[0].total));
@@ -2388,6 +2506,9 @@ async function getExpensesByCategory(pool, lodgeId, fromDate, toDate) {
       WHERE e.lodge_id = @lodgeId
         AND e.expense_date BETWEEN @fromDate AND @toDate
         AND e.title NOT LIKE 'Asset purchase:%'
+        -- An advance is money the employee owes, not a cost. It reaches the
+        -- P&L as it is cut from pay (below), or if it is written off.
+        AND e.salary_advance_id IS NULL
         AND ec.is_interest = 0 AND ec.is_tax = 0
       GROUP BY ec.id, ec.name
       ORDER BY total DESC
@@ -2397,6 +2518,34 @@ async function getExpensesByCategory(pool, lodgeId, fromDate, toDate) {
     categoryName: row.category_name,
     amount: round2(Number(row.total)),
   }));
+  // From the salary sheet, in the month worked: advances cut from pay, and
+  // saved salaries not paid yet (a paid one is already an expense above).
+  const payroll = await pool
+    .request()
+    .input('lodgeId', sql.BigInt, lodgeId)
+    .input('fromDate', sql.Date, fromDate)
+    .input('toDate', sql.Date, toDate)
+    .query(`
+      SELECT
+        ISNULL((SELECT SUM(s.advance_recovered) FROM dbo.acc_salary_entries s
+                WHERE s.lodge_id = @lodgeId AND EOMONTH(s.period) BETWEEN @fromDate AND @toDate), 0) AS recovered,
+        ISNULL((SELECT SUM(s.net_amount) FROM dbo.acc_salary_entries s
+                WHERE s.lodge_id = @lodgeId AND EOMONTH(s.period) BETWEEN @fromDate AND @toDate
+                  AND NOT EXISTS (SELECT 1 FROM dbo.expenses x WHERE x.salary_entry_id = s.id)), 0) AS unpaid,
+        ISNULL((SELECT SUM(a.settled_amount) FROM dbo.acc_salary_advances a
+                WHERE a.lodge_id = @lodgeId AND a.settled_kind = 'WRITE_OFF'
+                  AND a.settled_date BETWEEN @fromDate AND @toDate), 0) AS written_off
+    `);
+  const sheet = payroll.recordset[0] ?? {};
+  for (const [categoryId, categoryName, value] of [
+    [-1, 'Staff salaries: advances cut from pay', sheet.recovered],
+    [-2, 'Staff salaries: earned, not yet paid', sheet.unpaid],
+    [-3, 'Staff advances written off', sheet.written_off],
+  ]) {
+    const amount = round2(Number(value ?? 0));
+    if (amount > 0) byCategory.push({ categoryId, categoryName, amount });
+  }
+
   return {
     byCategory,
     totalExpenses: round2(byCategory.reduce((sum, c) => sum + c.amount, 0)),
@@ -2555,12 +2704,26 @@ async function getProfitLossReport(lodgeId, fromDate, toDate) {
     toDate,
     generatedAt: new Date().toISOString(),
     lodgeName: lodgeResult.recordset[0]?.name || '',
+    // Every line of the statement, so net profit can be re-added on screen:
+    // sales − expenses = operating profit; + other income − interest −
+    // depreciation = profit before tax; − tax = net profit.
     revenue: figures.revenue,
     cancellationCharges: figures.cancellationCharges,
+    sales: figures.sales,
+    reconciliation: reconcileSales({
+      byStream: figures.revenue.byStream,
+      manualGross: figures.revenue.manualSalesGross,
+      manualNet: figures.revenue.manualSales,
+      cancellationCharges: figures.cancellationCharges.total,
+    }),
+    expenses: figures.expenses,
+    operatingProfit: figures.operatingProfit,
     otherIncome: figures.otherIncome,
     totalIncome,
-    expenses: figures.expenses,
+    interest: figures.interest,
     depreciation: figures.depreciation,
+    profitBeforeTax: figures.profitBeforeTax,
+    tax: figures.tax,
     netProfit: figures.netProfit,
   };
 }
@@ -2584,7 +2747,8 @@ async function getProfitLossHistory(lodgeId, granularity = 'year') {
     .input('lodgeId', sql.BigInt, lodgeId)
     .query(`
       SELECT MIN(d) AS earliest FROM (
-        SELECT MIN(CAST(created_at AS DATE)) AS d FROM dbo.invoices WHERE lodge_id = @lodgeId AND status = 'ISSUED'
+        SELECT MIN(${istDate('created_at')}) AS d FROM dbo.invoices WHERE lodge_id = @lodgeId AND status = 'ISSUED'
+        UNION ALL SELECT MIN(bill_date) FROM dbo.bar_bills WHERE lodge_id = @lodgeId
         UNION ALL SELECT MIN(expense_date) FROM dbo.expenses WHERE lodge_id = @lodgeId
         UNION ALL SELECT MIN(income_date) FROM dbo.income_entries WHERE lodge_id = @lodgeId
         UNION ALL SELECT MIN(purchase_date) FROM dbo.assets WHERE lodge_id = @lodgeId
@@ -2592,7 +2756,7 @@ async function getProfitLossHistory(lodgeId, granularity = 'year') {
     `);
   const earliest = earliestResult.recordset[0]?.earliest;
 
-  const todayIso = new Date().toISOString().slice(0, 10);
+  const todayIso = todayIst();
   const assets = await assetsService.listAssets(lodgeId, { includeInactive: true });
 
   const periods = [];
@@ -2669,12 +2833,12 @@ async function getFeedbackReport(lodgeId, fromDate, toDate) {
              -- A stay has a booked checkout date; a function has no such
              -- column, so the day it was marked complete stands in for it —
              -- same fallback shape billShare.service.js's stayDates uses.
-             COALESCE(b.check_out_date, CAST(eb.completed_at AS DATE)) AS check_out_date
+             COALESCE(b.check_out_date, ${istDate('eb.completed_at')}) AS check_out_date
       FROM dbo.feedback_requests fr
       LEFT JOIN dbo.bookings b ON b.id = fr.booking_id
       LEFT JOIN dbo.event_bookings eb ON eb.id = fr.event_booking_id
       WHERE fr.lodge_id = @lodgeId AND fr.submitted_at IS NOT NULL
-        AND CAST(fr.submitted_at AS DATE) BETWEEN @fromDate AND @toDate
+        AND ${istDate('fr.submitted_at')} BETWEEN @fromDate AND @toDate
       ORDER BY fr.submitted_at DESC
     `);
 

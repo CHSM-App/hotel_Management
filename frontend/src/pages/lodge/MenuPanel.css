@@ -1567,3 +1567,37 @@
 .dish-card__toggle {
   padding: 2px 9px;
 }
+
+/* ---- Dish cards: sizes never run under the buttons ----
+   However many sizes a dish has and however narrow the card: when sizes and buttons don't
+   fit on one line, the buttons drop to the next line, and the sizes wrap among themselves. */
+.dish-card__foot {
+  flex-wrap: wrap;
+}
+
+.dish-card__price {
+  flex: 1 1 auto;
+  max-width: 100%;
+}
+
+.dish-card__portions {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+
+.dish-card__actions {
+  margin-left: auto;
+}
+
+/* Add-a-dish form: the way back from typing a new section name to the dropdown. */
+.menu-section-back {
+  align-self: flex-start;
+  margin-top: 4px;
+}
+
+/* "+ Add section" stands apart from the real sections in the dropdown. */
+option.menu-section-add {
+  background: #e6eefb;
+  color: var(--brand);
+  font-weight: 700;
+}

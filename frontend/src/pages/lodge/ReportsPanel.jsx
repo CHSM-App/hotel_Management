@@ -53,6 +53,7 @@ import '../internal/LodgesDashboard.css';
 import './forms.css';
 import './ReportsPanel.css';
 import './AnalyticsCharts.css';
+import SalesBySection from './SalesBySection';
 
 const DOCUMENT_LABEL = {
   TAX_INVOICE: 'Tax invoice',
@@ -60,7 +61,7 @@ const DOCUMENT_LABEL = {
   CASH_RECEIPT: 'Cash receipt',
 };
 
-const STREAM_LABEL = { ROOMS: 'Rooms', FUNCTIONS: 'Functions', FOOD: 'Food', SERVICES: 'Services' };
+const STREAM_LABEL = { ROOMS: 'Room', FUNCTIONS: 'Events & functions', FOOD: 'Restaurant', SERVICES: 'Other services', BAR: 'Bar (food GST)' };
 
 const ALL_TABS = [
   { key: 'overview', label: 'Overview' },
@@ -123,12 +124,11 @@ const ORDER_SOURCE_LABEL = {
 };
 
 function todayIso() {
-  return new Date().toISOString().slice(0, 10);
+  return new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
 }
 
 function startOfMonthIso() {
-  const d = new Date();
-  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1)).toISOString().slice(0, 10);
+  return `${todayIso().slice(0, 7)}-01`;
 }
 
 function lastDayOfMonth(year, month) {
@@ -1200,8 +1200,8 @@ export default function ReportsPanel({ lodge, permissions = [], only = null }) {
 
               <p className="reports-panel__section-label">Money received this period</p>
               <p className="reports-panel__hint">
-                Cash basis — dated by when the payment came in, whichever stay it was for. Not expected to
-                match the figures above.
+                Cash basis — dated by when the money moved, whichever stay it was for. Advances + final payments +
+                cancellation fees − refunds + credit recovered = total received. Not expected to match the figures above.
               </p>
               <div className="reports-panel__stat-grid">
                 <div className="reports-panel__stat reports-panel__stat--positive">
@@ -1222,11 +1222,19 @@ export default function ReportsPanel({ lodge, permissions = [], only = null }) {
                 </div>
                 {/* Only when a cancellation actually kept money — a zero here
                     would just make the grid wider on every quiet month. */}
-                {Number(bookings.summary.cancellationChargesKept) > 0 && (
-                  <div className="reports-panel__stat reports-panel__stat--warning">
-                    <span className="reports-panel__stat-label">Cancellation charges kept</span>
+                {Number(bookings.summary.cancellationChargesCollected) > 0 && (
+                  <div className="reports-panel__stat reports-panel__stat--positive">
+                    <span className="reports-panel__stat-label">Cancellation fees collected</span>
                     <span className="reports-panel__stat-value">
-                      {formatPrice(bookings.summary.cancellationChargesKept)}
+                      {formatPrice(bookings.summary.cancellationChargesCollected)}
+                    </span>
+                  </div>
+                )}
+                {Number(bookings.summary.refundsPaid) > 0 && (
+                  <div className="reports-panel__stat reports-panel__stat--warning">
+                    <span className="reports-panel__stat-label">Less: refunds paid</span>
+                    <span className="reports-panel__stat-value">
+                      − {formatPrice(bookings.summary.refundsPaid)}
                     </span>
                   </div>
                 )}
@@ -1484,7 +1492,28 @@ export default function ReportsPanel({ lodge, permissions = [], only = null }) {
                   <span className="reports-panel__gst-cell-label">SGST collected</span>
                   <span className="reports-panel__gst-cell-value">{formatPrice(gst.totals.sgstAmount)}</span>
                 </div>
+                <div className="reports-panel__gst-cell">
+                  <span className="reports-panel__gst-cell-label">Liquor / drinks (non-GST)</span>
+                  <span className="reports-panel__gst-cell-value">{formatPrice(gst.totals.nonGstValue)}</span>
+                </div>
               </div>
+
+              {gst.totals.nonGstBillValue > 0 && (
+                <p className="reports-panel__hint">
+                  The taxable value includes {formatPrice(gst.totals.nonGstBillValue)} from non-GST bills. Confirm with
+                  your accountant how to report it.
+                </p>
+              )}
+
+              {gst.manualSales?.count > 0 && (
+                <p className="reports-panel__hint reports-panel__hint--error">
+                  Not in this return: {gst.manualSales.count} sale voucher{gst.manualSales.count === 1 ? '' : 's'} typed in
+                  Accounts, {formatPrice(gst.manualSales.amount)} including {formatPrice(gst.manualSales.tax)} tax. Check
+                  them with your accountant before filing.
+                </p>
+              )}
+
+              <SalesBySection data={gst.byStream} />
 
               <div className="analytics-grid-2">
                 {documentTypeRowObjects.length > 0 && (
@@ -1531,7 +1560,7 @@ export default function ReportsPanel({ lodge, permissions = [], only = null }) {
                     <p className="analytics-empty">No tax collected in this period.</p>
                   )}
                   <div className="analytics-card-meta">
-                    Room tax reconciles against the room register&apos;s Taxable value + CGST + SGST columns.
+                    GST only. The bar&apos;s own tax on drinks is not GST and is not shown here.
                   </div>
                 </div>
               </div>
@@ -1551,6 +1580,7 @@ export default function ReportsPanel({ lodge, permissions = [], only = null }) {
                           <SortTh label="Invoice" sortKey="invoiceNumber" sort={gstInvoiceSort} onSort={toggleGstInvoiceSort} />
                           <SortTh label="Date" sortKey="createdAt" sort={gstInvoiceSort} onSort={toggleGstInvoiceSort} />
                           <SortTh label="Guest" sortKey="guestName" sort={gstInvoiceSort} onSort={toggleGstInvoiceSort} />
+                          <th>Section</th>
                           <SortTh label="Type" sortKey="documentType" sort={gstInvoiceSort} onSort={toggleGstInvoiceSort} />
                           <SortTh label="CGST" sortKey="cgstAmount" sort={gstInvoiceSort} onSort={toggleGstInvoiceSort} />
                           <SortTh label="SGST" sortKey="sgstAmount" sort={gstInvoiceSort} onSort={toggleGstInvoiceSort} />
@@ -1563,6 +1593,7 @@ export default function ReportsPanel({ lodge, permissions = [], only = null }) {
                             <td>{inv.invoiceNumber}</td>
                             <td>{formatTimestamp(inv.createdAt)}</td>
                             <td>{inv.guestName}</td>
+                            <td>{(inv.sections || []).join(', ')}</td>
                             <td><span className="reports-panel__doc-chip">{DOCUMENT_LABEL[inv.documentType] || inv.documentType}</span></td>
                             <td>{formatPrice(inv.cgstAmount)}</td>
                             <td>{formatPrice(inv.sgstAmount)}</td>
@@ -1679,8 +1710,8 @@ export default function ReportsPanel({ lodge, permissions = [], only = null }) {
               <p className="reports-panel__section-label">Profit &amp; Loss — {reportPeriodLabel(fromDate, toDate)}</p>
               <div className="reports-panel__stat-grid">
                 <div className="reports-panel__stat reports-panel__stat--positive">
-                  <span className="reports-panel__stat-label">Revenue</span>
-                  <span className="reports-panel__stat-value">{formatPrice(profitLoss.revenue.totalRevenue)}</span>
+                  <span className="reports-panel__stat-label">Sales (without tax)</span>
+                  <span className="reports-panel__stat-value">{formatPrice(profitLoss.sales)}</span>
                 </div>
                 <div className="reports-panel__stat reports-panel__stat--warning">
                   <span className="reports-panel__stat-label">Expenses</span>
@@ -1699,39 +1730,57 @@ export default function ReportsPanel({ lodge, permissions = [], only = null }) {
               <div className="analytics-grid-2">
                 <div className="analytics-card">
                   <div className="analytics-card-head">
-                    <span className="analytics-card-title">Revenue by stream</span>
+                    <span className="analytics-card-title">Profit &amp; Loss statement</span>
                   </div>
                   <div className="dash-table-scroll">
                     <table className="dash-table">
                       <thead>
                         <tr>
-                          <th>Stream</th>
-                          <th>Amount</th>
+                          <th>Particulars</th>
+                          <th className="dash-table__num">Amount</th>
                         </tr>
                       </thead>
                       <tbody>
-                        <tr>
-                          <td>Rooms</td>
-                          <td>{formatPrice(profitLoss.revenue.roomRevenue)}</td>
-                        </tr>
-                        <tr>
-                          <td>Functions</td>
-                          <td>{formatPrice(profitLoss.revenue.functionRevenue)}</td>
-                        </tr>
-                        <tr>
-                          <td>Food</td>
-                          <td>{formatPrice(profitLoss.revenue.foodRevenue)}</td>
-                        </tr>
-                        {profitLoss.revenue.serviceRevenue > 0 && (
-                          <tr>
-                            <td>Other services</td>
-                            <td>{formatPrice(profitLoss.revenue.serviceRevenue)}</td>
+                        {[
+                          ['Room', profitLoss.revenue.roomRevenue],
+                          ['Restaurant', profitLoss.revenue.foodRevenue],
+                          ['Bar', profitLoss.revenue.barRevenue],
+                          ['Events & functions', profitLoss.revenue.functionRevenue],
+                          ['Other services', profitLoss.revenue.serviceRevenue],
+                          ['Sale vouchers typed in Accounts', profitLoss.revenue.manualSales],
+                          ['Cancellation charges kept', profitLoss.cancellationCharges.total],
+                        ]
+                          .filter(([, value]) => value)
+                          .map(([label, value]) => (
+                            <tr key={label}>
+                              <td>{label}</td>
+                              <td className="dash-table__num">{formatPrice(value)}</td>
+                            </tr>
+                          ))}
+                        {[
+                          ['Total sales', profitLoss.sales, true],
+                          ['Less: expenses', -profitLoss.expenses.totalExpenses],
+                          ['Operating profit', profitLoss.operatingProfit, true],
+                          ['Add: other income', profitLoss.otherIncome.totalOtherIncome],
+                          ['Less: interest', profitLoss.interest == null ? null : -profitLoss.interest],
+                          ['Less: depreciation', -profitLoss.depreciation.totalDepreciation],
+                          ['Profit before tax', profitLoss.profitBeforeTax, true],
+                          ['Less: income tax paid', profitLoss.tax == null ? null : -profitLoss.tax],
+                          ['Net profit', profitLoss.netProfit, true],
+                        ].map(([label, value, strong]) => (
+                          <tr key={label}>
+                            <td>{strong ? <b>{label}</b> : label}</td>
+                            <td className="dash-table__num">
+                              {value == null ? 'Not set up' : <>{value < 0 ? '− ' : ''}{strong ? <b>{formatPrice(Math.abs(value))}</b> : formatPrice(Math.abs(value))}</>}
+                            </td>
                           </tr>
-                        )}
+                        ))}
                       </tbody>
                     </table>
                   </div>
-                  <div className="analytics-card-meta">Net of GST — the tax collected is filed separately, see Tax &amp; GST.</div>
+                  <div className="analytics-card-meta">
+                    Sales are without GST and bar tax. Interest and income tax come from expense categories marked as such.
+                  </div>
                 </div>
 
                 <div className="analytics-card">
@@ -1763,6 +1812,30 @@ export default function ReportsPanel({ lodge, permissions = [], only = null }) {
                   <div className="analytics-card-meta">Asset purchase cost is excluded here — it's recovered through depreciation instead.</div>
                 </div>
               </div>
+
+              <SalesBySection data={profitLoss.revenue.byStream} title="Where the sales came from" />
+
+              {profitLoss.reconciliation?.length > 0 && (
+                <>
+                  <p className="reports-panel__section-label">Reconciliation with the Sales ledger</p>
+                  <div className="dash-card">
+                    <div className="dash-table-scroll">
+                      <table className="dash-table">
+                        <tbody>
+                          {profitLoss.reconciliation.map((line) => (
+                            <tr key={line.label}>
+                              <td>{line.label}</td>
+                              <td className="dash-table__num">
+                                {line.amount < 0 ? '− ' : ''}{formatPrice(Math.abs(line.amount))}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </>
+              )}
 
               <p className="reports-panel__section-label">Depreciation — asset book values</p>
               {profitLoss.depreciation.skipped.length > 0 && (
@@ -1846,7 +1919,7 @@ export default function ReportsPanel({ lodge, permissions = [], only = null }) {
                   <span className="reports-panel__stat-value">{events.summary.cancelled.count}</span>
                 </div>
                 <div className="reports-panel__stat reports-panel__stat--accent">
-                  <span className="reports-panel__stat-label">Total value</span>
+                  <span className="reports-panel__stat-label">Total value (without drafts)</span>
                   <span className="reports-panel__stat-value">{formatPrice(events.summary.totals.totalAmount)}</span>
                 </div>
                 <div className="reports-panel__stat reports-panel__stat--positive">
@@ -1854,6 +1927,14 @@ export default function ReportsPanel({ lodge, permissions = [], only = null }) {
                   <span className="reports-panel__stat-value">{formatPrice(events.summary.totals.advanceAmount)}</span>
                 </div>
               </div>
+
+              {events.summary.drafts?.count > 0 && (
+                <p className="reports-panel__hint">
+                  {events.summary.drafts.count} draft{events.summary.drafts.count === 1 ? '' : 's'} worth{' '}
+                  {formatPrice(events.summary.drafts.value)} are listed below but not counted in any total. Billed
+                  functions show the amount on their bill.
+                </p>
+              )}
 
               {eventsDownloadError && (
                 <p className="reports-panel__hint reports-panel__hint--error">{eventsDownloadError}</p>
@@ -1965,7 +2046,7 @@ export default function ReportsPanel({ lodge, permissions = [], only = null }) {
                   )}
                 </div>
                 <div className="reports-panel__stat reports-panel__stat--positive">
-                  <span className="reports-panel__stat-label">Billed</span>
+                  <span className="reports-panel__stat-label">Billed (before bill discount)</span>
                   <span className="reports-panel__stat-value">{formatPrice(servicesReport.totals.billedValue)}</span>
                 </div>
                 <div className="reports-panel__stat">
@@ -2392,7 +2473,7 @@ export default function ReportsPanel({ lodge, permissions = [], only = null }) {
                   </div>
                 )}
                 <div className="reports-panel__stat reports-panel__stat--positive">
-                  <span className="reports-panel__stat-label">Billed</span>
+                  <span className="reports-panel__stat-label">Billed orders (before bill discount)</span>
                   <span className="reports-panel__stat-value">{formatPrice(foodOrders.summary.billedValue)}</span>
                   <span className="reports-panel__muted">
                     {foodOrders.summary.billedCount} {foodOrders.summary.billedCount === 1 ? 'order' : 'orders'}

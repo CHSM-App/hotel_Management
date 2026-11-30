@@ -158,6 +158,13 @@ class BillingImpl implements BillingRepository {
   }) => api.shareInvoiceWhatsApp(invoiceId, pdfBytes, filename, phone: phone);
 
   @override
+  Future<WhatsAppShareResult> shareAdvanceReceiptWhatsApp(
+    int receiptId,
+    Uint8List pdfBytes,
+    String filename,
+  ) => api.shareAdvanceReceiptWhatsApp(receiptId, pdfBytes, filename);
+
+  @override
   Future<List<AdvanceReceipt>> advanceReceipts(int bookingId) async {
     if (bookingId < 0) return desk?.advanceReceipts(bookingId) ?? const [];
     return api.advanceReceipts(bookingId);

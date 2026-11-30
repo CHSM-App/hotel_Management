@@ -7,6 +7,7 @@ import '../../widgets/format.dart';
 import '../../widgets/neu.dart';
 import '../theme.dart';
 import 'report_widgets.dart';
+import 'sales_by_section.dart';
 
 /// The GST filing summary — mirrors the web's Reports > GST summary tab: the
 /// footed totals, the split by document type, and every issued bill.
@@ -16,7 +17,6 @@ class GstReportPanel extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final async = ref.watch(reportsViewModelProvider).gst;
-    final occupancy = ref.watch(reportsViewModelProvider).occupancy?.valueOrNull;
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(AppTheme.s16, AppTheme.s4, AppTheme.s16, AppTheme.s32),
@@ -25,7 +25,7 @@ class GstReportPanel extends ConsumerWidget {
         switch (async) {
           null || AsyncLoading() => const ReportLoading(),
           AsyncError(:final error) => ReportError(message: error.toString()),
-          AsyncData(:final value) => _Loaded(report: value, occupancy: occupancy),
+          AsyncData(:final value) => _Loaded(report: value),
           _ => const SizedBox.shrink(),
         },
       ],
@@ -35,9 +35,7 @@ class GstReportPanel extends ConsumerWidget {
 
 class _Loaded extends StatelessWidget {
   final GstSummaryReport report;
-  final OccupancyReport? occupancy;
-
-  const _Loaded({required this.report, this.occupancy});
+  const _Loaded({required this.report});
 
   @override
   Widget build(BuildContext context) {
@@ -54,12 +52,26 @@ class _Loaded extends StatelessWidget {
         StatGrid(
           items: [
             StatItem(label: 'Bills issued', value: '${totals.count}'),
-            StatItem(label: 'Room charges', value: formatPrice(totals.roomSubtotal)),
+            StatItem(label: 'Taxable value', value: formatPrice(totals.taxableValue)),
             StatItem(label: 'CGST', value: formatPrice(totals.cgstAmount)),
             StatItem(label: 'SGST', value: formatPrice(totals.sgstAmount)),
-            StatItem(label: 'Total revenue', value: formatPrice(totals.totalAmount), accent: true),
+            StatItem(label: 'Liquor / drinks (non-GST)', value: formatPrice(totals.nonGstValue)),
+            StatItem(label: 'Total billed', value: formatPrice(totals.totalAmount), accent: true),
+            if (totals.nonGstBillValue > 0)
+              StatItem(label: 'In taxable value: non-GST bills', value: formatPrice(totals.nonGstBillValue)),
           ],
         ),
+        if (report.manualSalesCount > 0) ...[
+          const SizedBox(height: AppTheme.s12),
+          NeuNotice(
+            icon: Icons.info_outline_rounded,
+            message: 'Not in this return: ${report.manualSalesCount} sale voucher(s) typed in Accounts, '
+                '${formatPrice(report.manualSalesAmount)} including ${formatPrice(report.manualSalesTax)} tax. '
+                'Check them with your accountant before filing.',
+          ),
+        ],
+        const SizedBox(height: AppTheme.s16),
+        SalesBySection(sales: report.byStream),
         if (streamRows.isNotEmpty) ...[
           const SizedBox(height: AppTheme.s16),
           ReportBarList(
@@ -76,9 +88,11 @@ class _Loaded extends StatelessWidget {
             columns: const [
               ReportTableColumn('Document', width: 130),
               ReportTableColumn('Bills', width: 60, align: TextAlign.right),
-              ReportTableColumn('Room charges', width: 100, align: TextAlign.right),
+              ReportTableColumn('Taxable value', width: 100, align: TextAlign.right),
+              ReportTableColumn('Non-GST', width: 90, align: TextAlign.right),
               ReportTableColumn('CGST', width: 90, align: TextAlign.right),
               ReportTableColumn('SGST', width: 90, align: TextAlign.right),
+              ReportTableColumn('Round off', width: 80, align: TextAlign.right),
               ReportTableColumn('Total', width: 100, align: TextAlign.right),
             ],
             rows: [
@@ -86,25 +100,29 @@ class _Loaded extends StatelessWidget {
                 [
                   kDocumentTypeLabel[entry.key] ?? entry.key,
                   '${entry.value.count}',
-                  formatPrice(entry.value.roomSubtotal),
+                  formatPrice(entry.value.taxableValue),
+                  formatPrice(entry.value.nonGstValue),
                   formatPrice(entry.value.cgstAmount),
                   formatPrice(entry.value.sgstAmount),
+                  formatPrice(entry.value.roundOff),
                   formatPrice(entry.value.totalAmount),
                 ],
             ],
             totals: [
               'Total',
               '${totals.count}',
-              formatPrice(totals.roomSubtotal),
+              formatPrice(totals.taxableValue),
+              formatPrice(totals.nonGstValue),
               formatPrice(totals.cgstAmount),
               formatPrice(totals.sgstAmount),
+              formatPrice(totals.roundOff),
               formatPrice(totals.totalAmount),
             ],
           ),
         ],
         const SizedBox(height: AppTheme.s16),
-        CollapsibleRegister(
-          title: 'Bills',
+        ReportDetails(
+          title: 'GST register',
           child: report.invoices.isEmpty
               ? const NeuNotice(
                   icon: Icons.receipt_rounded,
@@ -116,8 +134,12 @@ class _Loaded extends StatelessWidget {
                     ReportTableColumn('Document', width: 90),
                     ReportTableColumn('Guest', width: 130),
                     ReportTableColumn('Date', width: 90),
+                    ReportTableColumn('Section', width: 130),
+                    ReportTableColumn('Taxable value', width: 100, align: TextAlign.right),
+                    ReportTableColumn('Non-GST', width: 80, align: TextAlign.right),
                     ReportTableColumn('CGST', width: 80, align: TextAlign.right),
                     ReportTableColumn('SGST', width: 80, align: TextAlign.right),
+                    ReportTableColumn('Round off', width: 80, align: TextAlign.right),
                     ReportTableColumn('Total', width: 90, align: TextAlign.right),
                   ],
                   rows: [
@@ -127,40 +149,26 @@ class _Loaded extends StatelessWidget {
                         kDocumentTypeLabel[inv.documentType] ?? inv.documentType ?? '—',
                         inv.guestName ?? '—',
                         formatIsoDate(inv.createdAt),
+                        inv.sections.join(', '),
+                        formatPrice(inv.taxableValue),
+                        formatPrice(inv.nonGstValue),
                         formatPrice(inv.cgstAmount),
                         formatPrice(inv.sgstAmount),
+                        formatPrice(inv.roundOff),
                         formatPrice(inv.totalAmount),
                       ],
                   ],
                   totals: [
-                    'Total', '', '', '',
+                    'Total', '', '', '', '',
+                    formatPrice(totals.taxableValue),
+                    formatPrice(totals.nonGstValue),
                     formatPrice(totals.cgstAmount),
                     formatPrice(totals.sgstAmount),
+                    formatPrice(totals.roundOff),
                     formatPrice(totals.totalAmount),
                   ],
                 ),
         ),
-        if (occupancy != null && occupancy!.totalRooms > 0) ...[
-          const SizedBox(height: AppTheme.s16),
-          CollapsibleRegister(
-            title: 'Daily occupancy',
-            child: ReportDataTable(
-              columns: const [
-                ReportTableColumn('Date', width: 110),
-                ReportTableColumn('Occupied', width: 90, align: TextAlign.right),
-                ReportTableColumn('Occupancy', width: 90, align: TextAlign.right),
-              ],
-              rows: [
-                for (final day in occupancy!.days)
-                  [
-                    formatIsoDate(day.date),
-                    '${day.occupiedRooms} / ${day.totalRooms}',
-                    '${day.occupancyPercent}%',
-                  ],
-              ],
-            ),
-          ),
-        ],
       ],
     );
   }

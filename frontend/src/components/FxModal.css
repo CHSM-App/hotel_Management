@@ -123,6 +123,13 @@
   }
 }
 
+/* The rise-in animation above makes every field its own stacking context, so the
+   list's z-index can't beat the fields after it. Lift the field that holds it. */
+.fx-modal .field:has(.asset-suggest__list) {
+  position: relative;
+  z-index: 20;
+}
+
 .fx-modal .asset-suggest__list {
   transform-origin: top center;
   animation: fx-pop 0.2s var(--fx-ease) both;

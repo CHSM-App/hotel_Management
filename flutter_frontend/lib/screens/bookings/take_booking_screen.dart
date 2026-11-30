@@ -516,11 +516,27 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
         checkIn.day == now.day;
   }
 
+  /// The advance row as an edit should save it, or null to leave what is on
+  /// file alone (untouched, or a billed stay where it is locked). An untouched
+  /// advance is not re-sent so a split one keeps its other methods.
+  PaymentDraft? _editedAdvance() {
+    if (ref.read(bookingViewModelProvider).revising) return null;
+    final edit = widget.editBooking!;
+    final row = _advance.first;
+    final unchanged =
+        row.value == (edit.advanceAmount ?? 0) &&
+        (row.value == 0 ||
+            (row.method == edit.advancePaymentMethod &&
+                row.reference.trim() == (edit.advanceReference ?? '').trim()));
+    return unchanged ? null : row;
+  }
+
   // Mirrors the web form's own client-side checks on the advance rows,
   // measured against the quote's payable total — otherwise the desk only
   // learns the advance was too big from the server's generic refusal.
   String? get _advanceError {
     if (!_submitAttempted) return null;
+    if (ref.read(bookingViewModelProvider).revising) return null;
     final paid = _advance.where((l) => l.value > 0).toList();
     if (paid.isEmpty) return null;
     final problem = paymentLinesError(paid);
@@ -558,6 +574,15 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
   @override
   void initState() {
     super.initState();
+    // Filled before the first build: PaymentRow only reads the reference once.
+    final edit = widget.editBooking;
+    if (edit != null && (edit.advanceAmount ?? 0) > 0) {
+      _advance[0] = PaymentDraft(
+        method: edit.advancePaymentMethod,
+        amount: '${edit.advanceAmount}',
+        reference: edit.advanceReference ?? '',
+      );
+    }
     Future.microtask(_start);
   }
 
@@ -1172,6 +1197,7 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
         idProofFile: _idProofFile,
         guests: saveGuests,
         vehicles: _vehicles,
+        advance: _editedAdvance(),
       );
     } else {
       // Only rows with money on them count; an untouched row is not a
@@ -1602,7 +1628,7 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
     final state = ref.watch(bookingViewModelProvider);
     final adults = _adultIndexes;
     final children = _childIndexes;
-    final vehiclesNumber = _editing ? 3 : 4;
+    final vehiclesNumber = state.revising ? 3 : 4;
 
     return PopScope(
       canPop: false,
@@ -1690,6 +1716,9 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
                     hintText: _paidInFull && state.quote != null
                         ? 'Full payment of ${formatPrice(state.quote!.totalPrice)} is being collected at booking.'
                         : null,
+                    // An edit sets the advance as one figure, same as the
+                    // web form, so it can't be split here.
+                    canAdd: !_editing,
                     onAdd: () => setState(() => _advance.add(PaymentDraft())),
                     onRemove: (i) => setState(() => _advance.removeAt(i)),
                     onAmountEdited: () => _advanceTyped = true,
@@ -2416,7 +2445,7 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
                             // Wide: payment and vehicles sit side by side, one row of the
                             // form instead of two stacked sections. Narrow: one under
                             // the other, as on a phone.
-                            if (split && !_editing) ...[
+                            if (split && !state.revising) ...[
                               const _SectionDivider(),
                               Row(
                                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -2439,7 +2468,7 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
                                 ],
                               ),
                             ] else ...[
-                              if (!_editing) ...[
+                              if (!state.revising) ...[
                                 const _SectionDivider(),
                                 ...paymentWidgets,
                               ],
@@ -6013,7 +6042,10 @@ class _AdvanceCard extends StatelessWidget {
   /// total — shown instead of the error, never alongside it.
   final String? hintText;
 
+  final bool canAdd;
+
   const _AdvanceCard({
+    this.canAdd = true,
     required this.lines,
     required this.onAdd,
     required this.onRemove,
@@ -6062,7 +6094,7 @@ class _AdvanceCard extends StatelessWidget {
                 style: const TextStyle(color: AppTheme.vacant, fontSize: 12),
               ),
             ),
-          if (lines.length < 5)
+          if (canAdd && lines.length < 5)
             NeuButton(
               expand: true,
               onPressed: onAdd,

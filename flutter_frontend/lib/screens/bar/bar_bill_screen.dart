@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:printing/printing.dart';
 
+import '../../core/network/api_error_message.dart';
+import '../../core/network/dio_provider.dart';
 import '../../domain/models/bar.dart';
 import '../../presentation/providers/view_model_provider.dart';
 import '../../widgets/neu.dart';
@@ -30,11 +32,44 @@ class BarBillScreen extends ConsumerWidget {
       }
     }
 
+    final canVoid = !bill.voided && (ref.watch(authViewModelProvider).me?.user.can('bar.manage') ?? false);
+
+    Future<void> voidThis() async {
+      final reason = TextEditingController();
+      final yes = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Void this bill?'),
+          content: NeuField(dense: true, controller: reason, label: 'Reason', required: true),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Keep it')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Void bill')),
+          ],
+        ),
+      );
+      final why = reason.text.trim();
+      reason.dispose();
+      if (yes != true || !context.mounted) return;
+      try {
+        await ref.read(apiServiceProvider).voidBarBill(bill.id, why);
+        if (!context.mounted) return;
+        barSnack(context, 'Bill voided. If money was taken, record the refund under Accounts.');
+        Navigator.of(context).pop(true);
+      } catch (e) {
+        if (context.mounted) barSnack(context, apiErrorMessage(e));
+      }
+    }
+
     return Scaffold(
       backgroundColor: AppTheme.bg,
       appBar: AppBar(title: Text('Bill ${bill.billNumber}')),
       body: Column(
         children: [
+          if (bill.voided)
+            Padding(
+              padding: const EdgeInsets.all(AppTheme.s12),
+              child: Text('VOID · ${bill.voidReason ?? ''}', style: const TextStyle(color: AppTheme.danger, fontWeight: FontWeight.w700)),
+            ),
           Expanded(
             child: PdfPreview(
               build: (_) => BarBillPdf.build(bill, lodgeName: lodge),
@@ -68,6 +103,7 @@ class BarBillScreen extends ConsumerWidget {
                   NeuButton(onPressed: () => run(() async { await BarBillPdf.print(bill, lodge); return null; }), child: const Text('Print')),
                   NeuButton(onPressed: () => run(() async => 'Saved: ${await BarBillPdf.download(bill, lodge)}'), child: const Text('Download')),
                   NeuButton(onPressed: () => run(() async { await BarBillPdf.share(bill, lodge); return null; }), child: const Text('Share')),
+                  if (canVoid) NeuButton(onPressed: voidThis, child: const Text('Void bill')),
                 ],
               ),
             ),

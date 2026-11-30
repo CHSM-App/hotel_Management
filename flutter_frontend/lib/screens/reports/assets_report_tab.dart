@@ -147,6 +147,21 @@ class _Loaded extends StatelessWidget {
             StatItem(label: 'Warranty/AMC expiring', value: '$expiringSoon'),
           ],
         ),
+        const SizedBox(height: AppTheme.s16),
+        ReportFindings([
+          if (expiringSoon > 0)
+            ReportInsight(
+              tone: 'warn',
+              title: '$expiringSoon warranty or AMC ending within 30 days',
+              body: data.assets
+                  .where((a) => _expiringSoon(a.warrantyExpiry) || _expiringSoon(a.amcExpiry))
+                  .take(5)
+                  .map((a) => a.name)
+                  .join(', '),
+            ),
+          if (openWorkOrders > 0)
+            ReportInsight(tone: 'info', title: '$openWorkOrders repairs still open', body: 'Check their progress under Assets.'),
+        ]),
         if (data.assets.isNotEmpty) ...[
           const SizedBox(height: AppTheme.s16),
           ReportBarList(
@@ -184,7 +199,7 @@ class _Loaded extends StatelessWidget {
           ),
         ],
         const SizedBox(height: AppTheme.s16),
-        CollapsibleRegister(
+        ReportDetails(
           title: 'Asset register',
           child: data.assets.isEmpty
               ? const NeuNotice(icon: Icons.inventory_2_outlined, message: 'No assets on the register yet.')
@@ -212,7 +227,7 @@ class _Loaded extends StatelessWidget {
                 ),
         ),
         const SizedBox(height: AppTheme.s16),
-        CollapsibleRegister(
+        ReportDetails(
           title: 'Work orders',
           child: data.workOrders.isEmpty
               ? const NeuNotice(icon: Icons.build_outlined, message: 'No work orders logged yet.')

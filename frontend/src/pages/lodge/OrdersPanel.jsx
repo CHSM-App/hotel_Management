@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Billing from './Billing';
 import { apiGet, apiPost, apiPatch, ApiError, API_BASE } from '../../lib/api';
@@ -10,6 +10,8 @@ import Req from '../../components/RequiredMark';
 import './forms.css';
 import './MenuPanel.css';
 import './OrdersPanel.css';
+import './KitchenCard.css';
+import KdsIcon from './KdsIcon';
 import PageLoader from '../../components/PageLoader';
 
 const POLL_MS = 10000;
@@ -116,6 +118,7 @@ const ACTION_LABEL = {
 
 // Material glyphs, same vocabulary as the Flutter app's action buttons.
 const ICON_PATH = {
+  view: 'M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5zM12 17c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5zm0-8c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3z',
   bill: 'M19.5 3.5 18 2l-1.5 1.5L15 2l-1.5 1.5L12 2l-1.5 1.5L9 2 7.5 3.5 6 2v14H3v3c0 1.66 1.34 3 3 3h12c1.66 0 3-1.34 3-3V2l-1.5 1.5zM19 19c0 .55-.45 1-1 1s-1-.45-1-1v-3H8V5h11v14zM9 7h6v2H9zm7 0h2v2h-2zm-7 3h6v2H9zm7 0h2v2h-2z',
   room: 'M7 13c1.66 0 3-1.34 3-3S8.66 7 7 7s-3 1.34-3 3 1.34 3 3 3zm12-6h-8v7H3V5H1v15h2v-3h18v3h2v-9c0-2.21-1.79-4-4-4z',
   edit: 'M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a.996.996 0 0 0 0-1.41l-2.34-2.34a.996.996 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z',
@@ -210,6 +213,16 @@ function targetLabel(order) {
 function dateTimeLabel(iso) {
   return new Date(iso).toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
 }
+
+// Where the order came from, for the band across the top of a kitchen card.
+function orderFrom(order) {
+  const type = order.source === 'ROOM' ? 'room' : order.source === 'TABLE' ? 'table' : order.isParcel ? 'parcel' : 'counter';
+  const name = String(targetLabel(order) ?? '');
+  // A table is often saved as just "1" or "T1", which doesn't say it is a table.
+  return { type, label: type === 'table' && !/^table/i.test(name) ? `Table ${name}` : name };
+}
+// An order still waiting on the kitchen after this many minutes is flagged as late.
+const LATE_MINUTES = 20;
 
 // Where an order came from: a guest's own QR scan, or a member of staff typing
 // it in. Says where the food is going too (room = charged to a stay).
@@ -570,117 +583,134 @@ export default function OrdersPanel({ lodge, permissions = [], view: viewProp = 
     );
 
     const itemCount = order.items.reduce((sum, item) => sum + item.quantity, 0);
+    const readyCount = order.items.filter((i) => i.readyAt).reduce((sum, i) => sum + i.quantity, 0);
+    const from = orderFrom(order);
+    const waiting = ['PENDING', 'QUEUED', 'PREPARING'].includes(order.status);
+    const late = waiting && now - new Date(order.placedAt).getTime() >= LATE_MINUTES * 60000;
+    // The next step is the one big button; with no next step for this login, it's the bill.
+    const nextStep = visibleStatuses.find((status) => status !== 'CANCELLED');
+    // Courses in menu order, headed only when there is more than one; nothing is folded away.
+    const courses = sectionsOf(order.items);
+
+    const dish = (item) => {
+      const isReady = Boolean(item.readyAt);
+      const rowClass = `kds__row${isReady ? ' kds__row--ready' : ''}`;
+      const line = (
+        <>
+          <span className="kds__qty">{item.quantity}×</span>
+          <span className="kds__name">{item.name}</span>
+          {showPrices && <span className="kds__price">{formatPrice(item.lineTotal)}</span>}
+          {isReady && order.status !== 'DELIVERED' && <span className="kds__done">{item.deliveredAt ? 'Delivered' : 'Ready'}</span>}
+        </>
+      );
+      return (
+        <li className="kds__item" key={item.id}>
+          {tickable ? (
+            // The whole row is the tap target, not just the box.
+            <label className={rowClass}>
+              <input type="checkbox" checked={isReady} disabled={busyItemId === item.id} onChange={(e) => toggleItemReady(order, item, e.target.checked)} />
+              {line}
+            </label>
+          ) : (
+            <div className={rowClass}>{line}</div>
+          )}
+        </li>
+      );
+    };
 
     return (
-      <div className={`order-card order-card--${order.status.toLowerCase()}${order.items.length > 10 ? ' order-card--full' : order.items.length > 6 ? ' order-card--wide' : ''}`} key={order.id}>
-        {/* Number and status on one line, everything else about the ticket on
-            the next — the two things called across a kitchen are what the
-            order is and what is happening to it. */}
-        <div className="order-card__head">
-          <span className="order-card__number">#{order.orderNumber}</span>
-          <Customer order={order} />
-          <span className="order-card__badge">{STATUS_LABEL[order.status]}</span>
-        </div>
-
-        <div className="order-card__meta">
-          <span className="order-card__target">{targetLabel(order)}</span>
-          <SourceTag order={order} />
-          <span className="order-card__sep" aria-hidden="true">
-            ·
+      <article className={`kds kds--${from.type} kds--is-${order.status.toLowerCase()}`} key={order.id} aria-label={`Order ${order.orderNumber}, ${from.label}`}>
+        <header className="kds__from">
+          <KdsIcon name={from.type} />
+          <span className="kds__place">{from.label}</span>
+          <span className={`kds__time${late ? ' kds__time--late' : ''}`} title="Time since the order was placed">
+            <KdsIcon name="clock" size={14} />
+            {elapsedLabel(order.placedAt, now)}
+            {late && ' · Late'}
           </span>
-          <span className="order-card__elapsed">{elapsedLabel(order.placedAt, now)}</span>
+        </header>
+
+        <div className="kds__head">
+          <span className="kds__no">#{order.orderNumber}</span>
+          <span className={`kds__status kds__status--${order.status.toLowerCase()}`}>{STATUS_LABEL[order.status]}</span>
+        </div>
+        <div className="kds__meta">
+          <Customer order={order} />
+          <SourceTag order={order} />
           <HandledBy order={order} />
         </div>
 
-        <ul className="order-card__items">
-          {renderSections(order.items, (item) => {
-            const isReady = Boolean(item.readyAt);
-            const className = `order-card__item${isReady ? ' order-card__item--ready' : ''}`;
-            // The struck-through name and the badge stay on once cooking is
-            // over — that is the record of what came out — so only the box
-            // itself is conditional.
-            const line = (
-              <>
-                <span className="order-card__qty">{item.quantity}×</span>
-                <span className="order-card__item-name">{item.name}</span>
-                {showPrices && (
-                  <span className="order-card__item-price">
-                    {formatPrice(item.lineTotal)}
-                  </span>
-                )}
-                {isReady && order.status !== 'DELIVERED' && (
-                  <span className="order-card__item-badge">{item.deliveredAt ? 'Delivered' : 'Ready'}</span>
-                )}
-              </>
-            );
-
-            return (
-              <li key={item.id}>
-                {tickable ? (
-                  // A label, so the whole row is the hit target rather than the
-                  // 20px box — this is tapped on a wall tablet with floury
-                  // hands.
-                  <label className={className}>
-                    <input
-                      type="checkbox"
-                      className="order-card__tick"
-                      checked={isReady}
-                      disabled={busyItemId === item.id}
-                      onChange={(e) => toggleItemReady(order, item, e.target.checked)}
-                    />
-                    {line}
-                  </label>
-                ) : (
-                  <div className={className}>{line}</div>
-                )}
-              </li>
-            );
-          })}
-        {drinkLis(order, showPrices)}
-        </ul>
-
-        {order.note && <div className="order-card__note">“{order.note}”</div>}
-
-        <div className="order-card__foot">
-          <span className="order-card__count">
-            {itemCount} item{itemCount === 1 ? '' : 's'}
-          </span>
-          <span className="order-card__total">{formatPrice(order.subtotal)}</span>
-        </div>
-
-        {blockedReady && canCook && (
-          <p className="order-card__tick-hint">Tick every dish to call this order ready.</p>
+        {order.status === 'PREPARING' && (
+          <div className="kds__progress">
+            <progress max={itemCount} value={readyCount} aria-label="Dishes ready" />
+            {readyCount} of {itemCount} ready
+          </div>
         )}
 
-        <div className="order-card__actions">
+        <ul className="kds__items">
+          {courses.map((course) => (
+            <Fragment key={course.name}>
+              {courses.length > 1 && <li className="kds__course">{course.name}</li>}
+              {course.items.map(dish)}
+            </Fragment>
+          ))}
+          {(order.drinkItems || []).map((d) => (
+            <li className="kds__item" key={`drink-${d.id}`}>
+              <div className="kds__row">
+                <span className="kds__qty">{d.quantity}×</span>
+                <span className="kds__name">{d.name} <small>{d.size} · drink</small></span>
+                {showPrices && <span className="kds__price">{formatPrice(d.lineTotal)}</span>}
+              </div>
+            </li>
+          ))}
+        </ul>
+
+        {order.note && <div className="kds__note"><strong>Note:</strong> {order.note}</div>}
+
+        <div className="kds__foot">
+          <span>{itemCount} item{itemCount === 1 ? '' : 's'}</span>
+          {showPrices && <b>{formatPrice(order.subtotal)}</b>}
+        </div>
+
+        {blockedReady && canCook && <p className="kds__hint">Tick every dish to call this order ready.</p>}
+
+        <div className="kds__actions">
+          {nextStep && (
+            <button type="button" className="kds__btn kds__btn--main" disabled={busyId === order.id || (nextStep === 'READY' && !allReady)} onClick={() => move(order, nextStep)} title={ACTION_LABEL[nextStep]}>
+              <BtnIcon name={STATUS_ICON[nextStep]} label={ACTION_LABEL[nextStep]} />
+            </button>
+          )}
           {canIssue(order) && (
-            <button type="button" className="order-btn" disabled={busyId === order.id} onClick={() => issueBill(order)}>
-              Issue bill
+            <button type="button" className={`kds__btn${nextStep ? '' : ' kds__btn--main'}`} disabled={busyId === order.id} onClick={() => issueBill(order)} title="Issue bill">
+              <BtnIcon name="bill" label="Issue bill" />
             </button>
           )}
           {canRoom(order) && (
-            <button type="button" className="order-btn order-btn--cancel" disabled={busyId === order.id} onClick={() => setRoomOrder(order)}>
-              Add to room bill
+            <button type="button" className="kds__btn" disabled={busyId === order.id} onClick={() => setRoomOrder(order)} title="Add to room bill">
+              <BtnIcon name="room" label="Add to room bill" />
             </button>
           )}
           {canTakeOrders && !order.billed && order.status !== 'CANCELLED' && (
-            <button type="button" className="order-btn" disabled={busyId === order.id} onClick={() => setEditing(order)}>
-              Edit order
+            <button type="button" className="kds__btn" disabled={busyId === order.id} onClick={() => setEditing(order)} title="Edit order">
+              <BtnIcon name="edit" label="Edit order" />
             </button>
           )}
-          {visibleStatuses.map((status) => (
-            <button
-              key={status}
-              type="button"
-              className={status === 'CANCELLED' ? 'order-btn order-btn--cancel' : 'order-btn'}
-              disabled={busyId === order.id || (status === 'READY' && !allReady)}
-              onClick={() => move(order, status)}
-            >
-              {ACTION_LABEL[status]}
-            </button>
-          ))}
+          {visibleStatuses
+            .filter((status) => status !== nextStep)
+            .map((status) => (
+              <button
+                key={status}
+                type="button"
+                className={`kds__btn${status === 'CANCELLED' ? ' kds__btn--danger' : ''}`}
+                disabled={busyId === order.id || (status === 'READY' && !allReady)}
+                onClick={() => move(order, status)}
+                title={status === 'CANCELLED' ? 'Cancel order' : ACTION_LABEL[status]}
+              >
+                <BtnIcon name={STATUS_ICON[status]} label={status === 'CANCELLED' ? 'Cancel order' : ACTION_LABEL[status]} />
+              </button>
+            ))}
         </div>
-      </div>
+      </article>
     );
   };
 
@@ -1099,7 +1129,7 @@ export default function OrdersPanel({ lodge, permissions = [], view: viewProp = 
                   kitchen, or cancel.
                 </p>
               )}
-              {listView === 'sheet' ? renderQueueTable(g.orders) : <div className="orders-grid">{g.orders.map(renderOrder)}</div>}
+              {listView === 'sheet' ? renderQueueTable(g.orders) : <div className="kds-grid">{g.orders.map(renderOrder)}</div>}
             </div>
           ))}
         </>
@@ -1666,6 +1696,8 @@ function OrderHistory({ scope = 'all', view, lodge = null, canViewBill = false, 
   // Spreadsheet column sort: click a header to sort, again to reverse, a third
   // time to go back to the server's order (newest first).
   const [sort, setSort] = useState({ key: null, dir: 1 });
+  // Spreadsheet rows whose dish list is dropped down (as in the kitchen queue).
+  const [openRows, setOpenRows] = useState({});
   const SORT_VALUE = {
     number: (o) => o.orderNumber,
     placed: (o) => new Date(o.placedAt).getTime(),
@@ -1918,7 +1950,12 @@ function OrderHistory({ scope = 'all', view, lodge = null, canViewBill = false, 
                         o.items.some((i) => !i.readyAt);
                       const editable = onEdit && !o.billed && o.status !== 'CANCELLED';
                       const rowBusy = busyId === o.id;
-                      return (
+                      const canServe = canHandOver() && canDeliver && ['PREPARING', 'READY'].includes(o.status);
+                      // Open to start with only where a dish is waiting to be delivered from here.
+                      const isOpen = openRows[o.id] ?? (canServe && o.items.some((i) => i.readyAt && !i.deliveredAt));
+                      const drinks = o.drinkItems || [];
+                      const courses = sectionsOf(o.items);
+                      return [
                         <tr key={o.id} className={`history-table__row history-table__row--${o.status.toLowerCase()}`}>
                           <td className="history-table__strong">#{o.orderNumber}</td>
                           <td>{multiDay ? dateTimeLabel(o.placedAt) : timeLabel(o.placedAt)}</td>
@@ -1934,39 +1971,26 @@ function OrderHistory({ scope = 'all', view, lodge = null, canViewBill = false, 
                             )}
                           </td>
                           <td className="history-table__items">
-                            {o.items.map((i) => (
-                              <span
-                                key={i.id}
-                                className={`history-table__item${i.readyAt ? ' history-table__item--ready' : ''}${
-                                  canHandOver() && canDeliver && ['PREPARING', 'READY'].includes(o.status) ? ' history-table__item--row' : ''
-                                }`}
+                            <div className="sumline">
+                              <button
+                                type="button"
+                                className="sumline__toggle"
+                                aria-expanded={isOpen}
+                                aria-label={`${isOpen ? 'Collapse' : 'Expand'} order ${o.orderNumber}`}
+                                onClick={() => setOpenRows((r) => ({ ...r, [o.id]: !isOpen }))}
                               >
-                                <span className="history-table__dish">
-                                  {i.quantity}× {i.name}
-                                </span>
-                                {showPrices && <span className="history-table__price">{formatPrice(i.lineTotal)}</span>}
-                                {i.deliveredAt ? (
-                                  <span className="history-table__served">Delivered</span>
-                                ) : (
-                                  canHandOver() &&
-                                  canDeliver &&
-                                  i.readyAt &&
-                                  ['PREPARING', 'READY'].includes(o.status) && (
-                                    <button
-                                      type="button"
-                                      className="history-table__btn history-table__btn--primary history-table__deliver"
-                                      disabled={busyId === o.id}
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        deliverItem(o, i);
-                                      }}
-                                    >
-                                      Deliver
-                                    </button>
-                                  )
-                                )}
+                                <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M3 1l4 4-4 4" fill="none" stroke="currentColor" strokeWidth="1.8" /></svg>
+                              </button>
+                              <span className="sumline__frags">
+                                {courses.map((g, n) => (
+                                  <span key={g.name}>
+                                    {n > 0 && ' · '}
+                                    {g.name} <i>{g.items.reduce((c, i) => c + i.quantity, 0)}</i>
+                                  </span>
+                                ))}
+                                {drinks.length > 0 && <span>{courses.length > 0 && ' · '}Drinks <i>{drinks.reduce((c, d) => c + d.quantity, 0)}</i></span>}
                               </span>
-                            ))}
+                            </div>
                             {o.note && <span className="history-table__note">“{o.note}”</span>}
                           </td>
                           <td>
@@ -1982,44 +2006,105 @@ function OrderHistory({ scope = 'all', view, lodge = null, canViewBill = false, 
 <div className="history-table__actions-inner">
                             {canHandOver() && canDeliver && o.status === 'PENDING' && (
                               <button type="button" className="history-table__btn" disabled={rowBusy} onClick={() => accept(o)}>
-                                Accept
+                                <BtnIcon name="accept" label="Accept" />
                               </button>
                             )}
                             {canHandOver() && ['PREPARING', 'READY'].includes(o.status) && o.items.length > 0 && o.items.every((i) => i.readyAt) && (
                               <button type="button" className="history-table__btn" disabled={rowBusy} onClick={() => deliver(o)}>
-                                Deliver all
+                                <BtnIcon name="done" label="Deliver all" />
                               </button>
                             )}
                             {viewBill && o.invoiceId != null && (
                               <button type="button" className="history-table__btn" disabled={rowBusy} onClick={() => viewBill(o)}>
-                                View bill
+                                <BtnIcon name="view" label="View bill" />
                               </button>
                             )}
                             {editable && (
                               <button type="button" className="history-table__btn" disabled={rowBusy} onClick={() => onEdit(o)}>
-                                Edit
+                                <BtnIcon name="edit" label="Edit order" />
                               </button>
                             )}
                             {readyToBill && !o.barOrderId && !o.billed && !o.onRoomBill && !o.voided && (readyToBill.issues || !o.readyToBill) && o.status !== 'CANCELLED' && (
                               <button type="button" className="history-table__btn" disabled={rowBusy} onClick={() => readyToBill(o)}>
-                                {readyToBill.issues ? 'Issue bill' : 'Ready to bill'}
+                                <BtnIcon name="bill" label={readyToBill.issues ? 'Issue bill' : 'Ready to bill'} />
                               </button>
                             )}
                             {readyToBill && readyToBill.addToRoom && !o.barOrderId && !o.billed && !o.onRoomBill && !o.voided && o.status !== 'CANCELLED' && (o.source !== 'ROOM' || o.bookingId) && (
                               <button type="button" className="history-table__btn" disabled={rowBusy} onClick={() => readyToBill.addToRoom(o)}>
-                                Add to room bill
+                                <BtnIcon name="room" label="Add to room bill" />
                               </button>
                             )}
                             {cancellable && (
                               <button type="button" className="history-table__btn history-table__btn--danger" disabled={rowBusy} onClick={() => cancel(o)}>
-                                Cancel
+                                <BtnIcon name="cancel" label="Cancel order" />
                               </button>
                             )}
                           </div>
 </td>
                           )}
-                        </tr>
-                      );
+                        </tr>,
+                        ...(isOpen
+                          ? courses.map((g) => (
+                              <tr key={`${o.id}-${g.name}`} className="queue-sub">
+                                <td />
+                                <td colSpan={sheetHasActions ? 8 : 7}>
+                                  <div className="queue-sub__row">
+                                    <span className="queue-sub__tag">{g.name} <b>{g.items.reduce((c, i) => c + i.quantity, 0)}</b></span>
+                                    {g.items.map((i) => (
+                                      <span
+                                        key={i.id}
+                                        className={`history-table__item${i.readyAt ? ' history-table__item--ready' : ''}${
+                                          canHandOver() && canDeliver && ['PREPARING', 'READY'].includes(o.status) ? ' history-table__item--row' : ''
+                                        }`}
+                                      >
+                                        <span className="history-table__dish">
+                                          {i.quantity}× {i.name}
+                                        </span>
+                                        {showPrices && <span className="history-table__price">{formatPrice(i.lineTotal)}</span>}
+                                        {i.deliveredAt ? (
+                                          <span className="history-table__served">Delivered</span>
+                                        ) : (
+                                          canHandOver() &&
+                                          canDeliver &&
+                                          i.readyAt &&
+                                          ['PREPARING', 'READY'].includes(o.status) && (
+                                            <button
+                                              type="button"
+                                              className="history-table__btn history-table__btn--primary history-table__deliver"
+                                              disabled={busyId === o.id}
+                                              onClick={(e) => {
+                                                e.stopPropagation();
+                                                deliverItem(o, i);
+                                              }}
+                                            >
+                                              <BtnIcon name="done" label="Deliver" />
+                                            </button>
+                                          )
+                                        )}
+                                      </span>
+                                    ))}
+                                  </div>
+                                </td>
+                              </tr>
+                            ))
+                          : []),
+                        isOpen && drinks.length > 0 && (
+                          <tr key={`${o.id}-drinks`} className="queue-sub">
+                            <td />
+                            <td colSpan={sheetHasActions ? 8 : 7}>
+                              <div className="queue-sub__row">
+                                <span className="queue-sub__tag">Drinks (bar)</span>
+                                {drinks.map((d) => (
+                                  <span key={d.id} className="history-table__item">
+                                    {d.quantity}× {d.name} {d.size}
+                                    {showPrices && <span className="queue-sub__price">{formatPrice(d.lineTotal)}</span>}
+                                  </span>
+                                ))}
+                              </div>
+                            </td>
+                          </tr>
+                        ),
+                      ];
                     })}
                   </tbody>
                 </table>

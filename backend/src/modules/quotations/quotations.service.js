@@ -202,6 +202,8 @@ async function createQuotation(lodgeId, userId, data) {
   const { kind, guestName, guestPhone } = data;
   const pool = await getPool();
   const { payload, total, summary, checkIn, lastOut, validUntil } = await BUILDERS[kind](lodgeId, data);
+  // The pickers block past dates; a typed or stale one stops here.
+  if ((checkIn ?? validUntil) < todayIsoIST()) throw new ApiError('Choose today or a later date.', 400);
 
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const referenceCode = makeReferenceCode();

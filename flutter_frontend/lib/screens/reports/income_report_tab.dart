@@ -6,6 +6,7 @@ import '../../presentation/providers/view_model_provider.dart';
 import '../../widgets/format.dart';
 import '../../widgets/neu.dart';
 import '../theme.dart';
+import 'report_insights.dart';
 import 'report_widgets.dart';
 
 /// Category donut slice colors, in assignment order — mirrors
@@ -50,6 +51,14 @@ class IncomeReportTab extends ConsumerWidget {
           null || AsyncLoading() => const ReportLoading(),
           AsyncError(:final error) => ReportError(message: error.toString()),
           AsyncData(:final value) => _Loaded(
+            // The whole history, to compare these dates with the ones before.
+            comparison: comparePeriods(
+              [for (final e in value) (date: e.incomeDate, category: e.categoryName, amount: e.amount)],
+              fromDate,
+              toDate,
+            ),
+            // The chart's year follows the dates chosen above.
+            year: DateTime.tryParse(toDate)?.year ?? DateTime.now().year,
             income: [
               for (final e in value)
                 if (e.incomeDate.compareTo(fromDate) >= 0 && e.incomeDate.compareTo(toDate) <= 0) e,
@@ -64,8 +73,10 @@ class IncomeReportTab extends ConsumerWidget {
 
 class _Loaded extends StatelessWidget {
   final List<IncomeEntry> income;
+  final int year;
+  final ({num current, num prior, String? topRise, num topRiseBy}) comparison;
 
-  const _Loaded({required this.income});
+  const _Loaded({required this.income, required this.year, required this.comparison});
 
   @override
   Widget build(BuildContext context) {
@@ -90,7 +101,6 @@ class _Loaded extends StatelessWidget {
     // Income by month for the current calendar year — same shape as
     // ExpensesReportTab's monthlyTotals, mirroring IncomeReportPanel.jsx's
     // own monthlyTrend.
-    final year = DateTime.now().year;
     final monthlyTotals = List<num>.filled(12, 0);
     for (final e in income) {
       final d = DateTime.tryParse(e.incomeDate);
@@ -118,6 +128,12 @@ class _Loaded extends StatelessWidget {
             StatItem(label: 'Top category', value: topCategory?.key ?? '—'),
           ],
         ),
+        const SizedBox(height: AppTheme.s16),
+        ReportFindings([
+          ...trendInsights(comparison, spending: false),
+          if (total - received > 0)
+            ReportInsight(tone: 'warn', title: '${formatPrice(total - received)} not received yet', body: 'Follow up with the payers.'),
+        ]),
         if (income.isNotEmpty) ...[
           const SizedBox(height: AppTheme.s16),
           ReportTrendChart(
@@ -158,7 +174,7 @@ class _Loaded extends StatelessWidget {
           ),
         ],
         const SizedBox(height: AppTheme.s16),
-        CollapsibleRegister(
+        ReportDetails(
           title: 'All income',
           child: income.isEmpty
               ? const NeuNotice(icon: Icons.savings_outlined, message: 'No income logged yet.')

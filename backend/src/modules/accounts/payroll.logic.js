@@ -24,6 +24,36 @@ function entryStatus({ hasEntry, net, paid }) {
   return paid + 0.005 >= net ? 'PAID' : 'PART_PAID';
 }
 
+// The month's base pay for someone who joined or left inside it: calendar days
+// on payroll over days in the month. It is only the default; the desk can change it.
+function proratedSalary(monthly, { period, end, joiningDate = null, leftDate = null, rejoinedDate = null }) {
+  const daysInMonth = Number(end.slice(8, 10));
+  let days = 0;
+  for (let n = 1; n <= daysInMonth; n += 1) {
+    const date = `${period.slice(0, 8)}${String(n).padStart(2, '0')}`;
+    const notYet = joiningDate && date < joiningDate;
+    // Away: after the leaving day, until the day they came back (if they did).
+    const away = leftDate && date > leftDate && !(rejoinedDate && date >= rejoinedDate);
+    if (!notYet && !away) days += 1;
+  }
+  return { salary: days === daysInMonth ? Number(monthly) : round2((Number(monthly) * days) / daysInMonth), days, daysInMonth };
+}
+
+// The monthly salary in force for a month. `history` lists earlier rates as
+// { before: 'YYYY-MM-01', salary }: that salary applied to months before that.
+function salaryFor(period, current, history = []) {
+  const older = [...history].sort((a, b) => a.before.localeCompare(b.before)).find((h) => period < h.before);
+  return older ? Number(older.salary) : Number(current);
+}
+
+// What can be cut from a month's salary: only advances given by the end of that
+// month, and never more than is still unrecovered across all months.
+function advanceAvailable({ givenByMonthEnd, givenEver, recoveredEarlier, recoveredOtherMonths }) {
+  return round2(
+    Math.max(0, Math.min(Number(givenByMonthEnd) - Number(recoveredEarlier), Number(givenEver) - Number(recoveredOtherMonths)))
+  );
+}
+
 // '2026-11' -> the first day of that month, and the last, as YYYY-MM-DD.
 function monthBounds(month) {
   const [y, m] = month.split('-').map(Number);
@@ -38,4 +68,4 @@ function monthLabel(month) {
   return `${MONTH_NAMES[m - 1]} ${y}`;
 }
 
-module.exports = { round2, netSalary, advanceOutstanding, entryStatus, monthBounds, monthLabel };
+module.exports = { round2, netSalary, salaryFor, proratedSalary, advanceAvailable, advanceOutstanding, entryStatus, monthBounds, monthLabel };

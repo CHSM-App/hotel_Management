@@ -62,14 +62,15 @@ export default function IncomeReportPanel({ income: allIncome, onClose }) {
   }, [income]);
 
   const monthlyTrend = useMemo(() => {
-    const year = new Date().getFullYear();
+    // The year of the dates being looked at, not always this year.
+    const year = Number((toDate || fromDate || '').slice(0, 4)) || new Date().getFullYear();
     const totalsByMonth = Array(12).fill(0);
     for (const e of income) {
       const d = new Date(e.incomeDate);
       if (d.getFullYear() === year) totalsByMonth[d.getMonth()] += Number(e.amount || 0);
     }
     return totalsByMonth.map((total, i) => ({ date: `${year}-${String(i + 1).padStart(2, '0')}-01`, total }));
-  }, [income]);
+  }, [income, fromDate, toDate]);
 
   const donutSlices = byCategory.slice(0, 6).map((c, i) => ({ ...c, color: CATEGORY_COLORS[i % CATEGORY_COLORS.length] }));
 

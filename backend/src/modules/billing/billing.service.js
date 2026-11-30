@@ -9,6 +9,7 @@ const lateCheckout = require('../bookings/lateCheckout');
 const { paymentLinesOf } = require('../bookings/bookings.schema');
 const creditService = require('../credit/credit.service');
 const { checkCreditSplit } = require('../credit/credit.logic');
+const books = require('../accounts/books');
 
 function round2(n) {
   return Math.round(n * 100) / 100;
@@ -1542,6 +1543,8 @@ async function issueInvoice(lodgeId, userId, bookingId, input, { settle = null }
     const { number, prefix } = allocated.recordset[0];
     const invoiceNumber = `${prefix}${number}`;
 
+    if (settle?.invoiceAt) await books.assertOpen(lodgeId, new Date(settle.invoiceAt));
+
     const inserted = await new sql.Request(transaction)
       .input('lodgeId', sql.BigInt, lodgeId)
       .input('bookingId', sql.BigInt, bookingId)
@@ -2245,17 +2248,21 @@ async function getInvoice(lodgeId, invoiceId) {
 // stream 'restaurant' limits the list to restaurant bills (no stay, no event, not a
 // services-only bill), so the 200-row cap is spent on them alone. Food added to a
 // stay's room bill is part of the stay invoice and never appears here.
-async function listInvoices(lodgeId, { stream = null } = {}) {
+// With from and to (India dates) every bill of those days is returned; without
+// them, the latest 200 for the billing screen's own history.
+async function listInvoices(lodgeId, { stream = null, from = null, to = null } = {}) {
+  const ranged = Boolean(from && to);
+  const inRange = ranged ? "AND CAST(SWITCHOFFSET(i.created_at, '+05:30') AS DATE) BETWEEN @fromDate AND @toDate" : '';
   const pool = await getPool();
   const restaurantOnly =
     stream === 'restaurant'
       ? 'AND i.booking_id IS NULL AND i.event_booking_id IS NULL AND NOT (ISNULL(i.service_subtotal, 0) > 0 AND i.food_subtotal = 0 AND i.room_subtotal = 0)'
       : '';
-  const result = await pool
-    .request()
-    .input('lodgeId', sql.BigInt, lodgeId)
+  const request = pool.request().input('lodgeId', sql.BigInt, lodgeId);
+  if (ranged) request.input('fromDate', sql.Date, from).input('toDate', sql.Date, to);
+  const result = await request
     .query(`
-      SELECT TOP 200 i.*, (SELECT cp.name FROM dbo.credit_parties cp WHERE cp.id = i.credit_party_id) AS credit_party_name, dt.label AS table_label, fr.room_number AS tab_room_number, tko.order_number AS takeaway_order_number, tko.is_parcel AS takeaway_is_parcel,
+      SELECT ${ranged ? '' : 'TOP 200'} i.*, (SELECT cp.name FROM dbo.credit_parties cp WHERE cp.id = i.credit_party_id) AS credit_party_name, dt.label AS table_label, fr.room_number AS tab_room_number, tko.order_number AS takeaway_order_number, tko.is_parcel AS takeaway_is_parcel,
              COALESCE(b.guest_name, eb.organiser_name, rb.guest_name, fo.guest_name) AS guest_name,
              COALESCE(b.guest_phone, eb.organiser_phone, rb.guest_phone, fo.guest_phone) AS guest_phone,
              COALESCE(b.num_guests, CASE WHEN eb.id IS NULL THEN NULL
@@ -2337,7 +2344,7 @@ async function listInvoices(lodgeId, { stream = null } = {}) {
         ORDER BY fo2.id
       ) fo
       JOIN dbo.lodges l ON l.id = i.lodge_id
-      WHERE i.lodge_id = @lodgeId ${restaurantOnly}
+      WHERE i.lodge_id = @lodgeId ${restaurantOnly} ${inRange}
       ORDER BY i.created_at DESC
     `);
 
@@ -2358,6 +2365,13 @@ async function listInvoices(lodgeId, { stream = null } = {}) {
 
 async function voidInvoice(lodgeId, invoiceId, reason) {
   const pool = await getPool();
+  const dated = await pool
+    .request()
+    .input('lodgeId', sql.BigInt, lodgeId)
+    .input('invoiceId', sql.BigInt, invoiceId)
+    .query('SELECT created_at AS bill_created_at FROM dbo.invoices WHERE id = @invoiceId AND lodge_id = @lodgeId');
+  // Voiding changes that day's sales and tax, so a closed month refuses it.
+  if (dated.recordset[0]?.bill_created_at) await books.assertOpen(lodgeId, dated.recordset[0].bill_created_at);
   const transaction = new sql.Transaction(pool);
   await transaction.begin();
   try {
@@ -2367,7 +2381,9 @@ async function voidInvoice(lodgeId, invoiceId, reason) {
       .input('reason', sql.NVarChar, reason)
       .query(`
         UPDATE dbo.invoices
-        SET status = 'VOID', void_reason = @reason, voided_at = SYSDATETIMEOFFSET(), closed_billing = 1
+        -- track_balance: payments on this bill stay in the money books, and
+        -- whatever was taken shows as owed back until a refund is recorded.
+        SET status = 'VOID', void_reason = @reason, voided_at = SYSDATETIMEOFFSET(), closed_billing = 1, track_balance = 1
         OUTPUT inserted.id, inserted.booking_id, inserted.event_booking_id
         WHERE id = @invoiceId AND lodge_id = @lodgeId AND status = 'ISSUED'
       `);
@@ -3442,9 +3458,10 @@ function windowViolation(win, dates, current = []) {
 
 // Re-prices the booking's ISSUED invoice after its stay was changed, inside the
 // caller's open transaction (the booking rows are already updated). The number,
-// date and side never change. Money never moves silently: more to pay needs
-// payment lines for exactly the difference, less needs the refund to be
-// acknowledged, and the lines on the invoice are trimmed to match.
+// date and side never change, and neither does what was actually paid: if the
+// bill goes up the difference is shown as still to collect, if it goes down as
+// owed back to the guest, until each is recorded as its own dated entry (see
+// accounts/guestMoney.js). A closed month cannot be re-priced.
 async function reviseInvoice(
   transaction,
   lodgeId,
@@ -3460,8 +3477,9 @@ async function reviseInvoice(
   ).recordset[0];
   if (!old) throw new ApiError('This booking has no issued invoice to update.', 409);
   if (Number(old.credit_amount) > 0) {
-    throw new ApiError('This bill was put on credit, so it can’t be edited. Void it and issue a new one.', 409);
+    throw new ApiError('This bill was put on credit, so the stay can’t be edited after billing.', 409);
   }
+  await books.assertOpen(lodgeId, old.created_at);
 
   const booking = await loadBookingForBilling(lodgeId, bookingId, db);
   const foodOrders = (
@@ -3495,40 +3513,8 @@ async function reviseInvoice(
   const paid = round2(Number(old.balance_collected));
   const newDue = Math.max(0, round2(b.totalAmount - Number(old.advance_paid)));
   const extra = Math.max(0, round2(newDue - paid));
-  const refund = Math.max(0, round2(paid - newDue));
-  // Silent edit: the difference settles itself so the invoice, its payment lines
-  // and every report stay in step. An extra is booked in the way the guest last
-  // paid this invoice; a refund trims the newest lines below.
-  if (extra > 0) {
-    const last = (
-      await tx()
-        .input('invoiceId', sql.BigInt, old.id)
-        .query('SELECT TOP 1 method, reference FROM dbo.payment_lines WHERE invoice_id = @invoiceId ORDER BY id DESC')
-    ).recordset[0];
-    const method = last?.method ?? old.balance_payment_method ?? 'CASH';
-    await insertPaymentLines(transaction, lodgeId, { invoiceId: old.id }, [
-      { method, amount: extra, reference: method === 'CASH' ? null : (last?.reference ?? null) },
-    ]);
-  }
-  // Trim the newest tenders first so the lines still add up to what was kept.
-  let toTrim = refund;
-  if (toTrim > 0) {
-    const existing = (
-      await tx().input('invoiceId', sql.BigInt, old.id).query('SELECT id, amount FROM dbo.payment_lines WHERE invoice_id = @invoiceId ORDER BY id DESC')
-    ).recordset;
-    for (const line of existing) {
-      if (toTrim <= 0) break;
-      const cut = Math.min(toTrim, Number(line.amount));
-      const left = round2(Number(line.amount) - cut);
-      await tx()
-        .input('id', sql.BigInt, line.id)
-        .input('left', sql.Decimal(10, 2), left)
-        .query(left > 0 ? 'UPDATE dbo.payment_lines SET amount = @left WHERE id = @id' : 'DELETE FROM dbo.payment_lines WHERE id = @id');
-      toTrim = round2(toTrim - cut);
-    }
-  }
-
-  const kept = round2(paid + extra - refund);
+  const refund = Math.max(0, round2(paid + Number(old.advance_paid) - b.totalAmount));
+  const kept = paid;
   await tx()
     .input('id', sql.BigInt, old.id)
     .input('lodgeId', sql.BigInt, lodgeId)
@@ -3562,7 +3548,9 @@ async function reviseInvoice(
         service_subtotal = @serviceSubtotal, service_cgst_amount = @serviceCgst, service_sgst_amount = @serviceSgst,
         bar_subtotal = @barSubtotal, bar_food_subtotal = @barFoodSubtotal, bar_tax_amount = @barTaxAmount, bar_food_tax_amount = @barFoodTaxAmount,
         late_checkout_charge = @lateCharge, discount_amount = @discountAmount, discount_percent = @discountPercent,
-        food_discount_amount = @foodDiscountAmount, bar_discount_amount = @barDiscountAmount
+        food_discount_amount = @foodDiscountAmount, bar_discount_amount = @barDiscountAmount,
+        -- From here the bill's money is reconciled against its new total.
+        track_balance = 1
       WHERE id = @id AND lodge_id = @lodgeId
     `);
 

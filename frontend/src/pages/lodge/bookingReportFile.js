@@ -135,7 +135,7 @@ function round2(n) {
 // now shows only the ones with money activity, so its footer has to foot
 // that narrower set.
 function registerRowTotals(bookings) {
-  let nights = 0, discount = 0, taxable = 0, roomTaxable = 0, foodTaxable = 0;
+  let nights = 0, discount = 0, taxable = 0, roomTaxable = 0, serviceTaxable = 0;
   let cgst = 0, sgst = 0, roundOff = 0, billed = 0;
   let advance = 0, balance = 0, cancelCharge = 0;
   for (const b of bookings) {
@@ -149,7 +149,7 @@ function registerRowTotals(bookings) {
       discount += b.discountAmount || 0;
       taxable += b.taxableValue || 0;
       roomTaxable += b.roomTaxable || 0;
-      foodTaxable += b.foodTaxable || 0;
+      serviceTaxable += b.serviceTaxable || 0;
       cgst += b.cgstAmount || 0;
       sgst += b.sgstAmount || 0;
       roundOff += b.roundOff || 0;
@@ -162,7 +162,7 @@ function registerRowTotals(bookings) {
     discount: round2(discount),
     taxable: round2(taxable),
     roomTaxable: round2(roomTaxable),
-    foodTaxable: round2(foodTaxable),
+    serviceTaxable: round2(serviceTaxable),
     cgst: round2(cgst),
     sgst: round2(sgst),
     roundOff: round2(roundOff),
@@ -317,16 +317,16 @@ function paidByLabel(b) {
 // The bill-level totals — summary.bills, or one of summary.byDocumentType —
 // laid out as label/value pairs in the order a reader checks them: what was
 // sold, what came off, what was taxed, what was charged.
-function billTotalPairs(bills, servesFood) {
+function billTotalPairs(bills) {
   return [
     ['Bills issued', bills.count, 'count'],
     ['Gross amount (tax inside)', bills.grossAmount],
     ['Less: discount', bills.discountAmount],
     ['Net amount', bills.netAmount],
-    ...(servesFood
+    ...(bills.serviceTaxable
       ? [
           ['Taxable value — rooms', bills.roomTaxable],
-          ['Taxable value — food', bills.foodTaxable],
+          ['Taxable value — other services', bills.serviceTaxable],
         ]
       : []),
     ['Taxable value', bills.taxableValue],
@@ -342,7 +342,7 @@ function billTotalPairs(bills, servesFood) {
 // are projected from one list, so a conditional column cannot shift the values
 // out from under the headings. `kind` says how the workbook should type the
 // cell — a money column is written as a number so it can be summed.
-function detailColumns(servesFood) {
+function detailColumns() {
   const money = (get) => (b) => {
     const v = get(b);
     return v == null ? null : Number(v);
@@ -368,20 +368,18 @@ function detailColumns(servesFood) {
     { label: 'Room gross', width: 14, kind: 'money', value: money((b) => b.grossAmount) },
     { label: 'Discount', width: 12, kind: 'money', value: money((b) => b.discountAmount) },
     { label: 'Room net', width: 14, kind: 'money', value: money((b) => b.netAmount) },
-    ...(servesFood
-      ? [
-          { label: 'Taxable — rooms', width: 15, kind: 'money', value: money((b) => b.roomTaxable) },
-          { label: 'Taxable — food', width: 15, kind: 'money', value: money((b) => b.foodTaxable) },
-        ]
-      : []),
+    { label: 'Taxable — rooms', width: 15, kind: 'money', value: money((b) => b.roomTaxable) },
+    { label: 'Taxable — services', width: 17, kind: 'money', value: money((b) => b.serviceTaxable) },
     { label: 'Taxable value', width: 14, kind: 'money', value: money((b) => b.taxableValue) },
     { label: 'CGST', width: 12, kind: 'money', value: money((b) => b.cgstAmount) },
     { label: 'SGST', width: 12, kind: 'money', value: money((b) => b.sgstAmount) },
     { label: 'Round off', width: 10, kind: 'money', value: money((b) => b.roundOff) },
     { label: 'Room billed total', width: 14, kind: 'money', value: money((b) => b.billedAmount) },
     { label: 'Advance deducted on bill', width: 16, kind: 'money', value: money((b) => b.advancePaid) },
+    { label: 'Advance used for restaurant / bar', width: 20, kind: 'money', value: money((b) => b.advanceToOtherSections) },
     { label: 'Balance collected', width: 15, kind: 'money', value: money((b) => b.balanceCollected) },
     { label: 'Balance paid by', width: 24, value: (b) => (b.balanceCollected ? tendersLabel(b.balanceTenders) : '') },
+    { label: 'On credit', width: 12, kind: 'money', value: money((b) => b.creditAmount) },
     { label: 'Balance due', width: 12, kind: 'money', value: money((b) => b.balanceDue) },
     { label: 'Cancellation charge', width: 16, kind: 'money', value: money((b) => b.cancellationCharge) },
   ];
@@ -424,17 +422,18 @@ function summarySheet(report) {
         'Three parts. (1) Money received: counted on the date each payment came in, whichever stay it was for. ' +
           '(2) Stays checking in this period and the bills issued for them: counted by check-in date. ' +
           '(3) The Bookings sheet: one row per stay in part 2. Parts 1 and 2 are dated differently and are not ' +
-          'expected to match. Cancelled bookings are excluded from every money figure, except the cancellation ' +
-          'charges on them — money kept back from an advance, or collected while cancelling — which part 1 counts as income.'
+          'expected to match. Part 1 is every rupee that moved: an advance on a stay cancelled later stays on the day ' +
+          'it was received, and its refund is taken off on the day it was paid back. Parts 2 and 3 leave cancelled stays out.'
       ),
     ],
     [],
     sectionRow(`1. MONEY RECEIVED IN ${period.toUpperCase()}`),
     [bold('Advances received'), money(summary.advanceCollected)],
     [bold('Final payments received'), money(summary.balanceCollected)],
-    ...(summary.cancellationChargesKept
-      ? [[bold('Cancellation charges kept'), money(summary.cancellationChargesKept)]]
+    ...(summary.cancellationChargesCollected
+      ? [[bold('Cancellation fees collected'), money(summary.cancellationChargesCollected)]]
       : []),
+    ...(summary.refundsPaid ? [[bold('Less: refunds paid'), money(-summary.refundsPaid)]] : []),
     totalsRow([bold('Total received'), money(summary.totalCollected)]),
     [
       note(
@@ -443,48 +442,40 @@ function summarySheet(report) {
       ),
     ],
     [],
-    headerRow(['By payment mode', 'Advances', 'Final payments', 'Total']),
+    headerRow(['By payment mode', 'Advances', 'Final payments', 'Refunds paid', 'Net total']),
   ];
 
   for (const mode of PAYMENT_MODES) {
     const t = summary.byPaymentMode[mode];
     if (mode === 'UNRECORDED' && !t.total) continue;
-    rows.push([text(PAYMENT_MODE_LABEL[mode]), money(t.advance), money(t.balance), money(t.total)]);
+    rows.push([text(PAYMENT_MODE_LABEL[mode]), money(t.advance), money(t.balance), money(t.refund), money(t.total)]);
   }
-  // Foots the two columns above it, which is what a totals row is for.
-  // Cancellation charges ride outside the mode split — the advance they were
-  // held back from may have arrived by more than one mode — so they appear in
-  // the section total but not here.
-  const modeSplitTotal = (summary.advanceCollected || 0) + (summary.balanceCollected || 0);
-  rows.push(
+  // Foots the columns above it: advances + final payments − refunds. Fees
+  // collected at cancellation are in the section total but not in this split.
+  const modeSplitTotal = (summary.advanceCollected || 0) + (summary.balanceCollected || 0) - (summary.refundsPaid || 0);
+  const splitTotals = (label) =>
     totalsRow([
-      bold('Total by mode'),
+      bold(label),
       money(summary.advanceCollected),
       money(summary.balanceCollected),
+      money(summary.refundsPaid || 0),
       money(modeSplitTotal),
-    ])
-  );
+    ]);
+  rows.push(splitTotals('Total by mode'));
 
   const stayPeriods = summary.collections?.byStayPeriod;
   if (stayPeriods) {
     rows.push([]);
-    rows.push(headerRow(['By the stay it was for', 'Advances', 'Final payments', 'Total']));
+    rows.push(headerRow(['By the stay it was for', 'Advances', 'Final payments', 'Refunds paid', 'Net total']));
     for (const [key, label] of [
       ['EARLIER', 'Stays that checked in before this period'],
       ['THIS', 'Stays checking in this period'],
       ['LATER', 'Stays checking in after this period'],
     ]) {
       const t = stayPeriods[key];
-      rows.push([text(label), money(t.advance), money(t.balance), money(t.total)]);
+      rows.push([text(label), money(t.advance), money(t.balance), money(t.refund), money(t.total)]);
     }
-    rows.push(
-      totalsRow([
-        bold('Total by stay'),
-        money(summary.advanceCollected),
-        money(summary.balanceCollected),
-        money(modeSplitTotal),
-      ])
-    );
+    rows.push(splitTotals('Total by stay'));
   }
 
   rows.push([]);
@@ -532,14 +523,14 @@ function summarySheet(report) {
     money(bills.roomSgst),
     money(bills.roomCgst + bills.roomSgst),
   ]);
-  if (report.servesFood) {
+  if (bills.serviceTaxable) {
     rows.push([
-      text('Food'),
-      text(SAC.food),
-      money(bills.foodTaxable),
-      money(bills.foodCgst),
-      money(bills.foodSgst),
-      money(bills.foodCgst + bills.foodSgst),
+      text('Other services'),
+      text(''),
+      money(bills.serviceTaxable),
+      money(bills.serviceCgst),
+      money(bills.serviceSgst),
+      money(bills.serviceCgst + bills.serviceSgst),
     ]);
     rows.push(
       totalsRow([
@@ -599,8 +590,9 @@ function summarySheet(report) {
   rows.push([]);
   rows.push(sectionRow('SETTLEMENT OF THESE BILLS'));
   rows.push([bold('Billed total'), money(summary.billedAmount)]);
-  rows.push([bold('Less: advance deducted on the bills'), money(bills.advanceDeducted)]);
+  rows.push([bold('Less: advance used for room bills'), money(bills.advanceDeducted)]);
   rows.push([bold('Less: balance collected on the bills'), money(summary.stayBalance)]);
+  if (summary.stayCreditGiven) rows.push([bold('Less: put on credit'), money(summary.stayCreditGiven)]);
   rows.push(totalsRow([bold('Balance still due'), money(summary.stayBalanceDue)]));
 
   return {
@@ -650,14 +642,20 @@ function bookingsSheet(report) {
     Discount: money(t.discount),
     'Room net': money(round2(roomNet)),
     'Taxable — rooms': money(t.roomTaxable),
-    'Taxable — food': money(t.foodTaxable),
+    'Taxable — services': money(t.serviceTaxable),
     'Taxable value': money(t.taxable),
     CGST: money(t.cgst),
     SGST: money(t.sgst),
     'Round off': money(t.roundOff),
     'Room billed total': money(t.billed),
     'Advance deducted on bill': money(round2(advanceDeducted)),
+    'Advance used for restaurant / bar': money(
+      round2(listed.reduce((sum, b) => sum + (b.status === 'CANCELLED' ? 0 : b.advanceToOtherSections || 0), 0))
+    ),
     'Balance collected': money(t.balance),
+    'On credit': money(
+      round2(listed.reduce((sum, b) => sum + (b.status === 'CANCELLED' ? 0 : b.creditAmount || 0), 0))
+    ),
     'Balance due': money(round2(balanceDue)),
     'Cancellation charge': money(t.cancelCharge),
   };
@@ -678,7 +676,9 @@ function bookingsSheet(report) {
 // here so the PDF and the workbook print the same figure.
 function withDerived(report) {
   const advanceDeducted = report.bookings.reduce(
-    (sum, b) => (b.status !== 'CANCELLED' && b.advancePaid != null ? sum + b.advancePaid : sum),
+    // Only the part of the advance that paid this room register's own bill.
+    (sum, b) =>
+      b.status !== 'CANCELLED' && b.advancePaid != null ? sum + b.advancePaid - (b.advanceToOtherSections || 0) : sum,
     0
   );
   return {
@@ -1137,51 +1137,38 @@ export async function buildBookingReportPdf(rawReport) {
 
   // ---- Part 2 -------------------------------------------------------------
   layout.heading(`2. Money received in ${period}`, { subtitle: 'Cash basis — dated by when the money came in' });
-  const chargesKeptInPeriod = summary.cancellationChargesKept || 0;
-  layout.tiles(
-    chargesKeptInPeriod
-      ? [
-          ['Advances received', formatAmount(summary.advanceCollected)],
-          ['Final payments received', formatAmount(summary.balanceCollected)],
-          ['Cancellation charges kept', formatAmount(chargesKeptInPeriod)],
-          ['Total received', formatAmount(summary.totalCollected)],
-        ]
-      : [
-          ['Advances received', formatAmount(summary.advanceCollected)],
-          ['Final payments received', formatAmount(summary.balanceCollected)],
-          ['Total received', formatAmount(summary.totalCollected)],
-        ],
-    chargesKeptInPeriod ? 4 : 3
-  );
+  const feesCollected = summary.cancellationChargesCollected || 0;
+  const refundsPaid = summary.refundsPaid || 0;
+  const receivedTiles = [
+    ['Advances received', formatAmount(summary.advanceCollected)],
+    ['Final payments received', formatAmount(summary.balanceCollected)],
+    ...(feesCollected ? [['Cancellation fees collected', formatAmount(feesCollected)]] : []),
+    ...(refundsPaid ? [['Less: refunds paid', formatAmount(refundsPaid)]] : []),
+    ['Total received', formatAmount(summary.totalCollected)],
+  ];
+  layout.tiles(receivedTiles, receivedTiles.length);
   layout.note(
     'An advance is dated by the receipt that acknowledged it; a final payment by the date of the bill it ' +
-      'settled. This includes money received for stays in other periods, and excludes money for this ' +
-      "period's stays that came in earlier or later." +
-      (chargesKeptInPeriod
-        ? ' A cancellation charge is money kept back from an advance, or collected from the guest while ' +
-          'cancelling, dated by the day of cancellation. It sits outside the mode and stay tables below, ' +
-          'which foot to advances plus final payments.'
-        : '') +
-      (cancelled.advanceHeld && !(cancelled.refunded || cancelled.chargesKept)
-        ? ` Advances of ${formatAmount(cancelled.advanceHeld)} held on ${plural(cancelled.count, 'cancelled booking')} ` +
-          'are not counted — those cancellations recorded no settlement, so that money is not reported as income.'
-        : '')
+      'settled, or by the day a room paid at its own checkout. This includes money received for stays in other ' +
+      "periods, and excludes money for this period's stays that came in earlier or later. A cancelled stay's advance " +
+      'stays on the day it came in; the refund is taken off on the day it was paid. A fee collected at cancellation ' +
+      'is outside the tables below.'
   );
 
   const moneyColumns = (firstLabel) => [
     { label: firstLabel, width: 230 },
     { label: 'Advances', width: 110, align: 'right' },
     { label: 'Final payments', width: 110, align: 'right' },
-    { label: 'Total', width: 110, align: 'right' },
+    { label: 'Refunds paid', width: 100, align: 'right' },
+    { label: 'Net total', width: 110, align: 'right' },
   ];
-  // Foots the two columns it sits under. Cancellation charges are in the
-  // section's Total received tile but not in these tables — the advance they
-  // were held back from may have arrived by more than one mode.
+  // Foots the columns above it: advances + final payments − refunds.
   const moneyTotals = [
-    'Total (advances + final payments)',
+    'Total',
     formatAmount(summary.advanceCollected),
     formatAmount(summary.balanceCollected),
-    formatAmount((summary.advanceCollected || 0) + (summary.balanceCollected || 0)),
+    formatAmount(refundsPaid),
+    formatAmount((summary.advanceCollected || 0) + (summary.balanceCollected || 0) - refundsPaid),
   ];
 
   layout.subheading('By payment mode');
@@ -1191,6 +1178,7 @@ export async function buildBookingReportPdf(rawReport) {
       PAYMENT_MODE_LABEL[mode],
       formatAmount(summary.byPaymentMode[mode].advance),
       formatAmount(summary.byPaymentMode[mode].balance),
+      formatAmount(summary.byPaymentMode[mode].refund),
       formatAmount(summary.byPaymentMode[mode].total),
     ]),
     totals: moneyTotals,
@@ -1209,6 +1197,7 @@ export async function buildBookingReportPdf(rawReport) {
       label,
       formatAmount(stayPeriods[key].advance),
       formatAmount(stayPeriods[key].balance),
+      formatAmount(stayPeriods[key].refund),
       formatAmount(stayPeriods[key].total),
     ];
     layout.subheading('By the stay it was for');
@@ -1297,11 +1286,11 @@ export async function buildBookingReportPdf(rawReport) {
     ],
     rows: [
       supplyRow('Accommodation', SAC.rooms, bills.roomTaxable, bills.roomCgst, bills.roomSgst),
-      ...(report.servesFood ? [supplyRow('Food', SAC.food, bills.foodTaxable, bills.foodCgst, bills.foodSgst)] : []),
+      ...(bills.serviceTaxable ? [supplyRow('Other services', '', bills.serviceTaxable, bills.serviceCgst, bills.serviceSgst)] : []),
     ],
     // With one supply the totals row would restate the rooms row verbatim, so
     // it is only drawn when there is something to add up.
-    totals: report.servesFood
+    totals: bills.serviceTaxable
       ? [
           'Total',
           '',
@@ -1354,7 +1343,8 @@ export async function buildBookingReportPdf(rawReport) {
   layout.subheading('Settlement of these bills', { reserve: 90 });
   layout.equation([
     ['Billed total', formatAmount(bills.totalAmount)],
-    ['Less: advance deducted on the bills', formatAmount(bills.advanceDeducted)],
+    ['Less: advance used for room bills', formatAmount(bills.advanceDeducted)],
+    ...(summary.stayCreditGiven ? [['Less: put on credit', formatAmount(summary.stayCreditGiven)]] : []),
     ['Less: balance collected on the bills', formatAmount(summary.stayBalance)],
     ['Balance still due', formatAmount(summary.stayBalanceDue), { result: true }],
   ]);

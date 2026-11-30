@@ -17,6 +17,7 @@ import '../theme.dart';
 import 'asset_report_excel.dart';
 import 'asset_report_pdf.dart';
 import 'assets_report_tab.dart';
+import 'bills_report_export.dart';
 import 'bills_report_panel.dart';
 import 'booking_report_excel.dart';
 import 'booking_report_pdf.dart';
@@ -40,6 +41,7 @@ import 'laundry_report_excel.dart';
 import 'laundry_report_panel.dart';
 import 'laundry_report_pdf.dart';
 import 'overview_report_panel.dart';
+import 'profit_loss_export.dart';
 import 'profit_loss_panel.dart';
 import 'report_widgets.dart';
 import 'services_report_excel.dart';
@@ -176,9 +178,8 @@ const _kLocalRangedTabs = {'expenses', 'income', 'assets', 'bills', 'bar'};
 
 /// Tabs with a matching PDF/Excel builder, same parity as the web's own
 /// preview/export buttons for Bookings/Events/Food/GST/Expenses/Other
-/// Income/Assets. Profit & Loss has no PDF/Excel on the website either, so it
-/// stays data-only.
-const _kDownloadableTabs = {'bookings', 'events', 'food', 'bar', 'services', 'laundry', 'gst', 'expenses', 'income', 'assets'};
+/// Income/Assets, plus Profit & Loss.
+const _kDownloadableTabs = {'bills', 'profitLoss', 'bookings', 'events', 'food', 'bar', 'services', 'laundry', 'gst', 'expenses', 'income', 'assets'};
 
 class _ReportsScreenState extends ConsumerState<ReportsScreen> {
   String _tab = 'overview';
@@ -200,13 +201,22 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
         .toList();
   }
 
+  /// Whether a date (or timestamp) falls inside the dates chosen above the tabs.
+  bool _inLocalRange(String date) {
+    if (date.length < 10) return false;
+    final day = date.substring(0, 10);
+    return day.compareTo(_localFromDate) >= 0 && day.compareTo(_localToDate) <= 0;
+  }
+
   bool _canDownload(ReportsState state) => switch (_tab) {
     'events' => state.events is AsyncData,
     'food' => state.foodOrders is AsyncData,
     'bar' => true,
+    'bills' => true,
     'services' => state.services is AsyncData,
     'laundry' => state.laundry is AsyncData,
     'gst' => state.gst is AsyncData,
+    'profitLoss' => state.profitLoss is AsyncData,
     'bookings' => state.bookings is AsyncData,
     'expenses' => state.expensesReport is AsyncData,
     'income' => state.incomeReport is AsyncData,
@@ -253,26 +263,53 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
           path = format == _ReportFormat.pdf
               ? await GstReportPdf.download(report, lodgeName: lodge?.name, gstin: gstin)
               : await GstReportExcel.download(report, lodgeName: lodge?.name, gstin: gstin);
+        case 'profitLoss':
+          final report = (state.profitLoss as AsyncData<ProfitLossReport>).value;
+          final history = state.plHistory?.valueOrNull;
+          path = format == _ReportFormat.pdf
+              ? await ProfitLossPdf.download(report, history: history)
+              : await ProfitLossExcel.download(report, history: history);
+        case 'bills':
+          final data = await ref.read(billRegisterProvider((_localFromDate, _localToDate)).future);
+          // A file without the bar's bills must not pass for the whole register.
+          if (data.barError != null) throw StateError('Bar counter bills could not be loaded: ${data.barError}');
+          final lines = billLines(data.invoices, data.barBills);
+          path = format == _ReportFormat.pdf
+              ? await BillsReportPdf.download(lines, _localFromDate, _localToDate, lodgeName: lodge?.name)
+              : await BillsReportExcel.download(lines, _localFromDate, _localToDate);
         case 'expenses':
-          final expenses = (state.expensesReport as AsyncData<List<Expense>>).value;
+          // The file covers the same dates as the page it is downloaded from.
+          final expenses = [
+            for (final e in (state.expensesReport as AsyncData<List<Expense>>).value)
+              if (_inLocalRange(e.expenseDate)) e,
+          ];
           path = format == _ReportFormat.pdf
               ? await ExpenseReportPdf.download(expenses, lodgeName: lodge?.name)
               : await ExpenseReportExcel.download(expenses, lodgeName: lodge?.name);
         case 'income':
-          final income = (state.incomeReport as AsyncData<List<IncomeEntry>>).value;
+          final income = [
+            for (final e in (state.incomeReport as AsyncData<List<IncomeEntry>>).value)
+              if (_inLocalRange(e.incomeDate)) e,
+          ];
           path = format == _ReportFormat.pdf
               ? await IncomeReportPdf.download(income, lodgeName: lodge?.name)
               : await IncomeReportExcel.download(income, lodgeName: lodge?.name);
         case 'assets':
-          final data = (state.assetsReport as AsyncData<AssetsReportData>).value;
+          final all = (state.assetsReport as AsyncData<AssetsReportData>).value;
+          // The same rule the Assets page uses: bought, or repair opened, in range.
+          final data = AssetsReportData(
+            assets: [for (final a in all.assets) if (_inLocalRange(a.purchaseDate)) a],
+            workOrders: [for (final w in all.workOrders) if (_inLocalRange(w.openedAt)) w],
+          );
           path = format == _ReportFormat.pdf
               ? await AssetReportPdf.download(data.assets, data.workOrders, lodgeName: lodge?.name)
               : await AssetReportExcel.download(data.assets, data.workOrders, lodgeName: lodge?.name);
         default:
           final report = (state.bookings as AsyncData<BookingsReport>).value;
+          final occupancy = state.occupancy?.valueOrNull;
           path = format == _ReportFormat.pdf
-              ? await BookingReportPdf.download(report)
-              : await BookingReportExcel.download(report);
+              ? await BookingReportPdf.download(report, occupancy: occupancy)
+              : await BookingReportExcel.download(report, occupancy: occupancy);
       }
       if (!mounted) return;
       final ext = format == _ReportFormat.pdf ? 'pdf' : 'xlsx';
@@ -385,7 +422,10 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
         ),
         Expanded(
           child: RefreshIndicator(
-            onRefresh: () => ref.read(reportsViewModelProvider.notifier).refresh(),
+            onRefresh: () {
+              ref.invalidate(billRegisterProvider);
+              return ref.read(reportsViewModelProvider.notifier).refresh();
+            },
             color: AppTheme.accent,
             child: (showRange && !state.validRange)
                 ? ListView(

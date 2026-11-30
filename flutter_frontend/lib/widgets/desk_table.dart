@@ -58,6 +58,9 @@ class DeskTable extends StatelessWidget {
   /// The column-title text style; the shared default when null.
   final TextStyle? headerStyle;
 
+  /// See [TableSheet.minScale]; 1 keeps the base widths and scrolls sideways.
+  final double minScale;
+
   const DeskTable({
     super.key,
     required this.columns,
@@ -66,6 +69,7 @@ class DeskTable extends StatelessWidget {
     this.shrink = false,
     this.footer,
     this.headerStyle,
+    this.minScale = 1,
   });
 
   static const _cellPad = EdgeInsets.symmetric(horizontal: AppTheme.s8, vertical: 10);
@@ -146,6 +150,7 @@ class DeskTable extends StatelessWidget {
           rowsScrollbar: !shrink,
           child: TableSheet(
             width: widthFor(context),
+            minScale: minScale,
             child: _layout(header: headerRow(context), rows: bodyRows(context), footer: footerRow(context)),
           ),
         ),
@@ -228,6 +233,7 @@ class DeskTablePage extends StatelessWidget {
       child: HScrollTable(
         child: TableSheet(
           width: table.widthFor(context),
+          minScale: table.minScale,
           child: Column(
             children: [
               Expanded(

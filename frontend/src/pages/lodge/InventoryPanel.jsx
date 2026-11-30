@@ -343,7 +343,7 @@ export default function InventoryPanel() {
   })();
 
   return (
-    <div>
+    <div className="stock-panel">
       {error && <div className="form-banner form-banner--error">{error}</div>}
 
       <div className="inv-bar">

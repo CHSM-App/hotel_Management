@@ -404,7 +404,7 @@ export default function RecipesPanel() {
   }
 
   return (
-    <div>
+    <div className="recipes-panel">
       {error && <div className="form-banner form-banner--error">{error}</div>}
 
       <div className="inv-bar">

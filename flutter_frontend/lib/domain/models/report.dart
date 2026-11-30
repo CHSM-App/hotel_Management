@@ -1,4 +1,7 @@
 import 'json.dart';
+import 'sales_by_stream.dart';
+
+export 'sales_by_stream.dart';
 
 /// One payment method's slice of a totals figure — "Cash 2,000", "UPI 3,000".
 class TenderLine {
@@ -83,7 +86,11 @@ class ReportBooking {
   // buildBookingReportPdf sums over non-cancelled billed rows to derive
   // summary.bills.advanceDeducted, which the server does not send by name.
   final num? advancePaid;
+  // The part of it that paid restaurant or bar on the same stay bill.
+  final num advanceToOtherSections;
   final num? balanceDue;
+  final num? creditAmount; // this stay's room share put on credit
+  final int roomNights; // nights across every room of the booking
 
   // How a cancellation settled the advance: refunded to the guest, and kept
   // as the cancellation charge. Null on live stays, and on cancellations
@@ -132,7 +139,10 @@ class ReportBooking {
     this.foodSgst,
     this.totalTax,
     this.advancePaid,
+    this.advanceToOtherSections = 0,
     this.balanceDue,
+    this.creditAmount,
+    this.roomNights = 0,
     this.cancelReason,
     this.refundAmount,
     this.cancellationCharge,
@@ -189,7 +199,10 @@ class ReportBooking {
     foodSgst: asNumOrNull(json['foodSgst']),
     totalTax: asNumOrNull(json['totalTax']),
     advancePaid: asNumOrNull(json['advancePaid']),
+    advanceToOtherSections: asNum(json['advanceToOtherSections']),
     balanceDue: asNumOrNull(json['balanceDue']),
+    creditAmount: asNumOrNull(json['creditAmount']),
+    roomNights: asInt(json['roomNights']),
     cancelReason: asStringOrNull(json['cancelReason']),
     refundAmount: asNumOrNull(json['refundAmount']),
     cancellationCharge: asNumOrNull(json['cancellationCharge']),
@@ -203,12 +216,14 @@ class ReportBooking {
 class ReportMoneySplit {
   final num advance;
   final num balance;
+  final num refund;
   final num total;
   final int count;
 
   const ReportMoneySplit({
     this.advance = 0,
     this.balance = 0,
+    this.refund = 0,
     this.total = 0,
     this.count = 0,
   });
@@ -216,6 +231,7 @@ class ReportMoneySplit {
   factory ReportMoneySplit.fromJson(Map<String, dynamic> json) => ReportMoneySplit(
     advance: asNum(json['advance']),
     balance: asNum(json['balance']),
+    refund: asNum(json['refund']),
     total: asNum(json['total']),
     count: asInt(json['count']),
   );
@@ -303,6 +319,9 @@ class ReportBillTotals {
   final num netAmount;
   final num roomTaxable;
   final num foodTaxable;
+  final num serviceTaxable;
+  final num serviceCgst;
+  final num serviceSgst;
   final num taxableValue;
   final num roomCgst;
   final num roomSgst;
@@ -325,6 +344,9 @@ class ReportBillTotals {
     this.netAmount = 0,
     this.roomTaxable = 0,
     this.foodTaxable = 0,
+    this.serviceTaxable = 0,
+    this.serviceCgst = 0,
+    this.serviceSgst = 0,
     this.taxableValue = 0,
     this.roomCgst = 0,
     this.roomSgst = 0,
@@ -345,6 +367,9 @@ class ReportBillTotals {
     netAmount: asNum(json['netAmount']),
     roomTaxable: asNum(json['roomTaxable']),
     foodTaxable: asNum(json['foodTaxable']),
+    serviceTaxable: asNum(json['serviceTaxable']),
+    serviceCgst: asNum(json['serviceCgst']),
+    serviceSgst: asNum(json['serviceSgst']),
     taxableValue: asNum(json['taxableValue']),
     roomCgst: asNum(json['roomCgst']),
     roomSgst: asNum(json['roomSgst']),
@@ -364,6 +389,9 @@ class ReportBillTotals {
     netAmount: netAmount,
     roomTaxable: roomTaxable,
     foodTaxable: foodTaxable,
+    serviceTaxable: serviceTaxable,
+    serviceCgst: serviceCgst,
+    serviceSgst: serviceSgst,
     taxableValue: taxableValue,
     roomCgst: roomCgst,
     roomSgst: roomSgst,
@@ -400,6 +428,11 @@ class BookingsReportSummary {
   /// Cash received for rooms in the period: collected at billing plus earlier credit paid now.
   final num totalCashReceived;
 
+  /// Fees paid at cancellation, money returned to guests, and room credit on these stays' bills.
+  final num cancellationChargesCollected;
+  final num refundsPaid;
+  final num stayCreditGiven;
+
   /// Billed on credit (not cash) and credit paid back in the period, room side.
   final num creditGiven;
   final num creditRecovered;
@@ -429,6 +462,9 @@ class BookingsReportSummary {
     this.balanceCollected = 0,
     this.totalCollected = 0,
     this.totalCashReceived = 0,
+    this.cancellationChargesCollected = 0,
+    this.refundsPaid = 0,
+    this.stayCreditGiven = 0,
     this.creditGiven = 0,
     this.creditRecovered = 0,
     this.stayCreditOutstanding = 0,
@@ -461,6 +497,9 @@ class BookingsReportSummary {
       advanceCollected: asNum(json['advanceCollected']),
       balanceCollected: asNum(json['balanceCollected']),
       totalCollected: asNum(json['totalCollected']),
+      cancellationChargesCollected: asNum(json['cancellationChargesCollected']),
+      refundsPaid: asNum(json['refundsPaid']),
+      stayCreditGiven: asNum(json['stayCreditGiven']),
       totalCashReceived: json['totalCashReceived'] == null ? asNum(json['totalCollected']) : asNum(json['totalCashReceived']),
       creditGiven: asNum(json['creditGiven']),
       creditRecovered: asNum(json['creditRecovered']),
@@ -764,6 +803,11 @@ class AnalyticsOverview {
   final List<VenueUtilization> venueUtilization;
   final List<OrdersByHour> ordersByHour;
   final List<TopFoodItem> topFoodItems;
+  final SalesByStream salesByStream;
+  final SalesByStream priorSalesByStream;
+  // Room money only, without tax, over the room-nights of those same bills.
+  final num adr;
+  final num revpar;
 
   const AnalyticsOverview({
     this.dailyTrend = const [],
@@ -775,9 +819,17 @@ class AnalyticsOverview {
     this.venueUtilization = const [],
     this.ordersByHour = const [],
     this.topFoodItems = const [],
+    this.salesByStream = const SalesByStream(),
+    this.priorSalesByStream = const SalesByStream(),
+    this.adr = 0,
+    this.revpar = 0,
   });
 
   factory AnalyticsOverview.fromJson(Map<String, dynamic> json) => AnalyticsOverview(
+    salesByStream: SalesByStream.fromJson(json['salesByStream'] as Map<String, dynamic>?),
+    priorSalesByStream: SalesByStream.fromJson(json['priorSalesByStream'] as Map<String, dynamic>?),
+    adr: asNum((json['roomRate'] as Map<String, dynamic>?)?['adr']),
+    revpar: asNum((json['roomRate'] as Map<String, dynamic>?)?['revpar']),
     dailyTrend:
         (json['dailyTrend'] as List?)
             ?.map((e) => DailyRevenuePoint.fromJson(e as Map<String, dynamic>))
@@ -853,25 +905,34 @@ class RoomsAnalytics {
 /// One document type's footed totals within the GST summary.
 class GstDocumentTotals {
   final int count;
-  final num roomSubtotal;
+  final num taxableValue; // GST supplies, tax taken out
+  final num nonGstValue; // liquor / drinks
+  final num nonGstBillValue; // part of taxable value raised on non-GST bills
   final num cgstAmount;
   final num sgstAmount;
+  final num roundOff;
   final num totalAmount;
 
   const GstDocumentTotals({
     this.count = 0,
-    this.roomSubtotal = 0,
+    this.taxableValue = 0,
+    this.nonGstValue = 0,
+    this.nonGstBillValue = 0,
     this.cgstAmount = 0,
     this.sgstAmount = 0,
+    this.roundOff = 0,
     this.totalAmount = 0,
   });
 
   factory GstDocumentTotals.fromJson(Map<String, dynamic> json) =>
       GstDocumentTotals(
         count: asInt(json['count']),
-        roomSubtotal: asNum(json['roomSubtotal']),
+        taxableValue: asNum(json['taxableValue']),
+        nonGstValue: asNum(json['nonGstValue']),
+        nonGstBillValue: asNum(json['nonGstBillValue']),
         cgstAmount: asNum(json['cgstAmount']),
         sgstAmount: asNum(json['sgstAmount']),
+        roundOff: asNum(json['roundOff']),
         totalAmount: asNum(json['totalAmount']),
       );
 }
@@ -882,9 +943,13 @@ class GstInvoiceRow {
   final String? invoiceNumber;
   final String? documentType;
   final String? guestName;
+  final num taxableValue;
+  final num nonGstValue;
   final num cgstAmount;
   final num sgstAmount;
+  final num roundOff;
   final num totalAmount;
+  final List<String> sections;
   final String? createdAt;
 
   const GstInvoiceRow({
@@ -892,9 +957,13 @@ class GstInvoiceRow {
     this.invoiceNumber,
     this.documentType,
     this.guestName,
+    this.taxableValue = 0,
+    this.nonGstValue = 0,
     this.cgstAmount = 0,
     this.sgstAmount = 0,
+    this.roundOff = 0,
     this.totalAmount = 0,
+    this.sections = const [],
     this.createdAt,
   });
 
@@ -903,9 +972,13 @@ class GstInvoiceRow {
     invoiceNumber: asStringOrNull(json['invoiceNumber']),
     documentType: asStringOrNull(json['documentType']),
     guestName: asStringOrNull(json['guestName']),
+    taxableValue: asNum(json['taxableValue']),
+    nonGstValue: asNum(json['nonGstValue']),
     cgstAmount: asNum(json['cgstAmount']),
     sgstAmount: asNum(json['sgstAmount']),
+    roundOff: asNum(json['roundOff']),
     totalAmount: asNum(json['totalAmount']),
+    sections: (json['sections'] as List? ?? const []).map((e) => e.toString()).toList(),
     createdAt: asStringOrNull(json['createdAt']),
   );
 }
@@ -934,6 +1007,11 @@ class GstSummaryReport {
   final Map<String, GstDocumentTotals> byDocumentType;
   final Map<String, GstStreamTax> byRevenueStream;
   final List<GstInvoiceRow> invoices;
+  final SalesByStream byStream;
+  // Sale vouchers typed in Accounts: not part of the return.
+  final int manualSalesCount;
+  final num manualSalesAmount;
+  final num manualSalesTax;
 
   const GstSummaryReport({
     required this.fromDate,
@@ -942,12 +1020,21 @@ class GstSummaryReport {
     this.byDocumentType = const {},
     this.byRevenueStream = const {},
     this.invoices = const [],
+    this.byStream = const SalesByStream(),
+    this.manualSalesCount = 0,
+    this.manualSalesAmount = 0,
+    this.manualSalesTax = 0,
   });
 
   factory GstSummaryReport.fromJson(Map<String, dynamic> json) {
     final byDocJson = json['byDocumentType'] as Map<String, dynamic>? ?? {};
     final byStreamJson = json['byRevenueStream'] as Map<String, dynamic>? ?? {};
+    final manual = json['manualSales'] as Map<String, dynamic>? ?? const {};
     return GstSummaryReport(
+      byStream: SalesByStream.fromJson(json['byStream'] as Map<String, dynamic>?),
+      manualSalesCount: asInt(manual['count']),
+      manualSalesAmount: asNum(manual['amount']),
+      manualSalesTax: asNum(manual['tax']),
       fromDate: json['fromDate']?.toString() ?? '',
       toDate: json['toDate']?.toString() ?? '',
       totals: GstDocumentTotals.fromJson(
@@ -985,7 +1072,9 @@ const kDocumentTypeLabel = <String, String>{
 const kRevenueStreamLabel = <String, String>{
   'ROOMS': 'Rooms',
   'FUNCTIONS': 'Functions',
-  'FOOD': 'Food',
+  'FOOD': 'Restaurant',
+  'SERVICES': 'Other services',
+  'BAR': 'Bar (food GST)',
 };
 
 /// "Cash 2,000 + UPI 3,000" — mirrors bookingReportFile.js's tendersLabel.
@@ -1815,20 +1904,32 @@ class PLRevenue {
   final num roomRevenue;
   final num functionRevenue;
   final num foodRevenue;
+  final num barRevenue;
+  final num serviceRevenue;
+  final num manualSales;
   final num totalRevenue;
+  final SalesByStream byStream;
 
   const PLRevenue({
     this.roomRevenue = 0,
     this.functionRevenue = 0,
     this.foodRevenue = 0,
+    this.barRevenue = 0,
+    this.serviceRevenue = 0,
+    this.manualSales = 0,
     this.totalRevenue = 0,
+    this.byStream = const SalesByStream(),
   });
 
   factory PLRevenue.fromJson(Map<String, dynamic> json) => PLRevenue(
     roomRevenue: asNum(json['roomRevenue']),
     functionRevenue: asNum(json['functionRevenue']),
     foodRevenue: asNum(json['foodRevenue']),
+    barRevenue: asNum(json['barRevenue']),
+    serviceRevenue: asNum(json['serviceRevenue']),
+    manualSales: asNum(json['manualSales']),
     totalRevenue: asNum(json['totalRevenue']),
+    byStream: SalesByStream.fromJson(json['byStream'] as Map<String, dynamic>?),
   );
 }
 
@@ -1962,8 +2063,16 @@ class ProfitLossReport {
   final PLExpenses expenses;
   final PLDepreciation depreciation;
   final num netProfit;
+  final num sales;
+  final num operatingProfit;
+  final num? interest; // null until an expense category is marked as interest
+  final num profitBeforeTax;
+  final num? tax;
+  // From the Sales ledger total down to the P&L's sales.
+  final List<({String label, num amount})> reconciliation;
 
   const ProfitLossReport({
+    this.reconciliation = const [],
     required this.fromDate,
     required this.toDate,
     this.generatedAt,
@@ -1975,9 +2084,23 @@ class ProfitLossReport {
     this.expenses = const PLExpenses(),
     this.depreciation = const PLDepreciation(),
     this.netProfit = 0,
+    this.sales = 0,
+    this.operatingProfit = 0,
+    this.interest,
+    this.profitBeforeTax = 0,
+    this.tax,
   });
 
   factory ProfitLossReport.fromJson(Map<String, dynamic> json) => ProfitLossReport(
+    reconciliation: [
+      for (final l in json['reconciliation'] as List? ?? const [])
+        (label: (l as Map)['label']?.toString() ?? '', amount: asNum(l['amount'])),
+    ],
+    sales: asNum(json['sales']),
+    operatingProfit: asNum(json['operatingProfit']),
+    interest: asNumOrNull(json['interest']),
+    profitBeforeTax: asNum(json['profitBeforeTax']),
+    tax: asNumOrNull(json['tax']),
     fromDate: json['fromDate']?.toString() ?? '',
     toDate: json['toDate']?.toString() ?? '',
     generatedAt: asStringOrNull(json['generatedAt']),

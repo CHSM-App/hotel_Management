@@ -1,5 +1,8 @@
-const { rangeQuery, createVoucherSchema, updateVoucherSchema, cancelVoucherSchema } = require('./accounts.schema');
+const { rangeQuery, createVoucherSchema, updateVoucherSchema, cancelVoucherSchema, receiveVoucherSchema } = require('./accounts.schema');
 const accountsService = require('./accounts.service');
+const books = require('./books');
+const guestMoney = require('./guestMoney');
+const { guestPaymentSchema, lockSchema } = require('./accounts.schema');
 const { ApiError } = require('../../middleware/errorHandler');
 
 function parse(schema, body) {
@@ -79,7 +82,43 @@ async function cancelVoucherHandler(req, res, next) {
   }
 }
 
+async function receiveVoucherHandler(req, res, next) {
+  try {
+    const voucher = await accountsService.receiveVoucher(req.user.lodgeId, voucherId(req), parse(receiveVoucherSchema, req.body));
+    res.json({ voucher });
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function duesHandler(req, res, next) {
+  try {
+    res.json(await accountsService.dues(req.user.lodgeId));
+  } catch (err) {
+    next(err);
+  }
+}
+
+const send = (run, status = 200) => async (req, res, next) => {
+  try {
+    res.status(status).json(await run(req));
+  } catch (err) {
+    next(err);
+  }
+};
+const guestPaymentHandler = send(
+  (req) => guestMoney.recordPayment(req.user.lodgeId, req.user.id, parse(guestPaymentSchema, req.body)),
+  201
+);
+const getLockHandler = send(async (req) => ({ lockedUntil: await books.lockedUntil(req.user.lodgeId) }));
+const setLockHandler = send((req) => books.setLock(req.user.lodgeId, parse(lockSchema, req.body).lockedUntil));
+
 module.exports = {
+  guestPaymentHandler,
+  getLockHandler,
+  setLockHandler,
+  receiveVoucherHandler,
+  duesHandler,
   salesHandler,
   gstHandler,
   expensesHandler,

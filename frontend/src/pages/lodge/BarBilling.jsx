@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { apiGet, apiPost } from '../../lib/api';
 import PageLoader from '../../components/PageLoader';
 import PaymentLines from './PaymentLines';
@@ -9,18 +10,23 @@ import { creditAmountOf, creditError, emptyCredit, toCreditPayload } from './cre
 import BarAddToRoom from './BarAddToRoom';
 import { Field, Note } from './BarBits';
 import { emptyPaymentLine, sumLines } from './paymentSplit';
-import { barToken, errText, printBarBill } from './barFormat';
+import { barToken, errText } from './barFormat';
+import BarBillModal from './BarBillModal';
+import BillDocument from './BillDocument';
+import { toBarInvoice } from './barInvoice';
 import { formatPrice } from './priceFormat';
 import './forms.css';
+import './chartSections.css';
+import './Billing.css';
 import './Bar.css';
 
-// Bar bills, for the shared Billing screen (Restaurant | Bar toggle) and the Bar
-// section's Bill tab. Open bar orders are grouped per table, room or counter
-// order; one is billed at a time, with split payments.
-export default function BarBilling({ lodge, pickKey = null, embedded = false }) {
+// The bar's "Issue Bill" popup, laid out like the restaurant one. Open bar orders are
+// grouped per table, room or counter order; `pickKey` says which group is billed.
+export default function BarBilling({ pickKey, onClose }) {
   const token = barToken();
   const [tabs, setTabs] = useState(null);
   const [taxPercent, setTaxPercent] = useState(0);
+  const [lodge, setLodge] = useState(null);
   const [picked, setPicked] = useState(null);
   const [lines, setLines] = useState([emptyPaymentLine()]);
   // Part or all of the bill left to be paid later; see CreditSection.
@@ -37,6 +43,7 @@ export default function BarBilling({ lodge, pickKey = null, embedded = false }) 
   const [version, setVersion] = useState(0);
   const reload = () => setVersion((v) => v + 1);
   const pickedOnce = useRef(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
 
   const pick = (tab) => {
     setPicked(tab);
@@ -57,6 +64,7 @@ export default function BarBilling({ lodge, pickKey = null, embedded = false }) 
         if (!live) return;
         setTabs(t.tabs);
         setTaxPercent(s.taxPercent);
+        setLodge(t.lodge ?? null);
         // Arrived from "Issue bill" on an order card: open that tab straight away.
         const wanted = pickKey && t.tabs.find((x) => x.key === pickKey);
         if (wanted && !pickedOnce.current) {
@@ -151,122 +159,159 @@ export default function BarBilling({ lodge, pickKey = null, embedded = false }) 
     }
   };
 
-  if (!tabs) return error ? <Note kind="error">{error}</Note> : <PageLoader label="Loading bar bills" />;
+  if (bill) return <BarBillModal bill={bill} onClose={onClose} />;
 
-  return (
-    <div className="bar-bill" style={embedded ? { gridTemplateColumns: 'minmax(0, 640px)' } : undefined}>
-      {!embedded && <section className="bar-card" aria-label="Bar to bill">
-        <div>
-          <h3 className="bar-card__title">Open bills</h3>
-          <div className="bar-card__sub">Open orders to bill, by table, room or counter.</div>
-        </div>
-        {tabs.length === 0 ? (
-          <div className="bar-empty">Nothing to bill. Take an order from Open orders.</div>
-        ) : (
-          <div className="bar-stack">
-            {tabs.map((t) => (
-              <button key={t.key} type="button" className="bar-tab" aria-pressed={picked?.key === t.key} onClick={() => pick(t)}>
-                <span>
-                  <span className="bar-tab__label">{t.label}</span>
-                  <span className="bar-muted" style={{ display: 'block' }}>
-                    {t.guestName ? `${t.guestName} · ` : ''}{t.items.length + t.foodItems.length} item{t.items.length + t.foodItems.length === 1 ? '' : 's'}
-                    {t.pendingDelivery > 0 && <> · <span className="bar-chip bar-chip--low">{t.pendingDelivery} to deliver</span></>}
-                  </span>
-                </span>
-                <span className="bar-tab__amt">{formatPrice(t.subtotal)}</span>
-              </button>
-            ))}
-          </div>
-        )}
-      </section>}
+  const rows = picked
+    ? [
+        ...picked.items.map((i) => ({ key: `d${i.id}`, name: `${i.name} · ${i.size}`, qty: i.quantity, total: i.lineTotal })),
+        ...picked.foodItems.map((f) => ({ key: `f${f.id}`, name: `${f.name}${f.portion ? ` · ${f.portion}` : ''}`, qty: f.quantity, total: f.lineTotal, food: true })),
+      ]
+    : [];
+  const line = (name, size, quantity, lineTotal) => ({ name, size, quantity, unitPrice: lineTotal / quantity, lineTotal });
+  // The bill as it would print; number and date are stamped on at issue.
+  const draft =
+    picked && previewOpen
+      ? toBarInvoice({
+          status: 'PREVIEW',
+          lodge,
+          tableLabel: picked.label,
+          customerName: customer,
+          customerPhone: picked.guestPhone,
+          items: [
+            ...picked.items.map((i) => line(i.name, i.size, i.quantity, i.lineTotal)),
+            ...picked.foodItems.map((f) => line(f.name, f.portion, f.quantity, f.lineTotal)),
+            ...extras.map((c) => line(c.label, '', 1, c.amount)),
+          ],
+          subtotal: gross,
+          discountAmount: off,
+          taxPercent,
+          taxAmount: tax,
+          total,
+          payments: noPay ? [] : lines.filter((l) => l.method).map((l) => ({ ...l, amount: Number(l.amount) })),
+          creditAmount: creditAmt,
+        })
+      : null;
 
-      <section className="bar-card bar-sticky" aria-label="Bill">
-        {bill && (
-          <div className="bar-success">
-            <Note kind="ok">✓ Bill {bill.billNumber} issued · {formatPrice(bill.total)}</Note>
-            <button type="button" className="bar-btn bar-btn--primary" onClick={() => printBarBill(bill, lodge?.name)}>Print bill</button>
+  return createPortal(
+    <div className="glass-backdrop billing-panel__backdrop" onClick={() => !busy && onClose()}>
+      <div className="glass-panel billing-panel__modal billing-steps" onClick={(e) => e.stopPropagation()}>
+        <div className="billing-steps__pane">
+          <div className="issue-bill__head">
+            <span className="issue-bill__icon" aria-hidden="true">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+                <path d="M14 3v5h5M9 13h6M9 17h4" />
+              </svg>
+            </span>
+            <div className="issue-bill__titles">
+              <h3>Issue Bill</h3>
+              <p>Review charges and collect payment</p>
+            </div>
+            <button type="button" className="bill-close" onClick={onClose} disabled={busy} aria-label="Close">×</button>
           </div>
-        )}
-        {note && !picked && !bill && <Note kind="ok">✓ {note}</Note>}
-        {!picked && !bill && <div className="bar-empty">Choose an order on the left to bill it.</div>}
-        {picked && (
-          <>
-            <div className="bar-card__head">
-              <h3 className="bar-card__title">{picked.label}</h3>
-              <span className="bar-chip bar-chip--brand">Bar</span>
-            </div>
-            <div>
-              {picked.items.map((i) => (
-                <div className="bar-receipt-line" key={`d${i.id}`}>
-                  <span>{i.name} · {i.size} × {i.quantity}</span>
-                  <b>{formatPrice(i.lineTotal)}</b>
-                </div>
-              ))}
-              {picked.foodItems.map((f) => (
-                <div className="bar-receipt-line" key={`f${f.id}`}>
-                  <span>{f.name}{f.portion ? ` · ${f.portion}` : ''} × {f.quantity} <span className="bar-chip bar-chip--brand">Food</span></span>
-                  <b>{formatPrice(f.lineTotal)}</b>
-                </div>
-              ))}
-              {extras.map((c, i) => (
-                <div className="bar-receipt-line" key={`x${i}`}>
-                  <span>{c.label}</span>
-                  <b>{formatPrice(c.amount)}</b>
-                </div>
-              ))}
-              <hr className="bar-rule" />
-              {drinksTotal > 0 && <div className="bar-receipt-line"><span>Drinks include tax ({taxPercent}%)</span><b>{formatPrice(tax)}</b></div>}
-              {foodTotal > 0 && <div className="bar-receipt-line"><span>Food total (GST added on the bill if registered)</span><b>{formatPrice(foodTotal)}</b></div>}
-              {off > 0 && <div className="bar-receipt-line"><span>Discount</span><b>-{formatPrice(off)}</b></div>}
-              <div className="bar-total"><span className="bar-strong">Total</span><b>{formatPrice(total)}</b></div>
-            </div>
-            {!toRoom && (
-              <>
-                <Field label="Customer name (optional)">
-                  <input value={customer} onChange={(e) => setCustomer(e.target.value)} />
-                </Field>
-                <ExtraChargesEditor rows={extraRows} onChange={changeExtras} />
-                <Field label="Discount (optional)">
-                  <input type="number" min="0" step="1" inputMode="decimal" placeholder="₹ 0" value={discount} onChange={(e) => changeDiscount(e.target.value)} />
-                </Field>
-                <div>
-                  <div className="bar-strong" style={{ fontSize: 12.5, marginBottom: 6 }}>Payment</div>
-                  {noPay ? (
-                    <div className="bar-muted">The whole bill goes on credit — nothing to collect now.</div>
-                  ) : (
-                    <PaymentLines lines={lines} onChange={setLines} idPrefix="bar" required />
-                  )}
-                  {Math.abs(diff) > 0.009 && (
-                    <div className="bar-muted" style={{ marginTop: 6 }}>
-                      {diff > 0 ? `${formatPrice(diff)} still to collect` : `${formatPrice(-diff)} over what is due now`}
+
+          {!tabs && !error && <PageLoader inline label="Loading" />}
+          {note && <Note kind="ok">✓ {note}</Note>}
+          {tabs && !picked && !note && <div className="form-banner form-banner--info">There is nothing left to bill on this order.</div>}
+          {error && !picked && <div className="form-banner form-banner--error">{error}</div>}
+
+          {picked && (
+            <>
+              <div className="form-section">
+                <div className="form-section__title">{picked.label}</div>
+                <div className="chart-list">
+                  {rows.map((r) => (
+                    <div className="chart-row" key={r.key}>
+                      <span className="chart-row__name">
+                        {r.name}
+                        <span className="chart-row__dates">{r.qty} × {formatPrice(r.total / r.qty)}{r.food ? ' · Food' : ''}</span>
+                      </span>
+                      <span className="chart-row__value">{formatPrice(r.total)}</span>
                     </div>
-                  )}
+                  ))}
+                </div>
+              </div>
+
+              <div className="form-section issue-bill__breakdown">
+                <div className="form-section__title">Bill breakdown</div>
+                <div className="sim-result">
+                  <div className="issue-bill__thead"><span>Description</span><span>Amount</span></div>
+                  {drinksTotal - extrasTotal > 0 && <div className="sim-result__line"><span>Drinks</span><span>{formatPrice(drinksTotal - extrasTotal)}</span></div>}
+                  {foodTotal > 0 && <div className="sim-result__line"><span>Food (GST added on the bill if registered)</span><span>{formatPrice(foodTotal)}</span></div>}
+                  {extras.map((c, i) => <div className="sim-result__line sim-result__line--part" key={`x${i}`}><span>{c.label}</span><span>{formatPrice(c.amount)}</span></div>)}
+                  {off > 0 && <div className="sim-result__line"><span>Discount</span><span>-{formatPrice(off)}</span></div>}
+                  {drinksTotal > 0 && <div className="sim-result__line"><span>Includes drinks tax ({taxPercent}%)</span><span>{formatPrice(tax)}</span></div>}
+                  <div className="bar-total"><span className="bar-strong">Total</span><b>{formatPrice(total)}</b></div>
+                </div>
+              </div>
+
+              {!toRoom && (
+                <div className="bar">
+                  <Field label="Customer name (optional)">
+                    <input value={customer} onChange={(e) => setCustomer(e.target.value)} />
+                  </Field>
+                  <ExtraChargesEditor rows={extraRows} onChange={changeExtras} />
+                  <Field label="Discount (optional)">
+                    <input type="number" min="0" step="1" inputMode="decimal" placeholder="₹ 0" value={discount} onChange={(e) => changeDiscount(e.target.value)} />
+                  </Field>
+                {/* Pay later first, as in room billing: what goes on credit sets what is left to collect. */}
+                <div className="bar-pay-box">
                   <CreditSection value={credit} onChange={changeCredit} due={total} token={token} idPrefix="barCredit" prefillName={customer || picked.guestName || ''} prefillPhone={picked.guestPhone || ''} />
                 </div>
-              </>
-            )}
-            {error && <Note kind="error">{error}</Note>}
-            {toRoom ? (
-              // Posting to a room instead of billing here: no payment, no Issue bill.
-              <BarAddToRoom
-                primary
-                orderIds={picked.orderIds}
-                fixedRoom={picked.source === 'ROOM' && picked.roomId && picked.bookingId ? { roomId: picked.roomId, bookingId: picked.bookingId, roomNumber: String(picked.label).replace(/^Room\s*/, ''), guestName: picked.guestName } : null}
-                onCancel={() => setToRoom(false)}
-                onDone={(msg) => { setToRoom(false); setPicked(null); setBill(null); setNote(msg); reload(); }}
-              />
-            ) : (
-              <>
-                <button type="button" className="bar-btn bar-btn--block" onClick={() => setToRoom(true)}>Add to room bill instead</button>
-                <button type="button" className="bar-btn bar-btn--primary bar-btn--block" disabled={busy} onClick={issue}>
-                  {busy ? 'Issuing bill…' : `Issue bill · ${formatPrice(total)}`}
-                </button>
-              </>
-            )}
-          </>
-        )}
-        {error && !picked && <Note kind="error">{error}</Note>}
-      </section>
-    </div>
+                {/* Nothing to collect when it is all on credit; the credit box already says so. */}
+                {!noPay && (
+                  <div className="bar-pay-box">
+                    <div className="bar-strong">Payment collection · {formatPrice(payDue)}</div>
+                    <PaymentLines lines={lines} onChange={setLines} idPrefix="bar" required />
+                    {Math.abs(diff) > 0.009 && (
+                      <div className="bar-muted">
+                        {diff > 0 ? `${formatPrice(diff)} still to collect` : `${formatPrice(-diff)} over what is due now`}
+                      </div>
+                    )}
+                  </div>
+                )}
+                </div>
+              )}
+
+              {!toRoom && (
+                <details className="form-section--collapsible billing-panel__bill-preview" onToggle={(e) => setPreviewOpen(e.currentTarget.open)}>
+                  <summary>Preview bill</summary>
+                  {draft && (
+                    <>
+                      <p className="billing-panel__hint">The number and date are stamped on when it is issued. Food GST is worked out then too.</p>
+                      <div className="bill-print-target">
+                        <BillDocument invoice={draft} />
+                      </div>
+                    </>
+                  )}
+                </details>
+              )}
+
+              {error && <div className="form-banner form-banner--error">{error}</div>}
+              {toRoom ? (
+                // Posting to a room instead of billing here: no payment, no Issue bill.
+                <BarAddToRoom
+                  primary
+                  orderIds={picked.orderIds}
+                  fixedRoom={picked.source === 'ROOM' && picked.roomId && picked.bookingId ? { roomId: picked.roomId, bookingId: picked.bookingId, roomNumber: String(picked.label).replace(/^Room\s*/, ''), guestName: picked.guestName } : null}
+                  onCancel={() => setToRoom(false)}
+                  onDone={(msg) => { setToRoom(false); setPicked(null); setNote(msg); reload(); }}
+                />
+              ) : (
+                <div className="billing-panel__actions issue-bill__foot">
+                  <button type="button" className="btn-secondary" onClick={onClose} disabled={busy}>Cancel</button>
+                  <span className="issue-bill__foot-spacer" />
+                  <button type="button" className="btn-secondary" onClick={() => setToRoom(true)}>Add to room bill</button>
+                  <button type="button" className="btn-accent" disabled={busy} onClick={issue}>
+                    {busy ? 'Issuing…' : `Issue bill · ${formatPrice(total)}`}
+                  </button>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+    </div>,
+    document.body
   );
 }

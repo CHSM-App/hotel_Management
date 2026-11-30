@@ -1366,6 +1366,8 @@ class AdvanceReceipt {
   final String? lodgeName;
   final String? lodgePhone;
   final String? lodgeAddress;
+  final String? lodgeNameMr;
+  final String? lodgeAddressMr;
   final String? lodgeCity;
   final String? lodgeState;
   final String? lodgeLogoUrl;
@@ -1417,6 +1419,8 @@ class AdvanceReceipt {
     this.lodgeName,
     this.lodgePhone,
     this.lodgeAddress,
+    this.lodgeNameMr,
+    this.lodgeAddressMr,
     this.lodgeCity,
     this.lodgeState,
     this.lodgeLogoUrl,
@@ -1473,6 +1477,8 @@ class AdvanceReceipt {
     lodgeName: asStringOrNull(json['lodgeName']),
     lodgePhone: asStringOrNull(json['lodgePhone']),
     lodgeAddress: asStringOrNull(json['lodgeAddress']),
+    lodgeNameMr: asStringOrNull(json['lodgeNameMr']),
+    lodgeAddressMr: asStringOrNull(json['lodgeAddressMr']),
     lodgeCity: asStringOrNull(json['lodgeCity']),
     lodgeState: asStringOrNull(json['lodgeState']),
     lodgeLogoUrl: asStringOrNull(json['lodgeLogoUrl']),

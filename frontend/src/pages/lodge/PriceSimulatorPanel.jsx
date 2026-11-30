@@ -11,10 +11,13 @@ import './chartSections.css';
 import PageLoader from '../../components/PageLoader';
 import QtyStepper from '../../components/QtyStepper';
 import QuotationDocument from './QuotationDocument';
+import GuestFields from './QuoteGuestFields';
+import { QuoteSection, QuoteColumns, QuoteActions } from './QuoteBits';
 import { downloadPdf } from './billPaper';
 import { buildQuotationPdfBlob, imageAsDataUrl } from './quotationPdf';
+import { isIndianMobile } from './quotationKinds';
 
-const todayIso = () => new Date().toISOString().slice(0, 10);
+const todayIso = () => new Date().toLocaleDateString('en-CA');
 const BED_SIZE_LABEL = { SINGLE: 'Single', DOUBLE: 'Double', QUEEN: 'Queen', KING: 'King' };
 const BATHROOM_TYPE_LABEL = { ATTACHED: 'Attached bathroom', COMMON: 'Common bathroom' };
 
@@ -43,17 +46,6 @@ const formatDay = (iso) =>
     month: 'short',
     timeZone: 'UTC',
   });
-
-// An Indian mobile number as the desk would key or paste it — "+91 98765
-// 43210", "098765 43210" — brought down to its ten digits. Anything that is not
-// a digit never reaches the box.
-const toMobileDigits = (value) => {
-  let digits = value.replace(/\D/g, '');
-  if (digits.length > 10 && digits.startsWith('91')) digits = digits.slice(2);
-  else if (digits.length > 10 && digits.startsWith('0')) digits = digits.slice(1);
-  return digits.slice(0, 10);
-};
-const isIndianMobile = (digits) => /^[6-9]\d{9}$/.test(digits);
 
 const nightsLabel = (n) => `${n} night${n === 1 ? '' : 's'}`;
 
@@ -88,9 +80,6 @@ export default function PriceSimulatorPanel({ onSaved }) {
   // leaves the block out.
   const [guestName, setGuestName] = useState('');
   const [guestPhone, setGuestPhone] = useState('');
-  // The phone's message waits until the box has been left or Download pressed:
-  // "not a valid number" under every keystroke of a number being typed is noise.
-  const [phoneChecked, setPhoneChecked] = useState(false);
   const phoneInvalid = guestPhone !== '' && !isIndianMobile(guestPhone);
   // The sheet being photographed, while it is. Null the rest of the time, so
   // nothing is laid out offscreen for a button nobody has pressed.
@@ -157,6 +146,11 @@ export default function PriceSimulatorPanel({ onSaved }) {
     if (sim.from && nightsBetween(sim.from, sim.to) < 1) changeSim(sim, { to: addDays(sim.from, 1) });
   };
 
+  // Same wait for a typed past date.
+  const settleFrom = (sim) => {
+    if (sim.from && sim.from < todayIso()) changeFrom(sim, todayIso());
+  };
+
   const addSim = () => {
     const last = sims[sims.length - 1];
     setSims((list) => [...list, newSim(last.from, last.to)]);
@@ -174,11 +168,7 @@ export default function PriceSimulatorPanel({ onSaved }) {
 
   const saveQuotation = async (pricedSims, andSend = false) => {
     setSaveError('');
-    if (phoneInvalid) {
-      setPhoneChecked(true);
-      document.getElementById('simGuestPhone')?.focus({ preventScroll: true });
-      return;
-    }
+    if (phoneInvalid) return;
     setSaving(true);
     try {
       const saved = await apiPost(
@@ -207,15 +197,7 @@ export default function PriceSimulatorPanel({ onSaved }) {
 
   const downloadQuotation = async (quoteRooms, total) => {
     setPdfError('');
-    // Optional, but a number on the quotation has to be one the guest can be
-    // rung on.
-    if (phoneInvalid) {
-      setPhoneChecked(true);
-      const box = document.getElementById('simGuestPhone');
-      box?.focus({ preventScroll: true });
-      box?.scrollIntoView({ block: 'center', behavior: 'smooth' });
-      return;
-    }
+    if (phoneInvalid) return;
     setPreparingPdf(true);
     try {
       // The letterhead is the hotel's own record, read fresh so a profile
@@ -289,16 +271,9 @@ export default function PriceSimulatorPanel({ onSaved }) {
   const canDownload = priced.length > 0 && priced.length === chosen.length && !anySimulating;
   const takenByOthers = (sim) => new Set(sims.filter((s) => s.key !== sim.key && s.roomId).map((s) => s.roomId));
 
-  return (
-    <div className="price-chart price-sim">
-      {/* One room: the whole block stays in view while the cards scroll. With
-          several it would fill the screen, so it scrolls with the page. */}
-      <div className={`dash-card chart-section price-sim__top${many ? '' : ' price-sim__top--pinned'}`}>
-        <div className="chart-section__header">
-          <h3>Quotation</h3>
-          <span className="chart-section__hint">Price a stay line by line and download a quotation</span>
-        </div>
-
+  const main = (
+    <>
+      <QuoteSection title="Stay" hint="Which room, and for which nights.">
         {sims.map((sim, index) => {
           const nights = nightsBetween(sim.from, sim.to);
           const taken = takenByOthers(sim);
@@ -338,7 +313,9 @@ export default function PriceSimulatorPanel({ onSaved }) {
                     id={`simFrom-${sim.key}`}
                     type="date"
                     value={sim.from}
+                    min={todayIso()}
                     onChange={(e) => changeFrom(sim, e.target.value)}
+                    onBlur={() => settleFrom(sim)}
                   />
                 </div>
                 <div className="field">
@@ -399,20 +376,13 @@ export default function PriceSimulatorPanel({ onSaved }) {
           );
         })}
 
-        {/* After the last room's extras, so it is always the next thing below
-            whatever was just filled in. */}
         <button type="button" className="price-sim__add" onClick={addSim} disabled={sims.length >= rooms.length}>
           + Add another room
         </button>
-      </div>
+      </QuoteSection>
 
-      <div className="sim-cols">
-        <div className="dash-card sim-card">
-          <div className="sim-card__head">
-            <span className="sim-card__title">Room details</span>
-            {chosen.length > 1 && <span className="sim-card__count">{chosen.length} rooms</span>}
-          </div>
-          {chosen.length === 0 && <div className="sim-card__empty">Choose a room to see its details.</div>}
+      {chosen.length > 0 && (
+        <QuoteSection title="Room details">
           {chosen.map((sim) => {
             const room = roomOf(sim);
             return (
@@ -463,18 +433,21 @@ export default function PriceSimulatorPanel({ onSaved }) {
               </div>
             );
           })}
-        </div>
+        </QuoteSection>
+      )}
+    </>
+  );
 
-        <div className="dash-card sim-card">
-          <div className="sim-card__head">
-            <span className="sim-card__title">Price details</span>
-            {chosen.length > 1 && <span className="sim-card__count">{chosen.length} rooms</span>}
-          </div>
+  const side = (
+    <>
+      <QuoteSection title="Customer" hint="Shown under “Prepared for”. Both are optional.">
+        <GuestFields name={guestName} setName={setGuestName} phone={guestPhone} setPhone={setGuestPhone} />
+      </QuoteSection>
 
-          {chosen.length === 0 && (
-            <div className="sim-card__empty">Choose a room and the price for the stay appears here.</div>
-          )}
-
+      <QuoteSection title="Price">
+        {priced.length === 0 && !anySimulating && (
+          <div className="dash-state">Choose a room and the dates to see the price.</div>
+        )}
           {chosen.map((sim) => {
             const room = roomOf(sim);
             const { result } = sim;
@@ -542,97 +515,45 @@ export default function PriceSimulatorPanel({ onSaved }) {
             );
           })}
 
-          {priced.length > 0 && (
-            <div className={`sim-grand${anySimulating ? ' sim-result--stale' : ''}`}>
-              <span>
-                Total · {many ? `${priced.length} room${priced.length === 1 ? '' : 's'}` : nightsLabel(priced[0].result.nightCount)}
-              </span>
-              <strong>{formatPrice(grandTotal)}</strong>
-            </div>
-          )}
+        {priced.length > 0 && (
+          <div className={`quote-total${anySimulating ? ' sim-result--stale' : ''}`}>
+            <span>
+              Total · {many ? `${priced.length} room${priced.length === 1 ? '' : 's'}` : nightsLabel(priced[0].result.nightCount)}
+            </span>
+            <strong>{formatPrice(grandTotal)}</strong>
+          </div>
+        )}
+      </QuoteSection>
 
-          {priced.length > 0 && (
-            <div className="sim-quote">
-              <div className="sim-quote__title">
-                Quotation for <span>optional</span>
-              </div>
-              <div className="sim-quote__fields">
-                <div className="field">
-                  <label htmlFor="simGuestName">Guest name</label>
-                  <input
-                    id="simGuestName"
-                    type="text"
-                    autoComplete="off"
-                    maxLength={80}
-                    value={guestName}
-                    onChange={(e) => setGuestName(e.target.value)}
-                  />
-                </div>
-                <div className="field">
-                  <label htmlFor="simGuestPhone">Phone number</label>
-                  <input
-                    id="simGuestPhone"
-                    type="tel"
-                    inputMode="numeric"
-                    autoComplete="off"
-                    placeholder="10-digit mobile"
-                    value={guestPhone}
-                    aria-invalid={phoneChecked && phoneInvalid}
-                    aria-describedby={phoneChecked && phoneInvalid ? 'simGuestPhoneError' : undefined}
-                    onChange={(e) => setGuestPhone(toMobileDigits(e.target.value))}
-                    onBlur={() => setPhoneChecked(true)}
-                  />
-                  {phoneChecked && phoneInvalid && (
-                    <p className="field__error" id="simGuestPhoneError">
-                      Enter a valid 10-digit mobile number.
-                    </p>
-                  )}
-                </div>
-              </div>
-              <p className="sim-quote__hint">
-                {guestName.trim() || guestPhone.trim()
-                  ? 'Shown on the quotation under “Prepared for”.'
-                  : 'Left empty, the quotation has no “Prepared for” block.'}
-              </p>
-              {pdfError && <div className="form-banner form-banner--error">{pdfError}</div>}
-              {saveError && <div className="form-banner form-banner--error">{saveError}</div>}
-              <div className="sim-quote__actions">
-                {/* Keep it: stored on the server, active until the earliest
-                    check-in date, then it expires (see the Saved tab). */}
-                <button
-                  type="button"
-                  className="btn-secondary"
-                  disabled={!canDownload || saving}
-                  onClick={() => saveQuotation(priced)}
-                >
-                  {saving ? 'Saving…' : 'Save quotation'}
-                </button>
-                <button
-                  type="button"
-                  className="btn-whatsapp"
-                  disabled={!canDownload || saving}
-                  onClick={() => saveQuotation(priced, true)}
-                >
-                  Save &amp; send on WhatsApp
-                </button>
-                <button
-                  type="button"
-                  className="btn-accent"
-                  disabled={!canDownload || preparingPdf}
-                  onClick={() =>
-                    downloadQuotation(
-                      priced.map((s) => ({ room: roomOf(s), from: s.from, to: s.to, result: s.result })),
-                      grandTotal
-                    )
-                  }
-                >
-                  {preparingPdf ? 'Preparing…' : 'Download PDF'}
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
+      {pdfError && <div className="form-banner form-banner--error">{pdfError}</div>}
+      {saveError && <div className="form-banner form-banner--error">{saveError}</div>}
+      <QuoteActions
+        saving={saving}
+        disabled={!canDownload || phoneInvalid}
+        onSave={() => saveQuotation(priced)}
+        onSaveAndSend={() => saveQuotation(priced, true)}
+      />
+      <div className="quote-actions">
+        <button
+          type="button"
+          className="btn-secondary"
+          disabled={!canDownload || phoneInvalid || preparingPdf}
+          onClick={() =>
+            downloadQuotation(
+              priced.map((s) => ({ room: roomOf(s), from: s.from, to: s.to, result: s.result })),
+              grandTotal
+            )
+          }
+        >
+          {preparingPdf ? 'Preparing…' : 'Download PDF'}
+        </button>
       </div>
+    </>
+  );
+
+  return (
+    <div className="price-sim">
+      <QuoteColumns main={main} side={side} />
 
       {quoteDoc && (
         <div className="quote-pdf-source" aria-hidden="true">

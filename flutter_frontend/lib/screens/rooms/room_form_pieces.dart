@@ -562,7 +562,7 @@ class CategoryDropdown extends StatelessWidget {
     final options = categories.where((c) => c.isActive || c.id == selectedId).toList();
     return NeuPressed(
       hasError: hasError,
-      padding: const EdgeInsets.symmetric(horizontal: AppTheme.s12, vertical: 3),
+      padding: const EdgeInsets.symmetric(horizontal: AppTheme.s12, vertical: 6),
       child: Theme(
         data: Theme.of(context).copyWith(
           focusColor: AppTheme.accent.withValues(alpha: 0.1),
@@ -572,6 +572,8 @@ class CategoryDropdown extends StatelessWidget {
           child: DropdownButton<int>(
             value: selectedId,
             isExpanded: true,
+            // As OptionDropdown: the closed box is one line, not a 48px menu row.
+            isDense: true,
             itemHeight: null,
             dropdownColor: AppTheme.card,
             borderRadius: BorderRadius.circular(AppTheme.rMedium),

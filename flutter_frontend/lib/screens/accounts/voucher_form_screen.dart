@@ -5,6 +5,7 @@ import '../../core/network/api_error_message.dart';
 import '../../core/network/dio_provider.dart';
 import '../../domain/models/accounts.dart';
 import '../../domain/models/expense.dart' show kPaymentMethods, kPaymentMethodLabel;
+import '../../widgets/app_dialog.dart';
 import '../../widgets/compact_date_picker.dart';
 import '../../widgets/form_grid.dart';
 import '../../widgets/format.dart';
@@ -20,8 +21,12 @@ const _saleCategories = {
   'BAR': 'Bar',
   'OTHER': 'Other',
 };
-const _receiptCategories = ['Customer payment', 'Owner deposit', 'Other'];
-const _paymentCategories = ['Supplier payment', 'Owner withdrawal', 'Other'];
+// No "Customer payment": a customer paying a credit balance is recorded under
+// Credit, which also reduces what they owe.
+const _receiptCategories = ['Owner deposit', 'Other'];
+// No "Supplier payment": a supplier bill is entered and paid under Expenses, so
+// it is counted once and reaches Profit & Loss.
+const _paymentCategories = ['Owner withdrawal', 'Other'];
 
 /// A sale left unpaid has no payment method; the dropdown needs a key for it.
 const _onCredit = 'CREDIT';
@@ -60,8 +65,15 @@ class _VoucherFormScreenState extends ConsumerState<VoucherFormScreen> {
   List<String> get _categoryKeys => _isSale
       ? _saleCategories.keys.toList()
       : widget.type == 'RECEIPT'
-          ? _receiptCategories
-          : _paymentCategories;
+          // An older voucher keeps the category it was saved with.
+          ? [
+              ..._receiptCategories,
+              if (widget.voucher != null && !_receiptCategories.contains(widget.voucher!.category)) widget.voucher!.category,
+            ]
+          : [
+              ..._paymentCategories,
+              if (widget.voucher != null && !_paymentCategories.contains(widget.voucher!.category)) widget.voucher!.category,
+            ];
 
   Map<String, String> get _categoryLabels => {for (final k in _categoryKeys) k: _saleCategories[k] ?? k};
 
@@ -128,6 +140,12 @@ class _VoucherFormScreenState extends ConsumerState<VoucherFormScreen> {
       setState(() => _error = 'Enter an amount above zero.');
       return;
     }
+    final taxText = _tax.text.trim();
+    final tax = taxText.isEmpty ? null : num.tryParse(taxText);
+    if (_isSale && taxText.isNotEmpty && (tax == null || tax < 0 || tax > amount)) {
+      setState(() => _error = 'GST must be a number from 0 up to the amount.');
+      return;
+    }
     final method = _method == _onCredit ? null : _method;
     final body = {
       'type': widget.type,
@@ -136,7 +154,7 @@ class _VoucherFormScreenState extends ConsumerState<VoucherFormScreen> {
       'partyName': _party.text.trim(),
       'description': _description.text.trim(),
       'amount': amount,
-      if (_isSale && _tax.text.trim().isNotEmpty) 'taxAmount': num.tryParse(_tax.text.trim()) ?? 0,
+      if (_isSale && tax != null) 'taxAmount': tax,
       if (method != null) 'paymentMethod': method,
       'referenceNumber': _reference.text.trim(),
     };
@@ -160,6 +178,11 @@ class _VoucherFormScreenState extends ConsumerState<VoucherFormScreen> {
         });
       }
     }
+  }
+
+  Future<void> _receive() async {
+    final saved = await showAppDialog<bool>(context, builder: (_) => _ReceiveDialog(voucher: widget.voucher!));
+    if (saved == true && mounted) Navigator.of(context).pop(true);
   }
 
   Future<void> _cancelVoucher() async {
@@ -214,7 +237,10 @@ class _VoucherFormScreenState extends ConsumerState<VoucherFormScreen> {
   @override
   Widget build(BuildContext context) {
     final g = AppTheme.gutter(context);
-    final modeKeys = [if (_isSale) _onCredit, ...kPaymentMethods];
+    // A sale left on credit is paid through Receive payment, never by editing it,
+    // so the money is dated the day it came in.
+    final creditSale = widget.voucher?.soldOnCredit ?? false;
+    final modeKeys = creditSale ? [_onCredit] : [if (_isSale) _onCredit, ...kPaymentMethods];
     final modeLabels = {_onCredit: 'On credit (not paid yet)', ...kPaymentMethodLabel};
     return Scaffold(
       appBar: AppBar(title: Text(_title)),
@@ -296,6 +322,28 @@ class _VoucherFormScreenState extends ConsumerState<VoucherFormScreen> {
                   ],
                 ),
               ),
+              if (widget.voucher?.awaitingPayment ?? false) ...[
+                const SizedBox(height: AppTheme.s12),
+                NeuButton(primary: true, onPressed: _saving ? null : _receive, child: const Text('Receive payment')),
+              ],
+              if (widget.voucher?.paidDate != null) ...[
+                const SizedBox(height: AppTheme.s12),
+                Text(
+                  'Payment received on ${formatDate(DateTime.tryParse(widget.voucher!.paidDate!))} by '
+                  '${kPaymentMethodLabel[widget.voucher!.paidMethod] ?? widget.voucher!.paidMethod ?? ''}.',
+                ),
+              ],
+              if (widget.voucher?.history.isNotEmpty ?? false) ...[
+                const SizedBox(height: AppTheme.s12),
+                const Text('Earlier versions', style: TextStyle(fontWeight: FontWeight.w700)),
+                for (final h in widget.voucher!.history)
+                  Text(
+                    'Changed ${formatDate(DateTime.tryParse(h.changedAt)?.toLocal())}: was '
+                    '${formatPrice(h.amount)} · ${h.category}${h.partyName.isEmpty ? '' : ' · ${h.partyName}'} · '
+                    'dated ${formatDate(DateTime.tryParse(h.date))}',
+                    style: const TextStyle(fontSize: 13, color: AppTheme.muted),
+                  ),
+              ],
               const SizedBox(height: AppTheme.s16),
               FormActions(
                 saveChild: Text(_saving ? 'Saving…' : 'Save'),
@@ -317,6 +365,110 @@ class _VoucherFormScreenState extends ConsumerState<VoucherFormScreen> {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// The money for a credit sale arriving: the day, the mode and a reference.
+class _ReceiveDialog extends ConsumerStatefulWidget {
+  final AccountVoucher voucher;
+
+  const _ReceiveDialog({required this.voucher});
+
+  @override
+  ConsumerState<_ReceiveDialog> createState() => _ReceiveDialogState();
+}
+
+class _ReceiveDialogState extends ConsumerState<_ReceiveDialog> {
+  final _reference = TextEditingController();
+  final _dateText = TextEditingController(text: formatDate(DateTime.now()));
+  DateTime _date = DateTime.now();
+  String _method = 'CASH';
+  bool _busy = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _reference.dispose();
+    _dateText.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await ref.read(apiServiceProvider).receiveAccountVoucher(widget.voucher.id, {
+        'paidDate': _iso(_date),
+        'paymentMethod': _method,
+        'referenceNumber': _reference.text.trim(),
+      });
+      if (mounted) Navigator.of(context).pop(true);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _error = apiErrorMessage(e);
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.all(AppTheme.s16),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Receive ${formatPrice(widget.voucher.amount)}',
+            style: const TextStyle(color: AppTheme.heading, fontSize: 18, fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: AppTheme.s12),
+          NeuField(
+            dense: true,
+            controller: _dateText,
+            label: 'Date received',
+            readOnly: true,
+            onTap: () async {
+              final picked = await showAppDatePicker(
+                context: context,
+                initialDate: _date,
+                firstDate: DateTime.tryParse(widget.voucher.date) ?? DateTime(_date.year - 5),
+                lastDate: DateTime.now(),
+              );
+              if (picked != null) {
+                setState(() {
+                  _date = picked;
+                  _dateText.text = formatDate(picked);
+                });
+              }
+            },
+          ),
+          const SizedBox(height: AppTheme.s12),
+          const RequiredLabel('Paid by'),
+          const SizedBox(height: AppTheme.s8),
+          OptionDropdown(
+            values: kPaymentMethods,
+            labels: kPaymentMethodLabel,
+            selected: _method,
+            onSelect: (v) => setState(() => _method = v),
+          ),
+          const SizedBox(height: AppTheme.s12),
+          NeuField(dense: true, controller: _reference, label: 'Reference number (optional)'),
+          if (_error != null) ...[const SizedBox(height: AppTheme.s12), AccBanner(_error!)],
+          const SizedBox(height: AppTheme.s16),
+          FormActions(
+            saveChild: Text(_busy ? 'Saving…' : 'Receive'),
+            onSave: _busy ? null : _save,
+            onCancel: _busy ? null : () => Navigator.pop(context, false),
+          ),
+        ],
       ),
     );
   }

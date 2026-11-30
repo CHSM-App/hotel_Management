@@ -7,13 +7,23 @@ import '../../widgets/adaptive_grid.dart';
 import '../../widgets/format.dart';
 import '../theme.dart';
 import 'report_widgets.dart';
+import 'sales_by_section.dart';
 
 const _kPaymentMethodLabel = <String, String>{
   'CASH': 'Cash',
   'UPI': 'UPI',
   'CARD': 'Card',
   'UNRECORDED': 'Other',
+  'ADVANCE': 'Paid by earlier advance',
   'CREDIT': 'On credit',
+};
+
+const _kSectionColor = <String, Color>{
+  'ROOM': AppTheme.accent,
+  'RESTAURANT': AppTheme.vacant,
+  'BAR': Color(0xFF7A5FD1),
+  'EVENT': AppTheme.checkout,
+  'OTHER': AppTheme.draft,
 };
 
 /// Reports > Overview — the leftmost/default tab on the web, where
@@ -60,46 +70,26 @@ class OverviewReportPanel extends ConsumerWidget {
     final hasEvents = lodge?.hasEvents ?? events != null;
     final servesFood = lodge?.servesFood ?? foodOrders != null;
 
-    // Revenue actually billed this period, by stream — a cancellation
-    // charge is real, settled income on a booking that otherwise
-    // contributes nothing here, so it's folded into rooms on its own.
-    final stayRevenue = bookings.summary.billedAmount;
+    // One basis for the headline, the mix, the trend and the comparison: every
+    // bill dated in the period, tax included, after discounts.
+    final sales = analytics.salesByStream;
+    final totalRevenue = sales.totalBilled;
+    final priorTotal = analytics.priorSalesByStream.totalBilled;
     final cancellationChargesKept = bookings.summary.cancellationChargesKept;
-    final roomsBilled = stayRevenue + cancellationChargesKept;
-    final roomsUnbilled = bookings.summary.unbilledValue;
 
-    num eventsBilled = 0;
     num eventsUnbilled = 0;
     if (hasEvents && events != null) {
       for (final ev in events.events) {
-        if (ev.status == 'CANCELLED') continue;
-        if (ev.invoiceNumber != null) {
-          eventsBilled += ev.totalAmount;
-        } else {
-          eventsUnbilled += ev.totalAmount;
-        }
+        if (ev.status == 'CANCELLED' || ev.status == 'DRAFT' || ev.invoiceNumber != null) continue;
+        eventsUnbilled += ev.totalAmount;
       }
     }
-
-    final foodBilled = servesFood ? (foodOrders?.summary.billedValue ?? 0) : 0;
     final foodUnbilled = servesFood ? (foodOrders?.summary.unbilledDeliveredValue ?? 0) : 0;
-
-    final totalRevenue = roomsBilled + eventsBilled + foodBilled;
-    final totalUnbilled = roomsUnbilled + eventsUnbilled + foodUnbilled;
-
-    final priorTotal = analytics.priorPeriod.dailyTrend.fold<num>(0, (sum, d) => sum + d.totalRevenue);
-    final currentTrendTotal = analytics.dailyTrend.fold<num>(0, (sum, d) => sum + d.totalRevenue);
-
-    final adr = bookings.summary.roomNights > 0 ? stayRevenue / bookings.summary.roomNights : 0;
-    final periodDays = analytics.dailyTrend.length;
-    final revpar = occupancy.totalRooms > 0 && periodDays > 0
-        ? stayRevenue / (occupancy.totalRooms * periodDays)
-        : 0;
+    final totalUnbilled = bookings.summary.unbilledValue + eventsUnbilled + foodUnbilled;
 
     final revenueMixSlices = [
-      DonutSlice(label: 'Rooms', value: roomsBilled, color: AppTheme.accent),
-      if (hasEvents) DonutSlice(label: 'Events & functions', value: eventsBilled, color: AppTheme.checkout),
-      if (servesFood) DonutSlice(label: 'Food', value: foodBilled, color: AppTheme.vacant),
+      for (final r in sales.active)
+        if (r.billed > 0) DonutSlice(label: r.label, value: r.billed, color: _kSectionColor[r.stream] ?? AppTheme.muted),
     ];
 
     final categoryBars = [
@@ -114,6 +104,7 @@ class OverviewReportPanel extends ConsumerWidget {
       'UPI': AppTheme.accent,
       'CARD': AppTheme.checkout,
       'UNRECORDED': AppTheme.muted,
+      'ADVANCE': Color(0xFF2FA0A0),
       'CREDIT': AppTheme.warningInk,
     };
     final paymentSlices = [
@@ -138,23 +129,23 @@ class OverviewReportPanel extends ConsumerWidget {
         ),
       );
     }
-    if (priorTotal > 0 && currentTrendTotal > priorTotal) {
-      final pct = ((currentTrendTotal - priorTotal) / priorTotal * 100).round();
+    if (priorTotal > 0 && totalRevenue > priorTotal) {
+      final pct = ((totalRevenue - priorTotal) / priorTotal * 100).round();
       insights.add(
         ReportInsight(
           tone: 'good',
-          title: 'Revenue up $pct% on the prior period',
-          body: '${formatPrice(currentTrendTotal)} billed this period against ${formatPrice(priorTotal)} '
+          title: 'Billed sales up $pct% on the prior period',
+          body: '${formatPrice(totalRevenue)} billed this period against ${formatPrice(priorTotal)} '
               'in the one before it.',
         ),
       );
-    } else if (priorTotal > 0 && currentTrendTotal < priorTotal) {
-      final pct = ((priorTotal - currentTrendTotal) / priorTotal * 100).round();
+    } else if (priorTotal > 0 && totalRevenue < priorTotal) {
+      final pct = ((priorTotal - totalRevenue) / priorTotal * 100).round();
       insights.add(
         ReportInsight(
           tone: 'info',
-          title: 'Revenue down $pct% on the prior period',
-          body: '${formatPrice(currentTrendTotal)} billed this period against ${formatPrice(priorTotal)} '
+          title: 'Billed sales down $pct% on the prior period',
+          body: '${formatPrice(totalRevenue)} billed this period against ${formatPrice(priorTotal)} '
               'in the one before it.',
         ),
       );
@@ -165,7 +156,7 @@ class OverviewReportPanel extends ConsumerWidget {
         ReportInsight(
           tone: 'info',
           title: "${top.guestName ?? 'A guest'} is this period's top guest",
-          body: '${formatPrice(top.totalSpend)} across ${top.bookingCount} '
+          body: '${formatPrice(top.totalSpend)} booked value across ${top.bookingCount} '
               '${top.bookingCount == 1 ? 'stay' : 'stays'}.',
         ),
       );
@@ -182,10 +173,12 @@ class OverviewReportPanel extends ConsumerWidget {
         KpiRow(
           items: [
             KpiCardData(
-              label: 'Revenue billed',
+              label: 'Total billed sales',
               value: formatPrice(totalRevenue),
-              delta: ReportDeltaBadge(current: currentTrendTotal, prior: priorTotal, light: true),
-              sub: 'Rooms + functions + food · billed only',
+              delta: ReportDeltaBadge(current: totalRevenue, prior: priorTotal, light: true),
+              sub: cancellationChargesKept > 0
+                  ? 'All bills, tax included · plus ${formatPrice(cancellationChargesKept)} cancellation charges'
+                  : 'All bills by bill date, tax included',
               primary: true,
             ),
             KpiCardData(
@@ -195,8 +188,8 @@ class OverviewReportPanel extends ConsumerWidget {
             ),
             KpiCardData(
               label: 'Avg. daily rate',
-              value: formatPrice(adr),
-              sub: 'RevPAR ${formatPrice(revpar)}',
+              value: formatPrice(analytics.adr),
+              sub: 'RevPAR ${formatPrice(analytics.revpar)} · room only, no tax',
             ),
             KpiCardData(
               label: 'Not yet billed',
@@ -205,10 +198,12 @@ class OverviewReportPanel extends ConsumerWidget {
             ),
           ],
         ),
+        const SizedBox(height: AppTheme.s16),
+        SalesBySection(sales: sales),
         if (dailyValues.isNotEmpty) ...[
           const SizedBox(height: AppTheme.s16),
           ReportTrendChart(
-            title: 'Daily revenue',
+            title: 'Daily billed sales',
             values: dailyValues,
             priorValues: priorValues.isEmpty ? null : priorValues,
             showComparison: priorValues.isNotEmpty,
@@ -228,14 +223,14 @@ class OverviewReportPanel extends ConsumerWidget {
           final charts = <Widget>[
             if (totalRevenue > 0)
               ReportDonut(
-                title: 'Revenue mix',
-                centerLabel: formatPrice(totalRevenue),
+                title: 'Sales mix by section',
+                centerLabel: formatPrice(sales.totals.billed),
                 centerSub: 'this period',
                 formatValue: formatPrice,
                 slices: revenueMixSlices,
               ),
             if (categoryBars.isNotEmpty)
-              ReportBarList(title: 'Revenue by room category', rows: categoryBars, formatValue: formatPrice),
+              ReportBarList(title: 'Room sales by category', rows: categoryBars, formatValue: formatPrice),
             if (hasEvents && functionTypeBars.isNotEmpty)
               ReportBarList(
                 title: 'Top function types',
@@ -244,7 +239,7 @@ class OverviewReportPanel extends ConsumerWidget {
                 formatValue: formatPrice,
               ),
             if (paymentSlices.isNotEmpty)
-              ReportPaymentMix(title: 'Payment mix', slices: paymentSlices, formatValue: formatPrice),
+              ReportPaymentMix(title: 'How these bills were settled', slices: paymentSlices, formatValue: formatPrice),
           ];
           if (AppTheme.isPhone(context)) {
             return [

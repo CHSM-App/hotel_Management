@@ -14,6 +14,8 @@ class LedgerEntry {
   final num taxable;
   final num cgst;
   final num sgst;
+  final num nonGst; // liquor / drinks outside GST
+  final num roundOff; // taxable + nonGst + tax + roundOff = amount
   final String? direction; // IN | OUT, money ledger only
   final String? mode;
   final List<String> modes; // sales ledger: every way the bill was paid
@@ -38,6 +40,8 @@ class LedgerEntry {
     this.taxable = 0,
     this.cgst = 0,
     this.sgst = 0,
+    this.nonGst = 0,
+    this.roundOff = 0,
     this.direction,
     this.mode,
     this.modes = const [],
@@ -63,6 +67,8 @@ class LedgerEntry {
     taxable: asNum(json['taxable']),
     cgst: asNum(json['cgst']),
     sgst: asNum(json['sgst']),
+    nonGst: asNum(json['nonGst']),
+    roundOff: asNum(json['roundOff']),
     direction: asStringOrNull(json['direction']),
     mode: asStringOrNull(json['mode']),
     modes: (json['modes'] as List? ?? []).map((m) => m.toString()).toList(),
@@ -166,6 +172,9 @@ class AccountVoucher {
   final String? paymentMethod; // null = a sale left on credit
   final String referenceNumber;
   final String status;
+  final String? paidDate; // a credit sale received later
+  final String? paidMethod;
+  final List<VoucherVersion> history; // what it said before each edit
 
   const AccountVoucher({
     required this.id,
@@ -180,7 +189,16 @@ class AccountVoucher {
     this.paymentMethod,
     this.referenceNumber = '',
     this.status = 'ACTIVE',
+    this.paidDate,
+    this.paidMethod,
+    this.history = const [],
   });
+
+  /// A sale left on credit with nothing received yet.
+  bool get awaitingPayment => type == 'SALE' && paymentMethod == null && paidDate == null && status == 'ACTIVE';
+
+  /// A sale that was left on credit, whether or not it has been received since.
+  bool get soldOnCredit => type == 'SALE' && paymentMethod == null;
 
   factory AccountVoucher.fromJson(Map<String, dynamic> json) => AccountVoucher(
     id: asInt(json['id']),
@@ -195,6 +213,88 @@ class AccountVoucher {
     paymentMethod: asStringOrNull(json['paymentMethod']),
     referenceNumber: asStringOrNull(json['referenceNumber']) ?? '',
     status: asStringOrNull(json['status']) ?? 'ACTIVE',
+    paidDate: asStringOrNull(json['paidDate']),
+    paidMethod: asStringOrNull(json['paidMethod']),
+    history: (json['history'] as List? ?? const [])
+        .map((e) => VoucherVersion.fromJson(e as Map<String, dynamic>))
+        .toList(),
+  );
+}
+
+/// One earlier version of an edited voucher.
+class VoucherVersion {
+  final String changedAt;
+  final String date;
+  final num amount;
+  final String partyName;
+  final String category;
+
+  const VoucherVersion({this.changedAt = '', this.date = '', this.amount = 0, this.partyName = '', this.category = ''});
+
+  factory VoucherVersion.fromJson(Map<String, dynamic> json) => VoucherVersion(
+    changedAt: asStringOrNull(json['changedAt']) ?? '',
+    date: asStringOrNull(json['date']) ?? '',
+    amount: asNum(json['amount']),
+    partyName: asStringOrNull(json['partyName']) ?? '',
+    category: asStringOrNull(json['category']) ?? '',
+  );
+}
+
+/// Something still open: an unpaid expense or an unreceived manual sale.
+class DueItem {
+  final int id;
+  final String kind; // INVOICE | BAR for money owed on a bill
+  final String date;
+  final String? party;
+  final String description;
+  final num due;
+
+  const DueItem({this.id = 0, this.kind = '', this.date = '', this.party, this.description = '', this.due = 0});
+
+  factory DueItem.fromJson(Map<String, dynamic> json) => DueItem(
+    id: asInt(json['id']),
+    kind: asStringOrNull(json['kind']) ?? '',
+    date: asStringOrNull(json['date']) ?? '',
+    party: asStringOrNull(json['party']),
+    description: asStringOrNull(json['description']) ?? '',
+    due: asNum(json['due']),
+  );
+}
+
+class DueGroup {
+  final num total;
+  final List<DueItem> items;
+
+  const DueGroup({this.total = 0, this.items = const []});
+
+  factory DueGroup.fromJson(Map<String, dynamic>? json) => DueGroup(
+    total: asNum(json?['total']),
+    items: (json?['items'] as List? ?? const []).map((e) => DueItem.fromJson(e as Map<String, dynamic>)).toList(),
+  );
+}
+
+/// Everything open, whatever its date: GET /accounts/dues.
+class AccountDues {
+  final DueGroup payables;
+  final DueGroup manualReceivables;
+  final DueGroup incomeReceivables; // other income not fully received
+  final DueGroup refundsDue; // owed back to guests on bills
+  final DueGroup billShortfalls; // still to collect on bills already raised
+
+  const AccountDues({
+    required this.payables,
+    required this.manualReceivables,
+    this.incomeReceivables = const DueGroup(),
+    this.refundsDue = const DueGroup(),
+    this.billShortfalls = const DueGroup(),
+  });
+
+  factory AccountDues.fromJson(Map<String, dynamic> json) => AccountDues(
+    payables: DueGroup.fromJson(json['payables'] as Map<String, dynamic>?),
+    manualReceivables: DueGroup.fromJson(json['manualReceivables'] as Map<String, dynamic>?),
+    incomeReceivables: DueGroup.fromJson(json['incomeReceivables'] as Map<String, dynamic>?),
+    refundsDue: DueGroup.fromJson(json['refundsDue'] as Map<String, dynamic>?),
+    billShortfalls: DueGroup.fromJson(json['billShortfalls'] as Map<String, dynamic>?),
   );
 }
 

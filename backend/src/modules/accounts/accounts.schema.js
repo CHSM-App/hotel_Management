@@ -1,5 +1,5 @@
 const { z } = require('zod');
-const { MODES, SALE_CATEGORIES } = require('./accounts.logic');
+const { MODES, SALE_CATEGORIES, blockedCategory } = require('./accounts.logic');
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use a date like 2026-03-31.');
 
@@ -50,14 +50,42 @@ function checkVoucher(v, ctx) {
   }
 }
 
-const createVoucherSchema = z
+const updateVoucherSchema = z
   .object({ type: z.enum(['SALE', 'RECEIPT', 'PAYMENT']), ...voucherFields })
   .superRefine(checkVoucher);
 
-const updateVoucherSchema = createVoucherSchema;
+// A new voucher may not record what belongs to Credit or Expenses (see
+// accounts.logic blockedCategory). Old vouchers can still be edited.
+const createVoucherSchema = updateVoucherSchema.superRefine((v, ctx) => {
+  const message = blockedCategory(v.type, v.category);
+  if (message) ctx.addIssue({ code: 'custom', path: ['category'], message });
+});
+
+// Money received later against a sale voucher left on credit (the whole amount).
+const receiveVoucherSchema = z.object({
+  paidDate: voucherFields.date,
+  paymentMethod: z.enum(MODES, { errorMap: () => ({ message: 'Choose how it was paid.' }) }),
+  referenceNumber: z.string().trim().max(80).optional().default(''),
+});
 
 const cancelVoucherSchema = z.object({
   reason: z.string().trim().min(1, 'Say why this voucher is cancelled.').max(200),
 });
 
-module.exports = { rangeQuery, createVoucherSchema, updateVoucherSchema, cancelVoucherSchema, todayIst };
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use a date like 2026-03-31.');
+const pastDay = day.refine((d) => d <= todayIst(), 'This cannot be dated in the future.');
+
+// Money paid back to, or collected from, a guest on a bill.
+const guestPaymentSchema = z.object({
+  kind: z.enum(['INVOICE', 'BAR']),
+  billId: z.coerce.number().int().positive(),
+  amount: z.coerce.number().positive('Enter an amount above zero.').max(99999999),
+  paymentMethod: z.enum(MODES, { errorMap: () => ({ message: 'Choose how it was paid.' }) }),
+  referenceNumber: z.string().trim().max(80).optional().default(''),
+  date: pastDay,
+  note: z.string().trim().max(200).optional().default(''),
+});
+
+const lockSchema = z.object({ lockedUntil: pastDay.nullable() });
+
+module.exports = { guestPaymentSchema, lockSchema, rangeQuery, createVoucherSchema, updateVoucherSchema, cancelVoucherSchema, receiveVoucherSchema, todayIst };

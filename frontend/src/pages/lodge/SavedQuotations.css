@@ -52,7 +52,6 @@
 }
 
 .saved-quotes__new:focus-visible,
-.saved-quotes__filter:focus-visible,
 .saved-quotes__head:focus-visible {
   outline: 3px solid var(--brand-wash-edge);
   outline-offset: 2px;
@@ -60,44 +59,68 @@
 
 .saved-quotes__bar {
   display: flex;
-  flex-direction: column;
+  flex-wrap: wrap;
+  align-items: flex-end;
   gap: 12px;
   margin-bottom: 14px;
+  padding: 16px;
+}
+
+.saved-quotes__bar input,
+.saved-quotes__bar select {
+  width: 100%;
+  min-width: 0;
+  height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background-color: #fff;
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
 }
 
 .saved-quotes__bar input {
-  width: 100%;
-  min-width: 0;
+  flex: 1 1 260px;
+  width: auto;
 }
 
-.saved-quotes__chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 24px;
-}
-
-.saved-quotes__filters {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.saved-quotes__filter {
-  min-height: 36px;
-  padding: 0 16px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: #fff;
-  color: var(--text);
+.saved-quotes__bar select {
   font-weight: 600;
-  font-size: 13px;
   cursor: pointer;
 }
 
-.saved-quotes__filter--on {
-  background: var(--brand);
-  border-color: var(--brand);
-  color: #fff;
+.saved-quotes__bar input:focus-visible,
+.saved-quotes__bar select:focus-visible {
+  outline: 3px solid var(--brand-wash-edge);
+  outline-offset: 1px;
+}
+
+.saved-quotes__select {
+  display: flex;
+  flex: 0 0 180px;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.saved-quotes__label {
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+/* Phone: search takes its own line, the two dropdowns share the next. */
+@media (max-width: 600px) {
+  .saved-quotes__bar input {
+    flex-basis: 100%;
+  }
+
+  .saved-quotes__select {
+    flex: 1 1 0;
+  }
 }
 
 .saved-quotes__count {
@@ -152,8 +175,57 @@
   box-shadow: var(--shadow-raised);
 }
 
-.saved-quotes__card--open {
-  grid-column: 1 / -1;
+/* Below ConfirmDialog (200), which opens on top of this. */
+.saved-quotes__backdrop {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  z-index: 150;
+}
+
+.saved-quotes__modal {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 640px;
+  max-height: 90vh;
+  overflow: hidden;
+}
+
+.saved-quotes__modal-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 16px 12px;
+}
+
+.saved-quotes__modal-head h3 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.saved-quotes__modal-head small {
+  color: var(--text-muted);
+}
+
+.saved-quotes__close {
+  flex: 0 0 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 24px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.saved-quotes__close:hover {
+  background: var(--brand-wash);
 }
 
 .saved-quotes__card--expired .saved-quotes__head {
@@ -283,6 +355,7 @@
 
 /* ── Opened card ───────────────────────────────────────────────────────── */
 .saved-quotes__body {
+  overflow-y: auto;
   padding: 4px 16px 16px;
   border-top: 1px solid var(--border);
 }
@@ -342,17 +415,55 @@
   font-size: 17px;
 }
 
+/* A dialog footer: Delete sits apart on the left, the main action ends the row. */
 .saved-quotes__actions {
   display: flex;
   flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 8px;
   margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
 }
 
-.saved-quotes__delete {
-  margin-left: auto;
+.saved-quotes__actions > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 40px;
+  min-height: 40px;
+  margin: 0;
+  padding: 0 14px;
+  border-radius: 10px;
+  box-shadow: none;
+  font-size: 13.5px;
+  white-space: nowrap;
+}
+
+.saved-quotes__actions > .btn-secondary {
+  border: 1px solid var(--border);
+}
+
+.saved-quotes__actions > .saved-quotes__delete {
+  margin-right: auto;
+  border-color: transparent;
   color: var(--danger);
+}
+
+.saved-quotes__actions > .saved-quotes__delete:hover:not(:disabled) {
   border-color: var(--danger);
+}
+
+/* Phone: stacked, main action on top and Delete last. */
+@media (max-width: 560px) {
+  .saved-quotes__actions {
+    flex-direction: column-reverse;
+  }
+
+  .saved-quotes__actions > button {
+    flex: 0 0 auto;
+    width: 100%;
+  }
 }
 
 /* WhatsApp's own green, outlined, so it reads as "send" without out-shouting
@@ -459,6 +570,10 @@
   top: 12px;
 }
 
+.quote-section {
+  padding: 16px;
+}
+
 .quote-section header h3 {
   margin: 0;
   font-size: 15px;
@@ -482,6 +597,8 @@
 }
 
 .quote-actions button {
+  justify-content: center;
+  text-align: center;
   width: 100%;
   min-height: 44px;
   border-radius: 999px;

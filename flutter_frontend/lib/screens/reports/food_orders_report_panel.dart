@@ -7,6 +7,7 @@ import '../../widgets/format.dart';
 import '../../widgets/neu.dart';
 import '../theme.dart';
 import 'item_sales_table.dart';
+import 'report_insights.dart';
 import 'report_widgets.dart';
 
 /// Food orders register — mirrors the web's Reports > Food orders tab.
@@ -42,29 +43,15 @@ class _Loaded extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = report.summary;
-    final topItemRows = [
-      for (final item in analytics?.topFoodItems ?? const <TopFoodItem>[])
-        (item.itemName, '${item.quantity.round()} order${item.quantity.round() == 1 ? '' : 's'}', formatPrice(item.revenue)),
+    final ranked = sellers(report.byItem);
+    List<(String, String, String)> rank(List<FoodItemSale> items) => [
+      for (final i in items)
+        (i.portion.isEmpty ? i.name : '${i.name} (${i.portion})', '${i.quantity} sold', formatPrice(i.amount)),
     ];
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (analytics != null) ...[
-          ReportHourlyBars(title: 'Orders by hour of day', hours: analytics!.ordersByHour),
-          const SizedBox(height: AppTheme.s16),
-          ReportBilledRing(
-            title: 'Billed vs. unbilled',
-            billedValue: s.billedValue,
-            deliveredValue: s.deliveredValue,
-            formatValue: formatPrice,
-          ),
-          const SizedBox(height: AppTheme.s16),
-        ],
-        if (topItemRows.isNotEmpty) ...[
-          ReportRankList(title: "What's selling", rows: topItemRows),
-          const SizedBox(height: AppTheme.s16),
-        ],
         StatGrid(
           items: [
             StatItem(label: 'Orders', value: '${s.totalOrders}'),
@@ -87,9 +74,28 @@ class _Loaded extends StatelessWidget {
           ],
         ),
         const SizedBox(height: AppTheme.s16),
-        CollapsibleRegister(
+        ReportFindings(foodInsights(report, analytics?.ordersByHour ?? const [])),
+        if (analytics != null) ...[
+          ReportHourlyBars(title: 'Orders by hour of day', hours: analytics!.ordersByHour),
+          const SizedBox(height: AppTheme.s16),
+          ReportBilledRing(
+            title: 'Billed vs. unbilled',
+            billedValue: s.billedValue,
+            deliveredValue: s.deliveredValue,
+            formatValue: formatPrice,
+          ),
+          const SizedBox(height: AppTheme.s16),
+        ],
+        if (ranked.top.isNotEmpty) ...[
+          ReportRankList(title: 'Best sellers', rows: rank(ranked.top)),
+          const SizedBox(height: AppTheme.s16),
+        ],
+        if (ranked.bottom.isNotEmpty) ...[
+          ReportRankList(title: 'Sold least (among items that sold)', rows: rank(ranked.bottom)),
+          const SizedBox(height: AppTheme.s16),
+        ],
+        ReportDetails(
           title: 'Items sold',
-          initiallyExpanded: true,
           child: ItemSalesTable(
             variantLabel: 'Portion',
             emptyMessage: 'No dishes sold in this period.',
@@ -97,7 +103,7 @@ class _Loaded extends StatelessWidget {
           ),
         ),
         const SizedBox(height: AppTheme.s16),
-        CollapsibleRegister(
+        ReportDetails(
           title: 'Food orders',
           child: report.orders.isEmpty
               ? const NeuNotice(
@@ -117,7 +123,8 @@ class _Loaded extends StatelessWidget {
                   ],
                   rows: [for (final o in report.orders) _orderRow(o)],
                   totals: [
-                    'Total', '', '', '', '${s.totalOrders}', '', '',
+                    'Total', '${s.totalOrders} orders', '', '',
+                    '${report.orders.fold<num>(0, (n, o) => o.status == 'CANCELLED' ? n : n + o.itemCount)}', '', '',
                     // Cancelled orders are never billed, so the footed total
                     // excludes them — matches the summary's deliveredValue/
                     // billedValue, and the PDF/Excel exports' own totals rows.
