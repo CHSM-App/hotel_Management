@@ -356,8 +356,9 @@ async function writeRoomCharges(transaction, bookingRoomId, selections) {
   }
 }
 
-async function insertBookingRoom(transaction, bookingId, room) {
+async function insertBookingRoom(transaction, lodgeId, bookingId, room) {
   const result = await new sql.Request(transaction)
+    .input('lodgeId', sql.BigInt, lodgeId)
     .input('bookingId', sql.BigInt, bookingId)
     .input('roomId', sql.BigInt, room.roomId)
     .input('checkInDate', sql.Date, room.checkInDate)
@@ -372,7 +373,7 @@ async function insertBookingRoom(transaction, bookingId, room) {
       OUTPUT inserted.id
       SELECT @bookingId, @roomId, @checkInDate, @checkOutDate, @basePriceOverride, @totalPrice, @discountAmount, @nightlyBreakdown,
              COALESCE(r.dormitory_price, c.base_price)
-      FROM dbo.rooms r JOIN dbo.room_categories c ON c.id = r.category_id WHERE r.id = @roomId
+      FROM dbo.rooms r JOIN dbo.room_categories c ON c.id = r.category_id WHERE r.id = @roomId AND r.lodge_id = @lodgeId
     `);
   const bookingRoomId = result.recordset[0].id;
   await writeRoomCharges(transaction, bookingRoomId, room.switchableCharges);
@@ -2132,7 +2133,7 @@ async function createBooking(lodgeId, userId, input) {
     }
 
     for (const room of priced.rooms) {
-      await insertBookingRoom(transaction, bookingId, room);
+      await insertBookingRoom(transaction, lodgeId, bookingId, room);
     }
     await writeBookingBeds(
       transaction,
@@ -3289,7 +3290,7 @@ async function updateBooking(lodgeId, bookingId, input, userId = null) {
 
     for (const room of priced.rooms) {
       if (room.bookingRoomId == null) {
-        await insertBookingRoom(transaction, bookingId, room);
+        await insertBookingRoom(transaction, lodgeId, bookingId, room);
         continue;
       }
       await new sql.Request(transaction)

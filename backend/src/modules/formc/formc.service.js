@@ -35,9 +35,9 @@ function mapRow(r) {
 async function assertBooking(pool, lodgeId, bookingId) {
   const r = await pool
     .request()
-    .input('l', sql.BigInt, lodgeId)
+    .input('lodgeId', sql.BigInt, lodgeId)
     .input('b', sql.BigInt, bookingId)
-    .query('SELECT id FROM dbo.bookings WHERE id = @b AND lodge_id = @l');
+    .query('SELECT id FROM dbo.bookings WHERE id = @b AND lodge_id = @lodgeId');
   if (!r.recordset.length) throw new ApiError('Booking not found.', 404);
 }
 
