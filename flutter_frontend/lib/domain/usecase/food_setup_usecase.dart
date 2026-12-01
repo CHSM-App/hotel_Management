@@ -23,6 +23,8 @@ class FoodSetupUsecase {
 
   Future<int> createMenuItem(FormData form) => repository.createMenuItem(form);
   Future<void> updateMenuItem(int id, FormData form) => repository.updateMenuItem(id, form);
+  Future<void> adjustMenuStock(int itemId, Map<String, dynamic> body) => repository.adjustMenuStock(itemId, body);
+  Future<List<MenuStockMovement>> menuStockMovements(int itemId, {String? portionLabel}) => repository.menuStockMovements(itemId, portionLabel: portionLabel);
   Future<void> setMenuItemAvailability(int id, bool isAvailable) =>
       repository.setMenuItemAvailability(id, isAvailable);
   Future<void> setMenuItemActive(int id, bool isActive) =>

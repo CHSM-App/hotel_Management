@@ -672,18 +672,11 @@ class _VenueDialogState extends ConsumerState<_VenueDialog> {
     final room = _existingPhotos.length + _newPhotos.length;
     final allowed = maxVenueImages - room;
     if (allowed <= 0) return;
-    final source = await showPhotoSourceSheet(
+    final picked = await pickPhotos(
       context,
       title: 'Add photos',
       subtitle: 'Take a photo or pick some from your gallery',
     );
-    if (source == null) return;
-    if (source == ImageSource.camera) {
-      final photo = await ImagePicker().pickImage(source: ImageSource.camera, imageQuality: 85, maxWidth: 1600);
-      if (photo != null) setState(() => _newPhotos.add(photo));
-      return;
-    }
-    final picked = await ImagePicker().pickMultiImage(imageQuality: 85);
     if (picked.isEmpty) return;
     setState(() => _newPhotos.addAll(picked.take(allowed)));
   }
@@ -781,8 +774,14 @@ class _VenueDialogState extends ConsumerState<_VenueDialog> {
               onChanged: () => setState(() {}),
               onRemove: () => setState(() => _rates.removeAt(i).dispose()),
             ),
-          TextButton.icon(
+          OutlinedButton.icon(
             onPressed: () => setState(() => _rates.add(_RateDraft())),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: AppTheme.accent,
+              side: const BorderSide(color: AppTheme.border),
+              minimumSize: const Size.fromHeight(42),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppTheme.rMedium)),
+            ),
             icon: const Icon(Icons.add_rounded, size: 18),
             label: const Text('Add a rate'),
           ),
@@ -978,6 +977,8 @@ class _RateDraft {
   }
 }
 
+/// One line of the rate card. On a wide form it reads across as
+/// name · type · price · hours; on a phone the type and figures drop below.
 class _RateEditor extends StatelessWidget {
   final _RateDraft draft;
   final VoidCallback onChanged;
@@ -987,60 +988,80 @@ class _RateEditor extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final name = NeuField(controller: draft.label, label: 'Name', hint: '4 hours only', dense: true);
+    final type = SegmentedButton<VenueRateType>(
+      showSelectedIcon: false,
+      style: const ButtonStyle(visualDensity: VisualDensity.compact),
+      segments: [for (final t in VenueRateType.values) ButtonSegment(value: t, label: Text(t.label, maxLines: 1))],
+      selected: {draft.type},
+      onSelectionChanged: (picked) {
+        draft.type = picked.first;
+        onChanged();
+      },
+    );
+    final price = NeuField(
+      controller: draft.amount,
+      label: switch (draft.type) {
+        VenueRateType.hour => 'Price per hour (₹)',
+        VenueRateType.day => 'Price per day (₹)',
+        VenueRateType.block => 'Block price (₹)',
+      },
+      keyboardType: TextInputType.number,
+      dense: true,
+    );
+    final hours = draft.type == VenueRateType.block
+        ? NeuField(controller: draft.hours, label: 'Block hours', hint: '4', keyboardType: TextInputType.number, dense: true)
+        : null;
+    final remove = IconButton(
+      tooltip: 'Remove this rate',
+      onPressed: onRemove,
+      icon: const Icon(Icons.delete_outline_rounded, size: 20, color: AppTheme.muted),
+    );
+    const gap = SizedBox(width: AppTheme.s8, height: AppTheme.s8);
+
     return Container(
       margin: const EdgeInsets.only(bottom: AppTheme.s8),
-      padding: const EdgeInsets.all(AppTheme.s8),
-      decoration: BoxDecoration(color: AppTheme.bg, borderRadius: BorderRadius.circular(AppTheme.rSmall)),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(child: NeuField(controller: draft.label, label: 'Name', hint: '4 hours only', dense: true)),
-              IconButton(
-                tooltip: 'Remove this rate',
-                onPressed: onRemove,
-                icon: const Icon(Icons.delete_outline_rounded, size: 20, color: AppTheme.muted),
-              ),
-            ],
-          ),
-          const SizedBox(height: AppTheme.s8),
-          Wrap(
-            spacing: 6,
-            children: [
-              for (final t in VenueRateType.values)
-                ChoiceChip(
-                  label: Text(t.label),
-                  selected: draft.type == t,
-                  onSelected: (_) {
-                    draft.type = t;
-                    onChanged();
-                  },
-                ),
-            ],
-          ),
-          const SizedBox(height: AppTheme.s8),
-          Row(
-            children: [
-              Expanded(
-                child: NeuField(
-                  controller: draft.amount,
-                  label: switch (draft.type) {
-                    VenueRateType.hour => 'Price per hour',
-                    VenueRateType.day => 'Price per day',
-                    VenueRateType.block => 'Block price',
-                  },
-                  keyboardType: TextInputType.number,
-                  dense: true,
-                ),
-              ),
-              if (draft.type == VenueRateType.block) ...[
-                const SizedBox(width: AppTheme.s8),
-                Expanded(child: NeuField(controller: draft.hours, label: 'Block hours', hint: '4', keyboardType: TextInputType.number, dense: true)),
+      padding: const EdgeInsets.all(AppTheme.s12),
+      decoration: BoxDecoration(
+        color: AppTheme.card,
+        border: Border.all(color: AppTheme.border),
+        borderRadius: BorderRadius.circular(AppTheme.rMedium),
+      ),
+      child: LayoutBuilder(
+        builder: (context, box) {
+          if (box.maxWidth >= 720) {
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Expanded(flex: 3, child: name),
+                gap,
+                type,
+                gap,
+                Expanded(flex: 2, child: price),
+                if (hours != null) ...[gap, Expanded(child: hours)],
+                remove,
               ],
+            );
+          }
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [Expanded(child: name), remove],
+              ),
+              gap,
+              type,
+              gap,
+              Row(
+                children: [
+                  Expanded(child: price),
+                  if (hours != null) ...[gap, Expanded(child: hours)],
+                ],
+              ),
             ],
-          ),
-        ],
+          );
+        },
       ),
     );
   }

@@ -26,6 +26,7 @@ import { formatPrice } from './priceFormat';
 import StepNum from '../../components/StepNum';
 import MenuExcelImport from '../../components/MenuExcelImport';
 import SectionTabs from './SectionTabs';
+import { stockSummary } from './menuStock';
 import RowMenu from './RowMenu';
 import MotionButton from '../../components/MotionButton';
 import ActionModal from '../../components/ActionModal';
@@ -95,6 +96,7 @@ const emptyItemForm = {
   // attached" — and so removing one can mean removing the saved one.
   currentImage: null,
   removeImage: false,
+  trackStock: false,
 };
 
 // Checked here so a typo comes back against the field that caused it, rather
@@ -552,6 +554,7 @@ export default function MenuPanel() {
             imageFile: null,
             currentImage: item.image ?? null,
             removeImage: false,
+            trackStock: Boolean(item.trackStock),
           }
         : { ...emptyItemForm, categoryId: categoryId ? String(categoryId) : '' }
     );
@@ -684,6 +687,7 @@ export default function MenuPanel() {
       );
       body.append('foodType', itemForm.foodType);
       body.append('sortOrder', String(itemForm.sortOrder || 0));
+      body.append('trackStock', String(itemForm.trackStock));
       if (itemForm.imageFile) body.append('image', itemForm.imageFile);
       // Only said when it is meant. Sending it as false on every save would
       // work, but "remove the photo" is a real instruction and shouldn't ride
@@ -1268,6 +1272,9 @@ export default function MenuPanel() {
                             {item.description && (
                               <div className="dish-card__desc" title={item.description}>{item.description}</div>
                             )}
+                            {item.trackStock && (
+                              <div className="dish-card__desc">Stock: {stockSummary(item)}</div>
+                            )}
 
                             <div className="dish-card__foot">
                               <div className="dish-card__price">
@@ -1790,6 +1797,22 @@ export default function MenuPanel() {
                     <p className="field__hint">Lower shows first.</p>
                   )}
                 </div>
+              </div>
+
+              <div className="field">
+                <label className="checkbox-inline">
+                  <input
+                    type="checkbox"
+                    checked={itemForm.trackStock}
+                    onChange={(e) => setItemForm((f) => ({ ...f, trackStock: e.target.checked }))}
+                  />
+                  Track stock
+                </label>
+                <span className="field__hint">
+                  For things sold by the piece, like cold drink bottles and ice creams. Each order takes
+                  from the count{hasSizes ? ' (each size has its own)' : ''}, and it can’t be ordered once
+                  none are left. Add the stock under Inventory → Menu items.
+                </span>
               </div>
               </div>
 

@@ -1,3 +1,5 @@
+import Billing from './Billing';
+import ServiceRoomPick from './ServiceRoomPick';
 import { useEffect, useRef, useState } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 import { apiGet, apiPost, apiPatch, ApiError } from '../../lib/api';
@@ -229,7 +231,7 @@ const GUEST_STATUS_TONE = { RECEIVED: 'wash', WASHING: 'wash', READY: 'back', DE
 // One order as a card: the same facts as its row in the table, laid out to be
 // read rather than scanned — who and which tag at the top, the clothes, the
 // times, and the amount with what can be done next along the foot.
-function LaundryCard({ order, busy, onReceive, onDeliver, onCancel }) {
+function LaundryCard({ order, busy, onReceive, onDeliver, onCancel, onIssue, onAddToRoom }) {
   const sent = `${sheetDate(order.receivedAt)}, ${sheetTime(order.receivedAt)}`;
   const handed = order.deliveredAt ? `${sheetDate(order.deliveredAt)}, ${sheetTime(order.deliveredAt)}` : '';
   const open = isOpenOrder(order);
@@ -312,10 +314,19 @@ function LaundryCard({ order, busy, onReceive, onDeliver, onCancel }) {
               </button>
             )}
           </div>
+        ) : onIssue ? (
+          <div className="lg-card__actions">
+            {onAddToRoom && (
+              <button type="button" className="lg-card__btn lg-card__btn--quiet" onClick={onAddToRoom}>
+                Add to room bill
+              </button>
+            )}
+            <button type="button" className="lg-card__btn" onClick={onIssue}>
+              Issue bill
+            </button>
+          </div>
         ) : (
-          <span className="lg-card__done">
-            {order.status === 'CANCELLED' ? 'Cancelled — not charged' : 'Charge sent to Services to bill'}
-          </span>
+          <span className="lg-card__done">{order.status === 'CANCELLED' ? 'Cancelled — not charged' : 'Handed over'}</span>
         )}
       </div>
     </li>
@@ -324,7 +335,7 @@ function LaundryCard({ order, busy, onReceive, onDeliver, onCancel }) {
 
 // The table on screen carries what the desk scans for; the rest of an order
 // (when it was handed over, who washed it, the vendor's number and price, the
-// note) is in the panel beside it, and all of it is in the Excel download.
+// note) is in the Excel download.
 const GUEST_VIEW_COLS = ['Tag', 'Guest', 'Room', 'Items', 'Pieces', 'Sent to wash', 'Status', 'Amount'];
 const guestViewRow = (o) => {
   const r = guestRow(o);
@@ -341,64 +352,6 @@ const guestViewSortRow = (o) => {
   const r = guestSortRow(o);
   return [r[0], r[1], r[2], r[3], r[4], r[6], r[5], r[8]];
 };
-
-// One order in full, beside the list: the clothes with their prices, the times,
-// who washed it, and what can be done next.
-function GuestDetail({ order, actions }) {
-  const tone = GUEST_STATUS_TONE[order.status] || 'done';
-  const when = (value) => (value ? `${sheetDate(value)}, ${sheetTime(value)}` : '');
-  const facts = [
-    ['Sent to wash', when(order.receivedAt)],
-    ['Handed over', when(order.deliveredAt)],
-    ['Washed by', order.washedBy],
-    ['Vendor mobile', order.vendorPhone],
-    ['Vendor price', order.washCharge == null ? '' : formatPrice(order.washCharge)],
-    ['Note', order.note],
-  ].filter(([, value]) => value);
-  return (
-    <aside className="hk-panel hk-detail" aria-label={`Laundry tag ${order.tagNumber}`}>
-      <div className="hk-detail__top">
-        <h4>Tag {order.tagNumber}</h4>
-        <span className={`hk-st hk-st--${tone}`}>
-          <span className="hk-dot" aria-hidden="true" />
-          {GUEST_STATUS[order.status] || order.status}
-        </span>
-      </div>
-      <p className="hk-detail__who">
-        {order.guestName || 'Guest'} · {order.roomNumber ? `Room ${order.roomNumber}` : 'Walk-in'}
-      </p>
-      <div className="hk-detail__lines">
-        {order.items.map((i) => (
-          <div key={i.id ?? i.name}>
-            <span>
-              {i.name} × {i.quantity}
-            </span>
-            <span>{formatPrice(Number(i.unitPrice) * i.quantity)}</span>
-          </div>
-        ))}
-        <div>
-          <span>
-            Total · {order.pieces} {order.pieces === 1 ? 'piece' : 'pieces'}
-          </span>
-          <span>{formatPrice(order.total)}</span>
-        </div>
-      </div>
-      <dl className="hk-detail__facts">
-        {facts.map(([label, value]) => (
-          <div key={label}>
-            <dt>{label}</dt>
-            <dd>{value}</dd>
-          </div>
-        ))}
-      </dl>
-      {isOpenOrder(order) ? (
-        <div className="hk-detail__foot">{actions}</div>
-      ) : (
-        <p className="hk-detail__done">{order.status === 'CANCELLED' ? 'Cancelled, not charged.' : 'Charge sent to Services to bill.'}</p>
-      )}
-    </aside>
-  );
-}
 
 // A date cell shows "08 Oct 2026", which does not sort as a date; these are
 // what the date and time columns sort on instead.
@@ -423,7 +376,7 @@ const guestSortRow = (o) => {
 // A spreadsheet-style grid, shared by the linen and guest laundry views. A
 // heading sorts by its column; clicking it again turns it round. sortRows gives
 // what each cell sorts on where that is not what it shows.
-function SheetTable({ columns, rows, sortRows = rows, numericCols = [], actions, selected, onSelect }) {
+function SheetTable({ columns, rows, sortRows = rows, numericCols = [], actions }) {
   const [sort, setSort] = useState({ col: null, dir: 1 });
   const toggleSort = (col) => setSort((cur) => (cur.col === col ? { col, dir: -cur.dir } : { col, dir: 1 }));
   // Sorted by index, so actions(i) still gets the row's place in `rows`.
@@ -459,28 +412,12 @@ function SheetTable({ columns, rows, sortRows = rows, numericCols = [], actions,
         </thead>
         <tbody>
           {order.map((i) => (
-            <tr
-              key={i}
-              className={onSelect ? `hk-sheet__row--pick${selected === i ? ' hk-sheet__row--sel' : ''}` : undefined}
-              {...(onSelect
-                ? {
-                    tabIndex: 0,
-                    'aria-selected': selected === i,
-                    onClick: () => onSelect(i),
-                    onKeyDown: (e) => {
-                      if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
-                        e.preventDefault();
-                        onSelect(i);
-                      }
-                    },
-                  }
-                : {})}
-            >
+            <tr key={i}>
               {rows[i].map((v, c) => (
                 <td key={c} className={numericCols.includes(c) ? 'hk-sheet__num' : undefined}>{v}</td>
               ))}
               {actions && (
-                <td className="hk-sheet__actions" onClick={onSelect ? (e) => e.stopPropagation() : undefined}>
+                <td className="hk-sheet__actions">
                   {actions(i)}
                 </td>
               )}
@@ -1224,7 +1161,19 @@ const isOpenOrder = (o) => o.status !== 'DELIVERED' && o.status !== 'CANCELLED';
 // list: the price is typed on every entry.
 const COMMON_GARMENTS = ['Shirt', 'T-shirt', 'Trousers', 'Jeans', 'Saree', 'Kurta', 'Towel', 'Bedsheet'];
 
-function GuestLaundryTab({ token }) {
+// Handed-over laundry still waiting for a bill, keyed by order id: the order's
+// service uses, in the shape the bill window and "Add to room bill" take.
+const unbilledByOrder = (usages) => {
+  const byOrder = {};
+  for (const u of usages) {
+    if (!u.laundryOrderId) continue;
+    byOrder[u.laundryOrderId] ??= { ...u, serviceName: 'Laundry', usageIds: [] };
+    byOrder[u.laundryOrderId].usageIds.push(u.id);
+  }
+  return byOrder;
+};
+
+function GuestLaundryTab({ token, lodge, canBill }) {
   const [orders, setOrders] = useState(null);
   const [recent, setRecent] = useState([]); // garments and prices used on earlier orders
   const [guests, setGuests] = useState([]);
@@ -1233,8 +1182,22 @@ function GuestLaundryTab({ token }) {
   const [search, setSearch] = useState('');
   // Always opens on the table; cards are there for the visit they are asked for.
   const [view, setView] = useState('sheet');
-  const [selectedId, setSelectedId] = useState(null); // the order shown in the side panel
   const [error, setError] = useState('');
+  const [unbilled, setUnbilled] = useState({});
+  const [billing, setBilling] = useState(null); // usage ids in the bill window
+  const [roomPick, setRoomPick] = useState(null);
+  const loadUnbilled = async () => {
+    if (!canBill) return {};
+    try {
+      const data = await apiGet('/lodge-services/usages?status=tobill', { token });
+      const next = unbilledByOrder(data.usages);
+      setUnbilled(next);
+      return next;
+    } catch (err) {
+      setError(errorText(err, 'Could not load laundry waiting to be billed.'));
+      return {};
+    }
+  };
   const [form, setForm] = useState(null); // new order
   const [formError, setFormError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -1247,6 +1210,7 @@ function GuestLaundryTab({ token }) {
       .then((d) => {
         setOrders(d.orders);
         setError('');
+        return loadUnbilled();
       })
       .catch((err) => setError(errorText(err, 'Could not load laundry.')));
 
@@ -1278,15 +1242,18 @@ function GuestLaundryTab({ token }) {
     (o) => inFilter(o, filter) && (!query || String(o.tagNumber).includes(query.replace('#', '')) || (o.guestName ?? '').toLowerCase().includes(query))
   );
 
-  // The panel follows the list: with nothing picked, or the pick filtered away, it shows the first order.
-  const active = shown.find((o) => o.id === selectedId) ?? shown[0] ?? null;
-
-  const move = async (order, status) => {
+  // then: 'issue' or 'room' carries a hand-over straight on to billing it.
+  const move = async (order, status, then) => {
     setBusy(true);
     try {
       await apiPost(`/housekeeping/laundry/orders/${order.id}/status`, { status }, { token });
       setConfirm(null);
-      await load();
+      const waiting = await load();
+      if (status === 'DELIVERED') {
+        const group = waiting?.[order.id];
+        if (group && then === 'issue') setBilling(group.usageIds);
+        if (group && then === 'room') setRoomPick(group);
+      }
     } catch (err) {
       setConfirm(null);
       setError(errorText(err, 'Could not update the order.'));
@@ -1454,7 +1421,22 @@ function GuestLaundryTab({ token }) {
 
   // What can be done to an order, whichever view it is shown in.
   const orderActions = (o) => {
-    if (!isOpenOrder(o)) return null;
+    if (!isOpenOrder(o)) {
+      const group = o.status === 'DELIVERED' ? unbilled[o.id] : null;
+      if (!group) return null;
+      return (
+        <>
+          <button type="button" className="hk-action" onClick={() => setBilling(group.usageIds)}>
+            Issue bill
+          </button>
+          {!group.onRoomBill && (
+            <button type="button" className="hk-link" onClick={() => setRoomPick(group)}>
+              Add to room bill
+            </button>
+          )}
+        </>
+      );
+    }
     return (
       <>
         {o.status === 'READY' ? (
@@ -1531,10 +1513,7 @@ function GuestLaundryTab({ token }) {
             sortRows={shown.map(guestViewSortRow)}
             numericCols={[0, 4, 7]}
             actions={(i) => orderActions(shown[i])}
-            selected={shown.findIndex((o) => o.id === active?.id)}
-            onSelect={(i) => setSelectedId(shown[i].id)}
           />
-          {active && <GuestDetail order={active} actions={orderActions(active)} />}
         </div>
       )}
 
@@ -1548,6 +1527,8 @@ function GuestLaundryTab({ token }) {
               onReceive={() => openReceive(o)}
               onDeliver={() => setConfirm({ order: o, kind: 'deliver' })}
               onCancel={() => setConfirm({ order: o, kind: 'cancel' })}
+              onIssue={o.status === 'DELIVERED' && unbilled[o.id] ? () => setBilling(unbilled[o.id].usageIds) : null}
+              onAddToRoom={o.status === 'DELIVERED' && unbilled[o.id] && !unbilled[o.id].onRoomBill ? () => setRoomPick(unbilled[o.id]) : null}
             />
           ))}
         </ul>
@@ -1570,7 +1551,7 @@ function GuestLaundryTab({ token }) {
 
       {filter === 'WASH' && shown.length > 0 && <p className="hk-hint">Tap Receive when the clothes come back from the wash.</p>}
       {filter === 'BACK' && shown.length > 0 && (
-        <p className="hk-hint">Hand over when the guest collects. It adds the charge to Room billing → Services to bill.</p>
+        <p className="hk-hint">{canBill ? 'Hand over when the guest collects, then issue the bill or add it to the room bill.' : 'Hand over when the guest collects.'}</p>
       )}
 
       {created && (
@@ -1722,12 +1703,22 @@ function GuestLaundryTab({ token }) {
               </button>
               <button
                 type="button"
-                className="hk-action"
+                className={confirm.kind === 'deliver' && canBill ? 'btn-secondary' : 'hk-action'}
                 disabled={busy}
                 onClick={() => move(confirm.order, confirm.kind === 'deliver' ? 'DELIVERED' : 'CANCELLED')}
               >
-                {busy ? 'Saving…' : confirm.kind === 'deliver' ? 'Hand over' : 'Cancel order'}
+                {busy ? 'Saving…' : confirm.kind !== 'deliver' ? 'Cancel order' : canBill ? 'Hand over only' : 'Hand over'}
               </button>
+              {confirm.kind === 'deliver' && canBill && (
+                <>
+                  <button type="button" className="hk-action" disabled={busy} onClick={() => move(confirm.order, 'DELIVERED', 'room')}>
+                    Add to room bill
+                  </button>
+                  <button type="button" className="hk-action hk-action--cta" disabled={busy} onClick={() => move(confirm.order, 'DELIVERED', 'issue')}>
+                    Issue bill
+                  </button>
+                </>
+              )}
             </>
           }
         >
@@ -1736,14 +1727,36 @@ function GuestLaundryTab({ token }) {
               <>
                 <strong>{confirm.order.guestName}</strong>
                 {confirm.order.roomNumber ? `, room ${confirm.order.roomNumber}` : ''}. {confirm.order.pieces}{' '}
-                {confirm.order.pieces === 1 ? 'piece' : 'pieces'}. <strong>{formatPrice(confirm.order.total)}</strong> will be added to Services to
-                bill, so it can go on the room bill or be billed on its own.
+                {confirm.order.pieces === 1 ? 'piece' : 'pieces'}, <strong>{formatPrice(confirm.order.total)}</strong>.
               </>
             ) : (
               <>The clothes are not charged. This cannot be undone.</>
             )}
           </p>
         </Modal>
+      )}
+
+      {billing && (
+        <Billing
+          lodge={lodge}
+          billNowServices={billing}
+          modalOnly
+          onClose={() => {
+            setBilling(null);
+            loadUnbilled();
+          }}
+        />
+      )}
+
+      {roomPick && (
+        <ServiceRoomPick
+          usage={roomPick}
+          onClose={() => setRoomPick(null)}
+          onAdded={() => {
+            setRoomPick(null);
+            loadUnbilled();
+          }}
+        />
       )}
 
       {form && (
@@ -1916,10 +1929,14 @@ function GuestLaundryTab({ token }) {
 // Laundry is its own section, switched on per property: the hotel's linen
 // through the wash, and guests' clothes. Guest laundry is billed through Other
 // services, so its tab only shows where that add-on is on too.
-export default function LaundryPanel({ lodge }) {
+export default function LaundryPanel({ lodge, canBill = false, canReadBills = false }) {
   const token = getSession()?.token;
   const guestLaundry = Boolean(lodge?.hasOtherServices);
-  const tabs = [{ key: 'linen', label: 'Hotel Laundry' }, ...(guestLaundry ? [{ key: 'laundry', label: 'Guest laundry' }] : [])];
+  const tabs = [
+    { key: 'linen', label: 'Hotel Laundry' },
+    ...(guestLaundry ? [{ key: 'laundry', label: 'Guest laundry' }] : []),
+    ...(guestLaundry && canReadBills ? [{ key: 'bills', label: 'Laundry bills' }] : []),
+  ];
   const [tab, setTab] = useState('linen');
 
   return (
@@ -1934,7 +1951,9 @@ export default function LaundryPanel({ lodge }) {
         </div>
       )}
       {tab === 'linen' && <LinenTab token={token} />}
-      {tab === 'laundry' && guestLaundry && <GuestLaundryTab token={token} />}
+      {tab === 'laundry' && guestLaundry && <GuestLaundryTab token={token} lodge={lodge} canBill={canBill} />}
+      {/* Room billing's bill list, on the server's laundry stream. */}
+      {tab === 'bills' && guestLaundry && canReadBills && <Billing lodge={lodge} stream="laundry" hideTabs forceTab="bills" />}
     </div>
   );
 }

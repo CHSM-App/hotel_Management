@@ -35,36 +35,38 @@ class AccExportTable {
 
   Future<Uint8List> pdf() {
     String text(Object v) => v is num ? ReportPdfStyle.amount(v) : ReportPdfStyle.ascii('$v');
-    final doc = pw.Document();
-    doc.addPage(
-      pw.MultiPage(
-        maxPages: 2000,
-        pageFormat: PdfPageFormat.a4.landscape.copyWith(
-          marginLeft: ReportPdfStyle.margin,
-          marginRight: ReportPdfStyle.margin,
-          marginTop: ReportPdfStyle.margin,
-          marginBottom: ReportPdfStyle.margin,
+    return ReportPdfStyle.save(() {
+      final doc = pw.Document();
+      doc.addPage(
+        pw.MultiPage(
+          maxPages: 2000,
+          pageFormat: PdfPageFormat.a4.landscape.copyWith(
+            marginLeft: ReportPdfStyle.margin,
+            marginRight: ReportPdfStyle.margin,
+            marginTop: ReportPdfStyle.margin,
+            marginBottom: ReportPdfStyle.margin,
+          ),
+          build: (_) => [
+            ReportPdfStyle.masthead(
+              name: (lodgeName ?? '').isEmpty ? title : lodgeName!,
+              title: title,
+              subtitle: period,
+              generatedAt: DateTime.now(),
+            ),
+            ReportPdfStyle.table(
+              columns: [
+                for (final c in columns)
+                  ReportPdfColumn(c.label, flex: c.flex, align: c.money ? pw.TextAlign.right : pw.TextAlign.left),
+              ],
+              fontSize: 7,
+              rows: [for (final r in rows) [for (final v in r) text(v)]],
+              totals: [for (final v in totals) text(v)],
+            ),
+          ],
         ),
-        build: (_) => [
-          ReportPdfStyle.masthead(
-            name: (lodgeName ?? '').isEmpty ? title : lodgeName!,
-            title: title,
-            subtitle: period,
-            generatedAt: DateTime.now(),
-          ),
-          ReportPdfStyle.table(
-            columns: [
-              for (final c in columns)
-                ReportPdfColumn(c.label, flex: c.flex, align: c.money ? pw.TextAlign.right : pw.TextAlign.left),
-            ],
-            fontSize: 7,
-            rows: [for (final r in rows) [for (final v in r) text(v)]],
-            totals: [for (final v in totals) text(v)],
-          ),
-        ],
-      ),
-    );
-    return doc.save();
+      );
+      return doc;
+    });
   }
 
   Uint8List excel() {

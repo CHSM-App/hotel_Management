@@ -75,200 +75,202 @@ class BookingReportPdf {
     final cancelled = summary.cancelled;
     final runningHead = '${ReportPdfStyle.ascii(name)} - booking report, $period';
 
-    final doc = pw.Document();
+    return ReportPdfStyle.save(() {
+      final doc = pw.Document();
 
-    doc.addPage(
-      pw.MultiPage(
-        maxPages: 2000,
-        pageFormat: PdfPageFormat.a4.landscape.copyWith(
-          marginLeft: ReportPdfStyle.margin,
-          marginRight: ReportPdfStyle.margin,
-          marginTop: ReportPdfStyle.margin,
-          marginBottom: ReportPdfStyle.margin + 16,
-        ),
-        header: (context) => context.pageNumber == 1
-            ? pw.SizedBox()
-            : pw.Padding(
-                padding: const pw.EdgeInsets.only(bottom: 10),
-                child: pw.Text(
-                  runningHead,
-                  style: pw.TextStyle(fontSize: 7.5, color: ReportPdfStyle.muted),
-                ),
-              ),
-        footer: (context) => pw.Column(
-          crossAxisAlignment: pw.CrossAxisAlignment.stretch,
-          children: [
-            pw.Container(height: 0.5, color: ReportPdfStyle.rule),
-            pw.SizedBox(height: 4),
-            pw.Row(
-              children: [
-                pw.Expanded(
-                  child: pw.Text(
-                    ReportPdfStyle.ascii(
-                      '$name . Booking report, $period . All amounts in Rs. . '
-                      'Cancelled bookings excluded from all money figures except cancellation charges kept.',
-                    ),
-                    style: pw.TextStyle(fontSize: 7, color: ReportPdfStyle.muted),
-                    maxLines: 1,
-                    overflow: pw.TextOverflow.clip,
+      doc.addPage(
+        pw.MultiPage(
+          maxPages: 2000,
+          pageFormat: PdfPageFormat.a4.landscape.copyWith(
+            marginLeft: ReportPdfStyle.margin,
+            marginRight: ReportPdfStyle.margin,
+            marginTop: ReportPdfStyle.margin,
+            marginBottom: ReportPdfStyle.margin + 16,
+          ),
+          header: (context) => context.pageNumber == 1
+              ? pw.SizedBox()
+              : pw.Padding(
+                  padding: const pw.EdgeInsets.only(bottom: 10),
+                  child: ReportPdfStyle.text(
+                    runningHead,
+                    style: pw.TextStyle(fontSize: 7.5, color: ReportPdfStyle.muted),
                   ),
                 ),
-                pw.Text(
-                  'Page ${context.pageNumber} of ${context.pagesCount}',
-                  style: pw.TextStyle(fontSize: 7, color: ReportPdfStyle.muted),
-                ),
-              ],
+          footer: (context) => pw.Column(
+            crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+            children: [
+              pw.Container(height: 0.5, color: ReportPdfStyle.rule),
+              pw.SizedBox(height: 4),
+              pw.Row(
+                children: [
+                  pw.Expanded(
+                    child: ReportPdfStyle.text(
+                      ReportPdfStyle.ascii(
+                        '$name . Booking report, $period . All amounts in Rs. . '
+                        'Cancelled bookings excluded from all money figures except cancellation charges kept.',
+                      ),
+                      style: pw.TextStyle(fontSize: 7, color: ReportPdfStyle.muted),
+                      maxLines: 1,
+                      overflow: pw.TextOverflow.clip,
+                    ),
+                  ),
+                  pw.Text(
+                    'Page ${context.pageNumber} of ${context.pagesCount}',
+                    style: pw.TextStyle(fontSize: 7, color: ReportPdfStyle.muted),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          build: (context) => [
+            ReportPdfStyle.masthead(
+              name: name,
+              gstin: rawReport.gstin,
+              title: 'Booking report',
+              subtitle: '$period   .   ${_billingSideLabel(rawReport.billingSide)}',
+              generatedAt: generatedAt,
+            ),
+            ReportPdfStyle.note(
+              'This report has three parts. Part 1 is the register - every stay checking in this period, split by what '
+              'settled its money. Part 2 is money received in the period, counted on the date each payment came in, '
+              'whichever stay it was for. Part 3 is the stays that checked in during the period and the bills issued '
+              'for them, counted by check-in date - the same stays listed in part 1. Parts 2 and 3 are dated '
+              'differently and are not expected to agree. Cancelled bookings are listed but excluded from every money '
+              'figure, except the cancellation charges kept on them, which part 2 counts as income. '
+              'This is a room report: food is reported under Restaurant. All amounts in rupees.',
+            ),
+            ReportPdfStyle.tiles([
+              ('Money received in period', ReportPdfStyle.amount(summary.totalCollected)),
+              ('Stays checking in', '${summary.activeBookings}'),
+              ('Room nights', '${summary.roomNights}'),
+              ('Bills issued', '${bills.count}'),
+              ('Billed total', ReportPdfStyle.amount(bills.totalAmount)),
+              ('Tax on bills (CGST + SGST)', ReportPdfStyle.amount(bills.totalTax)),
+            ], width: ReportPdfStyle.contentWidthLandscape, perRow: 6),
+            pw.SizedBox(height: 14),
+
+            // ---- Part 1: the register ----------------------------------------
+            // Three registers, not one - a bill, an advance and a cancellation
+            // settle differently. Leads the report, same as the web: it is the
+            // part that gets printed and filed.
+            ReportPdfStyle.heading(
+              '1. Register - stays checking in $period',
+              subtitle: 'Split by what settled the money - a bill, an advance, or a cancellation',
+            ),
+            ..._registerSections(rawReport),
+            pw.NewPage(),
+
+            // ---- Part 2 ------------------------------------------------------
+            ReportPdfStyle.heading('2. Money received in $period',
+                subtitle: 'Cash basis - dated by when the money came in'),
+            ReportPdfStyle.tiles([
+              ('Advances received', ReportPdfStyle.amount(summary.advanceCollected)),
+              ('Final payments received', ReportPdfStyle.amount(summary.balanceCollected)),
+              if (summary.cancellationChargesCollected > 0)
+                ('Cancellation fees collected', ReportPdfStyle.amount(summary.cancellationChargesCollected)),
+              if (summary.refundsPaid > 0) ('Less: refunds paid', ReportPdfStyle.amount(summary.refundsPaid)),
+              ('Total received', ReportPdfStyle.amount(summary.totalCollected)),
+            ], width: ReportPdfStyle.contentWidthLandscape, perRow: 5),
+            pw.SizedBox(height: 8),
+            ReportPdfStyle.note(
+              'An advance is dated by the receipt that acknowledged it; a final payment by the date of the bill it '
+              "settled. This includes money received for stays in other periods, and excludes money for this period's "
+              'stays that came in earlier or later. A cancelled stay\'s advance stays on the day it came in; the refund is '
+              'taken off on the day it was paid. A fee collected at cancellation is outside the tables below.',
+            ),
+            ReportPdfStyle.subheading('By payment mode'),
+            _moneyTable(summary),
+            if (summary.collections.byStayPeriod.isNotEmpty) ...[
+              pw.SizedBox(height: 10),
+              ReportPdfStyle.subheading('By the stay it was for'),
+              _stayPeriodTable(summary),
+            ],
+            pw.SizedBox(height: 14),
+
+            // ---- Part 3 ------------------------------------------------------
+            ReportPdfStyle.heading('3. Stays checking in $period',
+                subtitle: 'By check-in date - the stays listed in part 1'),
+            ReportPdfStyle.tiles([
+              ('Bookings', '${summary.totalBookings}'),
+              for (final entry in kBookingStatusLabel.entries)
+                (entry.value, '${summary.statusCount(entry.key)}'),
+              ('Room nights', '${summary.roomNights}'),
+            ], width: ReportPdfStyle.contentWidthLandscape),
+            pw.SizedBox(height: 10),
+            ReportPdfStyle.tiles([
+              ('Booked value', ReportPdfStyle.amount(summary.bookedValue)),
+              ('Bills issued', '${bills.count}'),
+              ('Billed total', ReportPdfStyle.amount(bills.totalAmount)),
+              ('Not yet billed', '${summary.unbilledCount} ${summary.unbilledCount == 1 ? 'stay' : 'stays'}'),
+              ('Not yet billed - booked value', ReportPdfStyle.amount(summary.unbilledValue)),
+              ('Advance held on these stays', ReportPdfStyle.amount(summary.stayAdvance)),
+            ], width: ReportPdfStyle.contentWidthLandscape, perRow: 6),
+            pw.SizedBox(height: 8),
+            ReportPdfStyle.note(
+              'Booked value is what the stays were priced at; billed total is what the issued bills charged (after any '
+              'discount). The two differ by the stays not yet billed and by discounts given.'
+              '${cancelled.count > 0 ? ' ${cancelled.count} cancelled ${cancelled.count == 1 ? 'booking' : 'bookings'} worth ${ReportPdfStyle.amount(cancelled.bookedValue)} is counted in the bookings above but excluded from room nights and from every money figure.' : ''}',
+            ),
+            ReportPdfStyle.subheading('Bills issued for these stays'),
+            ReportPdfStyle.equation([
+              ('Gross amount (tax inside)', ReportPdfStyle.amount(bills.grossAmount), false),
+              ('Less: discount', ReportPdfStyle.amount(bills.discountAmount), false),
+              ('Net amount', ReportPdfStyle.amount(bills.netAmount), true),
+              ('Less: CGST + SGST inside the net amount', ReportPdfStyle.amount(bills.totalTax), false),
+              ('Taxable value', ReportPdfStyle.amount(bills.taxableValue), true),
+            ]),
+            ReportPdfStyle.equation([
+              ('Taxable value', ReportPdfStyle.amount(bills.taxableValue), false),
+              ('Add: CGST', ReportPdfStyle.amount(bills.cgstAmount), false),
+              ('Add: SGST', ReportPdfStyle.amount(bills.sgstAmount), false),
+              ('Add: round off', ReportPdfStyle.amount(bills.roundOff), false),
+              ('Billed total', ReportPdfStyle.amount(bills.totalAmount), true),
+            ]),
+            ReportPdfStyle.note(
+              'Prices are GST-inclusive, so the taxable value is the net amount with the tax inside it taken out - it '
+              "is not the gross. Tax acknowledged on receipt vouchers for advances is not shown here; it is reported "
+              "on each stay's final bill.",
+            ),
+            ReportPdfStyle.subheading('Tax by supply'),
+            _supplyTable(rawReport, bills),
+            pw.SizedBox(height: 10),
+            ReportPdfStyle.subheading('By document type'),
+            _documentTypeTable(summary, bills),
+            pw.SizedBox(height: 10),
+            if (occupancy != null && occupancy.days.isNotEmpty) ...[
+              ReportPdfStyle.subheading('Daily occupancy'),
+              ReportPdfStyle.table(
+                columns: const [
+                  ReportPdfColumn('Date', flex: 2),
+                  ReportPdfColumn('Occupied', flex: 1, align: pw.TextAlign.right),
+                  ReportPdfColumn('Rooms', flex: 1, align: pw.TextAlign.right),
+                  ReportPdfColumn('Occupancy', flex: 1, align: pw.TextAlign.right),
+                ],
+                rows: [
+                  for (final d in occupancy.days)
+                    [ReportPdfStyle.dateOnly(d.date), '${d.occupiedRooms}', '${d.totalRooms}', '${d.occupancyPercent}%'],
+                ],
+              ),
+              pw.SizedBox(height: 10),
+            ],
+            ReportPdfStyle.subheading('Settlement of these bills'),
+            ReportPdfStyle.equation([
+              ('Billed total', ReportPdfStyle.amount(bills.totalAmount), false),
+              ('Less: advance used for room bills', ReportPdfStyle.amount(bills.advanceDeducted), false),
+              if (summary.stayCreditGiven != 0) ('Less: put on credit', ReportPdfStyle.amount(summary.stayCreditGiven), false),
+              ('Less: balance collected on the bills', ReportPdfStyle.amount(summary.stayBalance), false),
+              ('Balance still due', ReportPdfStyle.amount(summary.stayBalanceDue), true),
+            ]),
+            ReportPdfStyle.note(
+              'The advance a bill deducted is the advance held when it was issued. Money received on these bills '
+              'appears in part 1 only if it came in during this period.',
             ),
           ],
         ),
-        build: (context) => [
-          ReportPdfStyle.masthead(
-            name: name,
-            gstin: rawReport.gstin,
-            title: 'Booking report',
-            subtitle: '$period   .   ${_billingSideLabel(rawReport.billingSide)}',
-            generatedAt: generatedAt,
-          ),
-          ReportPdfStyle.note(
-            'This report has three parts. Part 1 is the register - every stay checking in this period, split by what '
-            'settled its money. Part 2 is money received in the period, counted on the date each payment came in, '
-            'whichever stay it was for. Part 3 is the stays that checked in during the period and the bills issued '
-            'for them, counted by check-in date - the same stays listed in part 1. Parts 2 and 3 are dated '
-            'differently and are not expected to agree. Cancelled bookings are listed but excluded from every money '
-            'figure, except the cancellation charges kept on them, which part 2 counts as income. '
-            'This is a room report: food is reported under Restaurant. All amounts in rupees.',
-          ),
-          ReportPdfStyle.tiles([
-            ('Money received in period', ReportPdfStyle.amount(summary.totalCollected)),
-            ('Stays checking in', '${summary.activeBookings}'),
-            ('Room nights', '${summary.roomNights}'),
-            ('Bills issued', '${bills.count}'),
-            ('Billed total', ReportPdfStyle.amount(bills.totalAmount)),
-            ('Tax on bills (CGST + SGST)', ReportPdfStyle.amount(bills.totalTax)),
-          ], width: ReportPdfStyle.contentWidthLandscape, perRow: 6),
-          pw.SizedBox(height: 14),
+      );
 
-          // ---- Part 1: the register ----------------------------------------
-          // Three registers, not one - a bill, an advance and a cancellation
-          // settle differently. Leads the report, same as the web: it is the
-          // part that gets printed and filed.
-          ReportPdfStyle.heading(
-            '1. Register - stays checking in $period',
-            subtitle: 'Split by what settled the money - a bill, an advance, or a cancellation',
-          ),
-          ..._registerSections(rawReport),
-          pw.NewPage(),
-
-          // ---- Part 2 ------------------------------------------------------
-          ReportPdfStyle.heading('2. Money received in $period',
-              subtitle: 'Cash basis - dated by when the money came in'),
-          ReportPdfStyle.tiles([
-            ('Advances received', ReportPdfStyle.amount(summary.advanceCollected)),
-            ('Final payments received', ReportPdfStyle.amount(summary.balanceCollected)),
-            if (summary.cancellationChargesCollected > 0)
-              ('Cancellation fees collected', ReportPdfStyle.amount(summary.cancellationChargesCollected)),
-            if (summary.refundsPaid > 0) ('Less: refunds paid', ReportPdfStyle.amount(summary.refundsPaid)),
-            ('Total received', ReportPdfStyle.amount(summary.totalCollected)),
-          ], width: ReportPdfStyle.contentWidthLandscape, perRow: 5),
-          pw.SizedBox(height: 8),
-          ReportPdfStyle.note(
-            'An advance is dated by the receipt that acknowledged it; a final payment by the date of the bill it '
-            "settled. This includes money received for stays in other periods, and excludes money for this period's "
-            'stays that came in earlier or later. A cancelled stay\'s advance stays on the day it came in; the refund is '
-            'taken off on the day it was paid. A fee collected at cancellation is outside the tables below.',
-          ),
-          ReportPdfStyle.subheading('By payment mode'),
-          _moneyTable(summary),
-          if (summary.collections.byStayPeriod.isNotEmpty) ...[
-            pw.SizedBox(height: 10),
-            ReportPdfStyle.subheading('By the stay it was for'),
-            _stayPeriodTable(summary),
-          ],
-          pw.SizedBox(height: 14),
-
-          // ---- Part 3 ------------------------------------------------------
-          ReportPdfStyle.heading('3. Stays checking in $period',
-              subtitle: 'By check-in date - the stays listed in part 1'),
-          ReportPdfStyle.tiles([
-            ('Bookings', '${summary.totalBookings}'),
-            for (final entry in kBookingStatusLabel.entries)
-              (entry.value, '${summary.statusCount(entry.key)}'),
-            ('Room nights', '${summary.roomNights}'),
-          ], width: ReportPdfStyle.contentWidthLandscape),
-          pw.SizedBox(height: 10),
-          ReportPdfStyle.tiles([
-            ('Booked value', ReportPdfStyle.amount(summary.bookedValue)),
-            ('Bills issued', '${bills.count}'),
-            ('Billed total', ReportPdfStyle.amount(bills.totalAmount)),
-            ('Not yet billed', '${summary.unbilledCount} ${summary.unbilledCount == 1 ? 'stay' : 'stays'}'),
-            ('Not yet billed - booked value', ReportPdfStyle.amount(summary.unbilledValue)),
-            ('Advance held on these stays', ReportPdfStyle.amount(summary.stayAdvance)),
-          ], width: ReportPdfStyle.contentWidthLandscape, perRow: 6),
-          pw.SizedBox(height: 8),
-          ReportPdfStyle.note(
-            'Booked value is what the stays were priced at; billed total is what the issued bills charged (after any '
-            'discount). The two differ by the stays not yet billed and by discounts given.'
-            '${cancelled.count > 0 ? ' ${cancelled.count} cancelled ${cancelled.count == 1 ? 'booking' : 'bookings'} worth ${ReportPdfStyle.amount(cancelled.bookedValue)} is counted in the bookings above but excluded from room nights and from every money figure.' : ''}',
-          ),
-          ReportPdfStyle.subheading('Bills issued for these stays'),
-          ReportPdfStyle.equation([
-            ('Gross amount (tax inside)', ReportPdfStyle.amount(bills.grossAmount), false),
-            ('Less: discount', ReportPdfStyle.amount(bills.discountAmount), false),
-            ('Net amount', ReportPdfStyle.amount(bills.netAmount), true),
-            ('Less: CGST + SGST inside the net amount', ReportPdfStyle.amount(bills.totalTax), false),
-            ('Taxable value', ReportPdfStyle.amount(bills.taxableValue), true),
-          ]),
-          ReportPdfStyle.equation([
-            ('Taxable value', ReportPdfStyle.amount(bills.taxableValue), false),
-            ('Add: CGST', ReportPdfStyle.amount(bills.cgstAmount), false),
-            ('Add: SGST', ReportPdfStyle.amount(bills.sgstAmount), false),
-            ('Add: round off', ReportPdfStyle.amount(bills.roundOff), false),
-            ('Billed total', ReportPdfStyle.amount(bills.totalAmount), true),
-          ]),
-          ReportPdfStyle.note(
-            'Prices are GST-inclusive, so the taxable value is the net amount with the tax inside it taken out - it '
-            "is not the gross. Tax acknowledged on receipt vouchers for advances is not shown here; it is reported "
-            "on each stay's final bill.",
-          ),
-          ReportPdfStyle.subheading('Tax by supply'),
-          _supplyTable(rawReport, bills),
-          pw.SizedBox(height: 10),
-          ReportPdfStyle.subheading('By document type'),
-          _documentTypeTable(summary, bills),
-          pw.SizedBox(height: 10),
-          if (occupancy != null && occupancy.days.isNotEmpty) ...[
-            ReportPdfStyle.subheading('Daily occupancy'),
-            ReportPdfStyle.table(
-              columns: const [
-                ReportPdfColumn('Date', flex: 2),
-                ReportPdfColumn('Occupied', flex: 1, align: pw.TextAlign.right),
-                ReportPdfColumn('Rooms', flex: 1, align: pw.TextAlign.right),
-                ReportPdfColumn('Occupancy', flex: 1, align: pw.TextAlign.right),
-              ],
-              rows: [
-                for (final d in occupancy.days)
-                  [ReportPdfStyle.dateOnly(d.date), '${d.occupiedRooms}', '${d.totalRooms}', '${d.occupancyPercent}%'],
-              ],
-            ),
-            pw.SizedBox(height: 10),
-          ],
-          ReportPdfStyle.subheading('Settlement of these bills'),
-          ReportPdfStyle.equation([
-            ('Billed total', ReportPdfStyle.amount(bills.totalAmount), false),
-            ('Less: advance used for room bills', ReportPdfStyle.amount(bills.advanceDeducted), false),
-            if (summary.stayCreditGiven != 0) ('Less: put on credit', ReportPdfStyle.amount(summary.stayCreditGiven), false),
-            ('Less: balance collected on the bills', ReportPdfStyle.amount(summary.stayBalance), false),
-            ('Balance still due', ReportPdfStyle.amount(summary.stayBalanceDue), true),
-          ]),
-          ReportPdfStyle.note(
-            'The advance a bill deducted is the advance held when it was issued. Money received on these bills '
-            'appears in part 1 only if it came in during this period.',
-          ),
-        ],
-      ),
-    );
-
-    return doc.save();
+      return doc;
+    });
   }
 
   // ── Section 1 tables ──────────────────────────────────────────────────

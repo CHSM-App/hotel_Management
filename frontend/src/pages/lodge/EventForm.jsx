@@ -4,6 +4,7 @@ import { getSession } from '../../lib/auth';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import QtyStepper from '../../components/QtyStepper';
 import { formatPrice } from './priceFormat';
+import { chargeLabel, rateSummary, venueDefaults } from './venueRates';
 import PaymentLines from './PaymentLines';
 import CheckInRoomStatus from './CheckInRoomStatus';
 import { emptyPaymentLine, needsPaymentReference, paymentFieldId, paymentLinesError, sumLines, toPaymentLines } from './paymentSplit';
@@ -111,7 +112,16 @@ function initialForm(event, initialDate, venues, initialVenueId = null, prefill 
       catering: Number(event.perPlateRate) > 0,
       guaranteedPax: String(event.guaranteedPax ?? ''),
       perPlateRate: Number(event.perPlateRate) > 0 ? String(event.perPlateRate) : '',
-      venueCharge: String(event.venueCharge ?? ''),
+      // The rate card line it was booked on, matched back by name. '' keeps the
+      // saved rate (the server does that when no rateId is sent).
+      rateId: String(
+        venues
+          .find((v) => v.id === event.venueId)
+          ?.rates?.find((r) => r.label === event.rate?.label && r.rateType === event.rate?.type)?.id ?? ''
+      ),
+      // The rate, not the total. One booked before rate cards stored only the
+      // total, so its per-day amount is worked back out.
+      venueCharge: String(event.rate?.amount ?? round2(Number(event.venueCharge || 0) / (event.pricing?.numberOfDays || 1))),
       roomsRequired: Boolean(event.roomsRequired),
       roomsCount: event.roomsCount != null ? String(event.roomsCount) : '',
       roomsFrom: event.roomsFrom || '',
@@ -153,7 +163,7 @@ function initialForm(event, initialDate, venues, initialVenueId = null, prefill 
     catering: false,
     guaranteedPax: '',
     perPlateRate: '',
-    venueCharge: firstVenue ? String(firstVenue.baseCharge ?? '') : '',
+    ...venueDefaults(firstVenue),
     roomsRequired: false,
     roomsCount: '',
     roomsFrom: '',
@@ -344,6 +354,10 @@ export default function EventForm({
   }, [startAt, endAt]);
 
   const venue = venues.find((v) => String(v.id) === form.venueId);
+  // The saved rate still applies only while the function stays in its own venue.
+  const savedRate = event && String(event.venueId) === form.venueId ? event.rate : null;
+  const pickedRate = venue?.rates?.find((r) => String(r.id) === form.rateId);
+  const rateType = pickedRate?.rateType ?? savedRate?.type ?? 'DAY';
 
   // Choosing a slot is choosing hours; the end date follows the start unless
   // the desk has been typing a custom range.
@@ -361,7 +375,12 @@ export default function EventForm({
 
   const pickVenue = (venueId) => {
     const v = venues.find((x) => String(x.id) === venueId);
-    setForm((f) => ({ ...f, venueId, venueCharge: v ? String(v.baseCharge ?? '') : f.venueCharge }));
+    setForm((f) => ({ ...f, venueId, ...(v ? venueDefaults(v) : { rateId: '' }) }));
+  };
+
+  const pickRate = (rateId) => {
+    const r = venue?.rates?.find((x) => String(x.id) === rateId);
+    if (r) setForm((f) => ({ ...f, rateId, venueCharge: String(r.amount) }));
   };
 
   // Availability: the diary can hold a DRAFT on a booked slot, but the desk
@@ -428,6 +447,7 @@ export default function EventForm({
       expectedPax: Number(form.expectedPax),
       guaranteedPax: catering ? (numOrUndef(form.guaranteedPax) ?? Number(form.expectedPax)) : Number(form.expectedPax),
       finalPax: event?.finalPax ?? undefined,
+      rateId: numOrUndef(form.rateId),
       venueCharge: numOrUndef(form.venueCharge),
       perPlateRate: catering ? Number(form.perPlateRate) : 0,
       addons: addonPayload,
@@ -439,6 +459,7 @@ export default function EventForm({
     form.venueId,
     form.expectedPax,
     form.guaranteedPax,
+    form.rateId,
     form.venueCharge,
     form.perPlateRate,
     form.discountAmount,
@@ -578,6 +599,7 @@ export default function EventForm({
       expectedPax: Number(form.expectedPax),
       guaranteedPax: catering ? (numOrUndef(form.guaranteedPax) ?? Number(form.expectedPax)) : Number(form.expectedPax),
       perPlateRate: catering ? Number(form.perPlateRate) : 0,
+      rateId: numOrUndef(form.rateId),
       venueCharge: numOrUndef(form.venueCharge),
       addons: addonPayload,
       discountAmount: numOrUndef(form.discountAmount) ?? 0,
@@ -845,14 +867,28 @@ export default function EventForm({
                 onChange={(e) => update('expectedPax', e.target.value)}
               />
             </Field>
+            {(venue?.rates?.length > 0 || savedRate) && (
+              <Field label="Rate" name="rateId">
+                <select id="ev-rateId" value={form.rateId} onChange={(e) => pickRate(e.target.value)}>
+                  {form.rateId === '' && <option value="">{savedRate ? `${savedRate.label} (as booked)` : 'Per day'}</option>}
+                  {venue?.rates?.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.label} · {rateSummary(r)}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            )}
             <Field
-              label="Venue rent (per day)"
+              label={chargeLabel(rateType)}
               name="venueCharge"
               error={errFor('venueCharge')}
               hint={
-                eventDays > 1
+                rateType === 'DAY' && eventDays > 1
                   ? `${formatPrice(Number(form.venueCharge) || 0)} × ${eventDays} days = ${formatPrice((Number(form.venueCharge) || 0) * eventDays)}`
-                  : undefined
+                  : rateType === 'HOUR' && quote?.pricing?.lines?.[0]?.note
+                    ? `${quote.pricing.lines[0].note} = ${formatPrice(quote.pricing.venueCharge)}`
+                    : undefined
               }
             >
               <input id="ev-venueCharge" type="number" min="0" value={form.venueCharge} onChange={(e) => update('venueCharge', e.target.value)} />
@@ -868,6 +904,8 @@ export default function EventForm({
               Lower the count or pick a larger venue.
             </div>
           )}
+
+          {quote?.overBlock && <div className="events-avail events-avail--clash">{quote.overBlock}</div>}
 
           {(canCater || canRooms) && (
             <div className="events-needs">

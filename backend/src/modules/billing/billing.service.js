@@ -1647,6 +1647,10 @@ async function issueInvoice(lodgeId, userId, bookingId, input, { settle = null }
     }
 
     await transaction.commit();
+    // `settle` means the guest left with this bill. Billing someone already
+    // checked out (or a past stay) sends nothing. Not awaited: never holds up
+    // the desk, and the notifier doesn't throw.
+    if (settle) void require('../notifications/checkoutNotice').notifyCheckedOut(lodgeId, invoiceId);
     return getInvoice(lodgeId, invoiceId);
   } catch (err) {
     await transaction.rollback();
@@ -2250,14 +2254,27 @@ async function getInvoice(lodgeId, invoiceId) {
 // stay's room bill is part of the stay invoice and never appears here.
 // With from and to (India dates) every bill of those days is returned; without
 // them, the latest 200 for the billing screen's own history.
+// Bills for other services alone, and those of them that are guest laundry.
+// Filtered here rather than in the apps, so the 200-row cap is applied to each
+// list on its own and old service bills are not crowded out by room bills.
+const SERVICE_ONLY_BILL =
+  'i.booking_id IS NULL AND i.event_booking_id IS NULL AND ISNULL(i.service_subtotal, 0) > 0 AND i.food_subtotal = 0 AND i.room_subtotal = 0';
+// voided_invoice_id too: a void releases the uses, and the bill stays listed.
+const HAS_LAUNDRY_LINE = `EXISTS (SELECT 1 FROM dbo.service_usages su
+  WHERE su.lodge_id = i.lodge_id AND su.laundry_order_id IS NOT NULL
+    AND (su.invoice_id = i.id OR su.voided_invoice_id = i.id))`;
+const INVOICE_STREAMS = {
+  restaurant:
+    'AND i.booking_id IS NULL AND i.event_booking_id IS NULL AND NOT (ISNULL(i.service_subtotal, 0) > 0 AND i.food_subtotal = 0 AND i.room_subtotal = 0)',
+  services: `AND ${SERVICE_ONLY_BILL} AND NOT ${HAS_LAUNDRY_LINE}`,
+  laundry: `AND ${SERVICE_ONLY_BILL} AND ${HAS_LAUNDRY_LINE}`,
+};
+
 async function listInvoices(lodgeId, { stream = null, from = null, to = null } = {}) {
   const ranged = Boolean(from && to);
   const inRange = ranged ? "AND CAST(SWITCHOFFSET(i.created_at, '+05:30') AS DATE) BETWEEN @fromDate AND @toDate" : '';
   const pool = await getPool();
-  const restaurantOnly =
-    stream === 'restaurant'
-      ? 'AND i.booking_id IS NULL AND i.event_booking_id IS NULL AND NOT (ISNULL(i.service_subtotal, 0) > 0 AND i.food_subtotal = 0 AND i.room_subtotal = 0)'
-      : '';
+  const streamFilter = INVOICE_STREAMS[stream] ?? '';
   const request = pool.request().input('lodgeId', sql.BigInt, lodgeId);
   if (ranged) request.input('fromDate', sql.Date, from).input('toDate', sql.Date, to);
   const result = await request
@@ -2344,7 +2361,7 @@ async function listInvoices(lodgeId, { stream = null, from = null, to = null } =
         ORDER BY fo2.id
       ) fo
       JOIN dbo.lodges l ON l.id = i.lodge_id
-      WHERE i.lodge_id = @lodgeId ${restaurantOnly} ${inRange}
+      WHERE i.lodge_id = @lodgeId ${streamFilter} ${inRange}
       ORDER BY i.created_at DESC
     `);
 
@@ -3221,9 +3238,18 @@ async function previewServiceBill(lodgeId, usageIds, { discountAmount = 0 } = {}
   };
 }
 
+// Which run a standalone bill of these uses is numbered in: guest laundry and
+// other services each have their own. (A use added to a room bill is a line on
+// that bill and takes the room bill's number.)
+function serviceSeriesOf(usages) {
+  const laundry = usages.filter((u) => u.laundryOrderId != null).length;
+  if (laundry === 0) return 'SERVICE';
+  if (laundry === usages.length) return 'LAUNDRY';
+  throw new ApiError('Bill laundry separately from other services.', 400);
+}
+
 // Writes one invoice for the chosen uses and stamps them so a second bill
-// cannot pick them up. Same series as room and food bills on purpose: GST wants
-// one continuous sequence per registration.
+// cannot pick them up.
 async function issueServiceInvoice(lodgeId, userId, usageIds, input) {
   const pool = await getPool();
   const lodge = await loadLodgeForBilling(pool, lodgeId);
@@ -3246,33 +3272,37 @@ async function issueServiceInvoice(lodgeId, userId, usageIds, input) {
       creditAmount: input.credit?.amount,
     });
 
+    // Plain 1, 2, 3 per run, like restaurant bills (number_series keeps the runs'
+    // numbers from clashing). Atomic allocate-and-bump, never MAX()+1.
+    const series = serviceSeriesOf(usages);
     const seriesRow = await new sql.Request(transaction)
       .input('lodgeId', sql.BigInt, lodgeId)
-      .input('seriesType', sql.NVarChar, billingSide)
+      .input('seriesType', sql.NVarChar, series)
       .query('SELECT id FROM dbo.invoice_series WHERE lodge_id = @lodgeId AND series_type = @seriesType');
     if (seriesRow.recordset.length === 0) {
       await new sql.Request(transaction)
         .input('lodgeId', sql.BigInt, lodgeId)
-        .input('seriesType', sql.NVarChar, billingSide)
+        .input('seriesType', sql.NVarChar, series)
         .query("INSERT INTO dbo.invoice_series (lodge_id, series_type, prefix, next_number) VALUES (@lodgeId, @seriesType, '', 1)");
     }
     const allocated = await new sql.Request(transaction)
       .input('lodgeId', sql.BigInt, lodgeId)
-      .input('seriesType', sql.NVarChar, billingSide)
+      .input('seriesType', sql.NVarChar, series)
       .query(`
         UPDATE dbo.invoice_series
         SET next_number = next_number + 1
-        OUTPUT deleted.next_number AS number, deleted.prefix AS prefix
+        OUTPUT deleted.next_number AS number
         WHERE lodge_id = @lodgeId AND series_type = @seriesType
       `);
-    const { number, prefix } = allocated.recordset[0];
+    const { number } = allocated.recordset[0];
 
     const inserted = await new sql.Request(transaction)
       .input('lodgeId', sql.BigInt, lodgeId)
       .input('roomId', sql.BigInt, usages[0].roomId)
       .input('documentType', sql.NVarChar, documentType)
       .input('billingSide', sql.NVarChar, billingSide)
-      .input('invoiceNumber', sql.NVarChar, `${prefix}${number}`)
+      .input('invoiceNumber', sql.NVarChar, String(number))
+      .input('numberSeries', sql.NVarChar, series)
       .input('serviceSubtotal', sql.Decimal(10, 2), breakdown.serviceSubtotal)
       .input('serviceCgst', sql.Decimal(10, 2), breakdown.serviceCgstAmount)
       .input('serviceSgst', sql.Decimal(10, 2), breakdown.serviceSgstAmount)
@@ -3288,7 +3318,7 @@ async function issueServiceInvoice(lodgeId, userId, usageIds, input) {
       .input('customerPhone', sql.NVarChar, usages[0].guestPhone || null)
       .query(`
         INSERT INTO dbo.invoices
-          (lodge_id, booking_id, table_id, room_id, document_type, billing_side, invoice_number,
+          (lodge_id, booking_id, table_id, room_id, document_type, billing_side, invoice_number, number_series,
            room_subtotal, cgst_amount, sgst_amount,
            service_subtotal, service_cgst_amount, service_sgst_amount,
            discount_amount, discount_percent,
@@ -3297,7 +3327,7 @@ async function issueServiceInvoice(lodgeId, userId, usageIds, input) {
            customer_name, customer_phone)
         OUTPUT inserted.id
         VALUES
-          (@lodgeId, NULL, NULL, @roomId, @documentType, @billingSide, @invoiceNumber,
+          (@lodgeId, NULL, NULL, @roomId, @documentType, @billingSide, @invoiceNumber, @numberSeries,
            0, 0, 0,
            @serviceSubtotal, @serviceCgst, @serviceSgst,
            @discountAmount, @discountPercent,
@@ -3584,6 +3614,7 @@ module.exports = {
   scopeBooking,
   previewServiceBill,
   issueServiceInvoice,
+  serviceSeriesOf,
   addServicesToRoomBill,
   serviceSideOf,
   listInHouseGuests,

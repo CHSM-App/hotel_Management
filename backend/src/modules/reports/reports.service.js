@@ -112,6 +112,12 @@ function mergeTenders(parts) {
     .map((method) => ({ method, amount: byMethod.get(method) }));
 }
 
+// Each bill series counts from 1, so a number outside the room/stay run says
+// which run it is from: "5", "5 (Service)", "5 (Laundry)", "5 (Restaurant)".
+const SERIES_LABEL = { FOOD: 'Restaurant', SERVICE: 'Service', LAUNDRY: 'Laundry' };
+const billNumberLabel = (row) =>
+  SERIES_LABEL[row.number_series] ? `${row.invoice_number} (${SERIES_LABEL[row.number_series]})` : row.invoice_number;
+
 // Money actually taken in the period, on a cash basis — which is a different
 // question to the booking register's, and needs its own queries.
 //
@@ -702,7 +708,7 @@ async function getGstSummary(lodgeId, fromDate, toDate) {
     documents.push({ lines, roundOff: Number(row.round_off ?? 0), total: Number(row.total_amount) });
     return {
       id: row.id,
-      invoiceNumber: row.invoice_number,
+      invoiceNumber: billNumberLabel(row),
       documentType: row.document_type,
       billingSide: row.billing_side,
       guestName: row.guest_name,
@@ -823,14 +829,14 @@ async function getGstSummary(lodgeId, fromDate, toDate) {
     .input('fromDate', sql.Date, fromDate)
     .input('toDate', sql.Date, toDate)
     .query(`
-      SELECT invoice_number, document_type, total_amount, created_at
+      SELECT invoice_number, number_series, document_type, total_amount, created_at
       FROM dbo.invoices
       WHERE lodge_id = @lodgeId AND status = 'VOID'
         AND ${istDate('created_at')} BETWEEN @fromDate AND @toDate
       ORDER BY created_at ASC
     `);
   const voided = voidedResult.recordset.map((row) => ({
-    invoiceNumber: row.invoice_number,
+    invoiceNumber: billNumberLabel(row),
     documentType: row.document_type,
     totalAmount: Number(row.total_amount),
     createdAt: row.created_at,
@@ -2859,6 +2865,7 @@ async function getFeedbackReport(lodgeId, fromDate, toDate) {
 }
 
 module.exports = {
+  billNumberLabel,
   getOccupancyReport,
   getGstSummary,
   getBookingsReport,

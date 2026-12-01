@@ -321,6 +321,7 @@ async function returnItemsHandler(req, res, next) {
     const order = await ordersService.cancelOrderItems(req.user.lodgeId, Number(req.params.id), input.itemIds, {
       cancelReason: input.cancelReason,
       returning: true,
+      restock: input.restock,
     });
     res.json({ order });
   } catch (err) {

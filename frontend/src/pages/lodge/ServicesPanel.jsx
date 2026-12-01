@@ -5,7 +5,8 @@ import { formatPrice } from './priceFormat';
 import { triggerDownload } from './bookingReportFile';
 import PageLoader from '../../components/PageLoader';
 import ActionModal from '../../components/ActionModal';
-import { EditIcon } from '../../components/ActionIcons';
+import IconButton from '../../components/IconButton';
+import { BedIcon, CheckIcon, CloseIcon, EditIcon, EyeIcon, PrinterIcon, ReceiptIcon } from '../../components/ActionIcons';
 import './Events.css'; // .venue-act buttons, shared with the Events venue cards
 import Req from '../../components/RequiredMark';
 import './forms.css';
@@ -16,6 +17,11 @@ import './RoomsAndRates.css';
 import './OrdersPanel.css';
 import './Billing.css';
 import './ServicesPanel.css';
+import ConfirmDialog from '../../components/ConfirmDialog';
+import Billing from './Billing';
+import ServiceRoomPick from './ServiceRoomPick';
+import { printServiceToken } from './thermalSlip';
+import { withUnicodeText } from '../../lib/pdfUnicodeText';
 
 const emptyService = {
   name: '',
@@ -45,6 +51,7 @@ const STATUS_LABEL = { IN_USE: 'Active', COMPLETED: 'Completed', CANCELLED: 'Can
 // a status any row actually carries.
 const USAGE_STATUS_FILTERS = [
   { key: 'IN_USE', label: 'Active' },
+  { key: 'BILLABLE', label: 'Ready to bill', test: (u) => u.billable },
   { key: 'COMPLETED', label: 'History' },
   { key: 'CANCELLED', label: 'Cancelled' },
 ];
@@ -52,7 +59,15 @@ const USAGE_STATUS_FILTERS = [
 // Only a completed use ever reaches billing — an open or cancelled one has
 // nothing to say here, so the column and its sort both read it as blank.
 const billingLabel = (u) =>
-  u.status === 'COMPLETED' ? (u.billed ? 'Billed' : u.onRoomBill ? 'On room bill' : 'Ready to bill') : '';
+  u.status === 'COMPLETED' ? (u.billed ? 'Billed' : u.billable ? 'Ready to bill' : 'On room bill') : '';
+
+const matchesStatus = (u, key) => {
+  const filter = USAGE_STATUS_FILTERS.find((f) => f.key === key);
+  return filter?.test ? filter.test(u) : u.status === key;
+};
+
+// A token can be printed while the service is running or waiting to be billed.
+const hasToken = (u) => u.tokenNumber != null && (u.status === 'IN_USE' || u.billable);
 
 // Day and clock time together — the table only has room for the status, not
 // when it happened, so the detail view is where "started" and "completed"
@@ -184,7 +199,7 @@ function pdfAmount(n) {
 
 async function downloadUsagesPdf(rows, lodge, scopeLabel) {
   const { jsPDF } = await import('jspdf');
-  const pdf = new jsPDF({ unit: 'pt', format: 'a4', orientation: 'landscape' });
+  const pdf = withUnicodeText(new jsPDF({ unit: 'pt', format: 'a4', orientation: 'landscape' }));
   const MARGIN = 36;
   const pageWidth = pdf.internal.pageSize.getWidth();
   const pageHeight = pdf.internal.pageSize.getHeight();
@@ -290,9 +305,17 @@ async function downloadUsagesPdf(rows, lodge, scopeLabel) {
 // Other services a lodge sells per use — a private pool, a gaming
 // area. Two views: the catalogue (what is offered and at what price) and the
 // usage list (who is using what, through to "ready to bill"). Billing itself
-// happens in Billing > Services to bill, the way food does.
-export default function ServicesPanel({ lodge }) {
+// happens right in the usage list: Issue bill on a completed use.
+export default function ServicesPanel({ lodge, canBill = false, canReadBills = false }) {
   const token = getSession()?.token;
+  // The use(s) being billed in the pop-up, the one being put on a room bill,
+  // and the one just started whose token is on offer.
+  const [billing, setBilling] = useState(null);
+  const [roomPick, setRoomPick] = useState(null);
+  const [tokenOffer, setTokenOffer] = useState(null);
+  const printToken = (u) => {
+    if (!printServiceToken(u, lodge)) setError('Allow pop-ups for this site to print.');
+  };
   const [view, setView] = useState('usage');
   const [services, setServices] = useState(null);
   // The catalogue's own search, separate from the usage table's — a lodge
@@ -453,7 +476,10 @@ export default function ServicesPanel({ lodge }) {
       if (editing) {
         await apiPatch(`/lodge-services/usages/${useForm.id}`, body, { token });
       } else {
-        await apiPost('/lodge-services/usages', { ...body, serviceId: Number(useForm.serviceId), note: useForm.note }, { token });
+        const created = await apiPost('/lodge-services/usages', { ...body, serviceId: Number(useForm.serviceId), note: useForm.note }, { token });
+        // Offered in a dialog: printing has to start from a click, or the
+        // browser blocks the print window. An older server sends no token.
+        if (created?.usage?.tokenNumber != null) setTokenOffer(created.usage);
       }
       setUseForm(null);
       loadUsages();
@@ -522,12 +548,12 @@ export default function ServicesPanel({ lodge }) {
     ...Object.fromEntries(
       USAGE_STATUS_FILTERS.map((f) => [
         f.key,
-        (usages ?? []).filter((u) => u.status === f.key && matchesUsageSearch(u)).length,
+        (usages ?? []).filter((u) => matchesStatus(u, f.key) && matchesUsageSearch(u)).length,
       ])
     ),
   };
   const visibleUsages = (usages ?? []).filter(
-    (u) => (usageStatus === 'ALL' || u.status === usageStatus) && matchesUsageSearch(u)
+    (u) => (usageStatus === 'ALL' || matchesStatus(u, usageStatus)) && matchesUsageSearch(u)
   );
   const sortedUsages = !usageSort.key
     ? visibleUsages
@@ -562,11 +588,16 @@ export default function ServicesPanel({ lodge }) {
         <button type="button" className="subtabs__item" aria-current={view === 'usage' ? 'page' : undefined} onClick={() => setView('usage')}>
           Service use
         </button>
+        {canReadBills && (
+          <button type="button" className="subtabs__item" aria-current={view === 'bills' ? 'page' : undefined} onClick={() => setView('bills')}>
+            Bills
+          </button>
+        )}
         <button type="button" className="subtabs__item" aria-current={view === 'catalogue' ? 'page' : undefined} onClick={() => setView('catalogue')}>
           Services &amp; prices
         </button>
         <div className="subtabs__tools">
-        {view === 'usage' ? (
+        {view === 'bills' ? null : view === 'usage' ? (
           <button
             type="button"
             className="btn-accent"
@@ -593,6 +624,9 @@ export default function ServicesPanel({ lodge }) {
       </div>
 
       {error && <div className="form-banner form-banner--error">{error}</div>}
+
+      {/* Room billing's own bill list, on the server's services stream. */}
+      {view === 'bills' && <Billing lodge={lodge} stream="services" hideTabs forceTab="bills" />}
 
       {view === 'catalogue' && (
         <div className="chart-section">
@@ -872,6 +906,7 @@ export default function ServicesPanel({ lodge }) {
                           <tr key={u.id} className="history-table__row">
                             <td className="history-table__strong" title={u.serviceName}>{u.serviceName}</td>
                             <td className="history-table__num svc-usage__qty-col">{u.quantity}</td>
+                            <td className="history-table__num svc-usage__qty-col">{u.headcount}</td>
                             <td>
                               <div className="svc-usage__entry">
                                 <span className="history-table__where">
@@ -897,7 +932,7 @@ export default function ServicesPanel({ lodge }) {
                               {u.status === 'COMPLETED' ? (
                                 <span
                                   className={`history-table__status history-table__status--${
-                                    u.billed ? 'billed' : u.onRoomBill ? 'room' : 'ready'
+                                    u.billed ? 'billed' : u.billable ? 'ready' : 'room'
                                   }`}
                                 >
                                   {billingLabel(u)}
@@ -908,31 +943,31 @@ export default function ServicesPanel({ lodge }) {
                             </td>
                             <td className="history-table__num history-table__strong">{formatPrice(u.lineTotal)}</td>
                             <td className="history-table__actions">
-                              <div className="history-table__actions-inner">
-                                <button type="button" className="history-table__btn" onClick={() => setDetailUsage(u)}>
-                                  View
-                                </button>
+                              <div className="history-table__actions-inner icon-btn-row">
+                                <IconButton label="View" icon={<EyeIcon />} onClick={() => setDetailUsage(u)} />
                                 {u.status === 'IN_USE' && (
-                                  <button
-                                    type="button"
-                                    className="history-table__btn history-table__btn--primary"
-                                    onClick={() => act(u, 'complete')}
-                                  >
-                                    Complete
-                                  </button>
+                                  <IconButton label="Complete" icon={<CheckIcon />} onClick={() => act(u, 'complete')} />
+                                )}
+                                {u.billable && canBill && (
+                                  <IconButton label="Issue bill" icon={<ReceiptIcon />} onClick={() => setBilling([u.id])} />
+                                )}
+                                {u.billable && !u.onRoomBill && canBill && (
+                                  <IconButton label="Add to room bill" icon={<BedIcon />} onClick={() => setRoomPick(u)} />
+                                )}
+                                {hasToken(u) && (
+                                  <IconButton label={`Print token #${u.tokenNumber}`} icon={<PrinterIcon />} onClick={() => printToken(u)} />
                                 )}
                                 {u.status === 'IN_USE' && (
-                                  <button
-                                    type="button"
-                                    className="history-table__btn history-table__btn--danger"
+                                  <IconButton
+                                    label="Cancel"
+                                    tone="danger"
+                                    icon={<CloseIcon />}
                                     onClick={() => {
                                       if (window.confirm(`Cancel ${u.serviceName} for ${u.guestName || 'this guest'}?`)) {
                                         act(u, 'cancel');
                                       }
                                     }}
-                                  >
-                                    Cancel
-                                  </button>
+                                  />
                                 )}
                               </div>
                             </td>
@@ -1218,6 +1253,43 @@ export default function ServicesPanel({ lodge }) {
       {/* Every field the row itself has no room for — nothing left out, down
           to the record's own ids, since this is the one place a desk can
           check the full data behind a use rather than just its summary. */}
+      {billing && (
+        <Billing
+          lodge={lodge}
+          billNowServices={billing}
+          modalOnly
+          onClose={() => {
+            setBilling(null);
+            loadUsages();
+          }}
+        />
+      )}
+
+      {roomPick && (
+        <ServiceRoomPick
+          usage={roomPick}
+          onClose={() => setRoomPick(null)}
+          onAdded={() => {
+            setRoomPick(null);
+            loadUsages();
+          }}
+        />
+      )}
+
+      {tokenOffer && (
+        <ConfirmDialog
+          title={`Service started · Token #${tokenOffer.tokenNumber}`}
+          message={`${tokenOffer.serviceName}${tokenOffer.guestName ? ` for ${tokenOffer.guestName}` : ''}`}
+          confirmLabel="Print token"
+          cancelLabel="Done"
+          onConfirm={() => {
+            printToken(tokenOffer);
+            setTokenOffer(null);
+          }}
+          onCancel={() => setTokenOffer(null)}
+        />
+      )}
+
       {detailUsage && (
         <div className="glass-backdrop billing-panel__backdrop" onClick={() => setDetailUsage(null)}>
           <div
@@ -1333,18 +1405,35 @@ export default function ServicesPanel({ lodge }) {
                 use is billed or cancelled there's nothing left to correct, so
                 the action only makes sense next to the detail that explains
                 why it's still available (or isn't). */}
-            {detailUsage.status !== 'CANCELLED' && !detailUsage.billed && (
-              <div className="modal-form__foot-actions">
-                <button
-                  type="button"
-                  className="btn-accent"
-                  onClick={() => {
-                    editUse(detailUsage);
-                    setDetailUsage(null);
-                  }}
-                >
-                  Edit
-                </button>
+            {(hasToken(detailUsage) || (detailUsage.billable && canBill) || (detailUsage.status !== 'CANCELLED' && !detailUsage.billed)) && (
+              <div className="modal-form__foot-actions svc-detail__actions">
+                {detailUsage.status !== 'CANCELLED' && !detailUsage.billed && (
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={() => {
+                      editUse(detailUsage);
+                      setDetailUsage(null);
+                    }}
+                  >
+                    Edit
+                  </button>
+                )}
+                {hasToken(detailUsage) && (
+                  <button type="button" className="btn-secondary" onClick={() => printToken(detailUsage)}>
+                    Print token #{detailUsage.tokenNumber}
+                  </button>
+                )}
+                {detailUsage.billable && !detailUsage.onRoomBill && canBill && (
+                  <button type="button" className="btn-secondary" onClick={() => { setRoomPick(detailUsage); setDetailUsage(null); }}>
+                    Add to room bill
+                  </button>
+                )}
+                {detailUsage.billable && canBill && (
+                  <button type="button" className="btn-accent" onClick={() => { setBilling([detailUsage.id]); setDetailUsage(null); }}>
+                    Issue bill
+                  </button>
+                )}
               </div>
             )}
           </div>

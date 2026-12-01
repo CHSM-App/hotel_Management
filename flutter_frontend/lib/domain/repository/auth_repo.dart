@@ -5,6 +5,7 @@ import '../models/session.dart';
 
 abstract class AuthRepository {
   Future<Session> login(Credentials credentials);
+  Future<void> logout(String refreshToken);
   Future<void> forgotPassword({
     required String identifier,
     required String newPassword,

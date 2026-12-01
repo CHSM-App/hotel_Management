@@ -555,18 +555,11 @@ class _EditRoomPageState extends ConsumerState<EditRoomPage> {
     final room = _existingPhotos.length + _newPhotos.length;
     final allowed = maxRoomImages - room;
     if (allowed <= 0) return;
-    final source = await showPhotoSourceSheet(
+    final picked = await pickPhotos(
       context,
       title: 'Add photos',
       subtitle: 'Take a photo or pick some from your gallery',
     );
-    if (source == null) return;
-    if (source == ImageSource.camera) {
-      final photo = await ImagePicker().pickImage(source: ImageSource.camera, imageQuality: 85, maxWidth: 1600);
-      if (photo != null) setState(() => _newPhotos.add(photo));
-      return;
-    }
-    final picked = await ImagePicker().pickMultiImage(imageQuality: 85);
     if (picked.isEmpty) return;
     setState(() => _newPhotos.addAll(picked.take(allowed)));
   }

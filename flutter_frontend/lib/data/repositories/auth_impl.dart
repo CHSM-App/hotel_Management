@@ -18,6 +18,9 @@ class AuthImpl implements AuthRepository {
   Future<Session> login(Credentials credentials) => api.login(credentials);
 
   @override
+  Future<void> logout(String refreshToken) => api.logout(refreshToken);
+
+  @override
   Future<void> forgotPassword({
     required String identifier,
     required String newPassword,

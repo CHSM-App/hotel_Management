@@ -20,11 +20,10 @@ export const firstOfMonthIso = () => `${todayIso().slice(0, 8)}01`;
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
 // Kitchen order ticket: what to cook and for where, no prices. Sized for a
-// thermal roll (58 or 80 mm, remembered per browser) via @page so any thermal
+// thermal roll (80 mm) via @page so any thermal
 // driver prints a right-width slip. Run the browser with --kiosk-printing to
 // skip the print dialog.
-export const kotPaperMm = () => (localStorage.getItem('kotPaperMm') === '58' ? 58 : 80);
-export const setKotPaperMm = (mm) => localStorage.setItem('kotPaperMm', String(mm));
+export const kotPaperMm = () => 80;
 
 export function printKot({ lodgeName, title = 'KOT', where, orderNo, guest, note, time, items }) {
   const mm = kotPaperMm();

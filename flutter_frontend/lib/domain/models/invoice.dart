@@ -483,6 +483,8 @@ class ServiceItemLine {
   final String name;
   final num unitPrice;
   final num quantity;
+  // People it was for; unit price x quantity x this is the line total.
+  final int headcount;
   final num lineTotal;
   final num gstRatePercent;
   // Non-null when this line is a guest-laundry garment — used to keep a
@@ -494,6 +496,7 @@ class ServiceItemLine {
     required this.name,
     this.unitPrice = 0,
     this.quantity = 0,
+    this.headcount = 1,
     this.lineTotal = 0,
     this.gstRatePercent = 0,
     this.laundryOrderId,
@@ -504,6 +507,7 @@ class ServiceItemLine {
         name: json['name']?.toString() ?? '',
         unitPrice: asNum(json['unitPrice']),
         quantity: asNum(json['quantity']),
+    headcount: asInt(json['headcount'], fallback: 1),
         lineTotal: asNum(json['lineTotal']),
         gstRatePercent: asNum(json['gstRatePercent']),
         laundryOrderId: asIntOrNull(json['laundryOrderId']),
@@ -958,6 +962,8 @@ class Invoice {
 
   final num foodSubtotal;
   final num serviceSubtotal;
+  final num barSubtotal;
+  final num barFoodSubtotal;
   final num cgstAmount;
   final num sgstAmount;
   final num cgstRatePercent;
@@ -1048,6 +1054,8 @@ class Invoice {
     this.serviceTaxable = 0,
     this.foodSubtotal = 0,
     this.serviceSubtotal = 0,
+    this.barSubtotal = 0,
+    this.barFoodSubtotal = 0,
     this.cgstAmount = 0,
     this.sgstAmount = 0,
     this.cgstRatePercent = 0,
@@ -1149,6 +1157,8 @@ class Invoice {
     serviceTaxable: asNum(json['serviceTaxable']),
     foodSubtotal: asNum(json['foodSubtotal']),
     serviceSubtotal: asNum(json['serviceSubtotal']),
+    barSubtotal: asNum(json['barSubtotal']),
+    barFoodSubtotal: asNum(json['barFoodSubtotal']),
     cgstAmount: asNum(json['cgstAmount']),
     sgstAmount: asNum(json['sgstAmount']),
     cgstRatePercent: asNum(json['cgstRatePercent']),

@@ -22,3 +22,4 @@ const String baseUrl = String.fromEnvironment(
   defaultValue: 'https://hotel.vengurlatech.com',
 
 );
+

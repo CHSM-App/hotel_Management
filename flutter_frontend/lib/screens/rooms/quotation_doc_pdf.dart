@@ -194,81 +194,83 @@ class QuotationDocPdf {
     final terms = {for (final c in sections) ...c.terms}.toList();
     final guest = [q.guestName ?? '', q.guestPhone ?? ''].where((s) => s.trim().isNotEmpty);
 
-    final doc = pw.Document();
-    doc.addPage(
-      pw.MultiPage(
-        pageFormat: PdfPageFormat.a4.copyWith(
-          marginLeft: ReportPdfStyle.margin,
-          marginRight: ReportPdfStyle.margin,
-          marginTop: ReportPdfStyle.margin,
-          marginBottom: ReportPdfStyle.margin + 16,
-        ),
-        footer: (context) => pw.Row(
-          children: [
-            pw.Expanded(
-              child: pw.Text(
-                ReportPdfStyle.ascii('$name . ${q.referenceCode} . dated $date'),
-                style: pw.TextStyle(fontSize: 7, color: ReportPdfStyle.muted),
-              ),
-            ),
-            pw.Text('Page ${context.pageNumber} of ${context.pagesCount}', style: pw.TextStyle(fontSize: 7, color: ReportPdfStyle.muted)),
-          ],
-        ),
-        build: (context) => [
-          QuotationPdf.letterhead(name, address, contact, logo, date, preparedBy),
-          pw.SizedBox(height: 14),
-          pw.Container(height: 1.2, color: ReportPdfStyle.ink),
-          pw.SizedBox(height: 14),
-          if (guest.isNotEmpty) QuotationPdf.preparedFor(q.guestName, q.guestPhone),
-          pw.Text(
-            ReportPdfStyle.ascii('${combined ? 'Combined quotation' : sections.first.title} . ${q.referenceCode}'),
-            style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold, color: ReportPdfStyle.ink),
+    return ReportPdfStyle.save(() {
+      final doc = pw.Document();
+      doc.addPage(
+        pw.MultiPage(
+          pageFormat: PdfPageFormat.a4.copyWith(
+            marginLeft: ReportPdfStyle.margin,
+            marginRight: ReportPdfStyle.margin,
+            marginTop: ReportPdfStyle.margin,
+            marginBottom: ReportPdfStyle.margin + 16,
           ),
-          pw.SizedBox(height: 8),
-          for (final c in sections) ...[
-            if (combined)
-              pw.Padding(
-                padding: const pw.EdgeInsets.only(top: 6, bottom: 4),
-                child: pw.Text(ReportPdfStyle.ascii(c.title.toUpperCase()), style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold, color: ReportPdfStyle.muted)),
+          footer: (context) => pw.Row(
+            children: [
+              pw.Expanded(
+                child: ReportPdfStyle.text(
+                  ReportPdfStyle.ascii('$name . ${q.referenceCode} . dated $date'),
+                  style: pw.TextStyle(fontSize: 7, color: ReportPdfStyle.muted),
+                ),
               ),
-            ReportPdfStyle.tiles(c.facts, width: ReportPdfStyle.contentWidthPortrait, perRow: c.facts.length.clamp(1, 4)),
-            pw.SizedBox(height: 10),
-            ReportPdfStyle.table(columns: c.columns, rows: c.rows),
+              ReportPdfStyle.text('Page ${context.pageNumber} of ${context.pagesCount}', style: pw.TextStyle(fontSize: 7, color: ReportPdfStyle.muted)),
+            ],
+          ),
+          build: (context) => [
+            QuotationPdf.letterhead(name, address, contact, logo, date, preparedBy),
+            pw.SizedBox(height: 14),
+            pw.Container(height: 1.2, color: ReportPdfStyle.ink),
+            pw.SizedBox(height: 14),
+            if (guest.isNotEmpty) QuotationPdf.preparedFor(q.guestName, q.guestPhone),
+            ReportPdfStyle.text(
+              ReportPdfStyle.ascii('${combined ? 'Combined quotation' : sections.first.title} . ${q.referenceCode}'),
+              style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold, color: ReportPdfStyle.ink),
+            ),
             pw.SizedBox(height: 8),
-            pw.Align(alignment: pw.Alignment.centerRight, child: ReportPdfStyle.equation(c.totals)),
-            if (c.note != null && c.note!.isNotEmpty)
-              pw.Text(ReportPdfStyle.ascii('Note: ${c.note}'), style: pw.TextStyle(fontSize: 8, color: ReportPdfStyle.muted)),
+            for (final c in sections) ...[
+              if (combined)
+                pw.Padding(
+                  padding: const pw.EdgeInsets.only(top: 6, bottom: 4),
+                  child: ReportPdfStyle.text(ReportPdfStyle.ascii(c.title.toUpperCase()), style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold, color: ReportPdfStyle.muted)),
+                ),
+              ReportPdfStyle.tiles(c.facts, width: ReportPdfStyle.contentWidthPortrait, perRow: c.facts.length.clamp(1, 4)),
+              pw.SizedBox(height: 10),
+              ReportPdfStyle.table(columns: c.columns, rows: c.rows),
+              pw.SizedBox(height: 8),
+              pw.Align(alignment: pw.Alignment.centerRight, child: ReportPdfStyle.equation(c.totals)),
+              if (c.note != null && c.note!.isNotEmpty)
+                ReportPdfStyle.text(ReportPdfStyle.ascii('Note: ${c.note}'), style: pw.TextStyle(fontSize: 8, color: ReportPdfStyle.muted)),
+              pw.SizedBox(height: 10),
+            ],
+            if (combined)
+              pw.Align(
+                alignment: pw.Alignment.centerRight,
+                child: ReportPdfStyle.equation([('Grand total', ReportPdfStyle.amount(q.total), true)], width: 220),
+              ),
             pw.SizedBox(height: 10),
-          ],
-          if (combined)
+            ReportPdfStyle.text('Terms', style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold, color: ReportPdfStyle.ink)),
+            pw.SizedBox(height: 3),
+            for (final t in terms)
+              pw.Padding(
+                padding: const pw.EdgeInsets.only(bottom: 2),
+                child: ReportPdfStyle.text(ReportPdfStyle.ascii('- $t'), style: pw.TextStyle(fontSize: 7.5, color: ReportPdfStyle.muted)),
+              ),
+            pw.SizedBox(height: 24),
             pw.Align(
               alignment: pw.Alignment.centerRight,
-              child: ReportPdfStyle.equation([('Grand total', ReportPdfStyle.amount(q.total), true)], width: 220),
+              child: pw.Column(
+                children: [
+                  pw.SizedBox(width: 120, height: 30),
+                  pw.Container(width: 120, height: 0.6, color: ReportPdfStyle.ink),
+                  pw.SizedBox(height: 3),
+                  ReportPdfStyle.text(ReportPdfStyle.ascii('For $name'), style: pw.TextStyle(fontSize: 7.5, fontWeight: pw.FontWeight.bold)),
+                  ReportPdfStyle.text('Authorised signatory', style: pw.TextStyle(fontSize: 7, color: ReportPdfStyle.muted)),
+                ],
+              ),
             ),
-          pw.SizedBox(height: 10),
-          pw.Text('Terms', style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold, color: ReportPdfStyle.ink)),
-          pw.SizedBox(height: 3),
-          for (final t in terms)
-            pw.Padding(
-              padding: const pw.EdgeInsets.only(bottom: 2),
-              child: pw.Text(ReportPdfStyle.ascii('- $t'), style: pw.TextStyle(fontSize: 7.5, color: ReportPdfStyle.muted)),
-            ),
-          pw.SizedBox(height: 24),
-          pw.Align(
-            alignment: pw.Alignment.centerRight,
-            child: pw.Column(
-              children: [
-                pw.SizedBox(width: 120, height: 30),
-                pw.Container(width: 120, height: 0.6, color: ReportPdfStyle.ink),
-                pw.SizedBox(height: 3),
-                pw.Text(ReportPdfStyle.ascii('For $name'), style: pw.TextStyle(fontSize: 7.5, fontWeight: pw.FontWeight.bold)),
-                pw.Text('Authorised signatory', style: pw.TextStyle(fontSize: 7, color: ReportPdfStyle.muted)),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-    return doc.save();
+          ],
+        ),
+      );
+      return doc;
+    });
   }
 }

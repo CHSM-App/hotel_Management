@@ -5,8 +5,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/models/bar.dart';
 import '../../presentation/providers/view_model_provider.dart';
+import '../../presentation/view_models/bar_viewmodel.dart';
 import '../../widgets/format.dart';
 import '../../widgets/neu.dart';
+import '../../widgets/ticket_card.dart';
 import '../theme.dart';
 import 'bar_billing_panel.dart';
 import 'bar_common.dart';
@@ -14,7 +16,14 @@ import 'bar_take_order_screen.dart';
 
 /// The bar's live orders: deliver, add, issue the bill, add to a room bill.
 class BarOrdersPanel extends ConsumerStatefulWidget {
-  const BarOrdersPanel({super.key});
+  /// True when the parent owns the one "Take order" button for both sides.
+  final bool hideTake;
+
+  /// Laid out at full height with no scrolling of its own, for a parent page
+  /// that stacks it with another section (Orders & Billing's "All").
+  final bool embedded;
+
+  const BarOrdersPanel({super.key, this.hideTake = false, this.embedded = false});
 
   @override
   ConsumerState<BarOrdersPanel> createState() => _BarOrdersPanelState();
@@ -84,10 +93,53 @@ class _BarOrdersPanelState extends ConsumerState<BarOrdersPanel> {
     final canTake = me?.user.can('bar.take') ?? false;
     final canBill = me?.user.can('bar.bill') ?? false;
     final orders = bar.openOrders;
+    // A notice scrolls (for pull-to-refresh) unless the parent page does.
+    Widget notice(Widget child) => widget.embedded ? child : ListView(children: [child]);
+
+    final body = bar.isLoading && bar.orders.isEmpty
+        ? const Center(child: Padding(padding: EdgeInsets.all(AppTheme.s24), child: CircularProgressIndicator()))
+        : bar.error != null && bar.orders.isEmpty
+        ? notice(NeuNotice(icon: Icons.error_outline_rounded, message: bar.error!))
+        : orders.isEmpty
+        ? notice(const NeuNotice(icon: Icons.local_bar_rounded, message: 'No open bar orders.\nTap “Take order” to start one.'))
+        : LayoutBuilder(builder: (context, pane) {
+            // By the pane's own width: a phone stays one column, a
+            // tablet/laptop two, a roomy window three.
+            final cols = AppTheme.isPhone(context) ? 1 : (pane.maxWidth >= 1140 ? 3 : (pane.maxWidth >= 700 ? 2 : 1));
+            final gutter = AppTheme.gutter(context);
+            final gap = AppTheme.s12;
+            final width = (pane.maxWidth - gutter * 2 - gap * (cols - 1)) / cols;
+            final cards = Padding(
+              padding: EdgeInsets.fromLTRB(gutter, AppTheme.s8, gutter, widget.embedded ? AppTheme.s8 : 96),
+              child: Wrap(
+                spacing: gap,
+                runSpacing: gap,
+                children: [
+                  for (final o in orders)
+                    SizedBox(
+                      width: width,
+                      child: _OrderCard(
+                        order: o,
+                        canTake: canTake,
+                        canBill: canBill,
+                        onBill: () => _bill(o),
+                        onAdd: () => _take(o),
+                        onToRoom: () => _toRoom(o),
+                        onAct: _act,
+                      ),
+                    ),
+                ],
+              ),
+            );
+            // Embedded in a page that scrolls itself; otherwise scrolls here so
+            // pull-to-refresh still has something to pull.
+            return widget.embedded ? cards : SingleChildScrollView(physics: const AlwaysScrollableScrollPhysics(), child: cards);
+          });
+    if (widget.embedded) return body;
 
     return Scaffold(
       backgroundColor: Colors.transparent,
-      floatingActionButton: canTake
+      floatingActionButton: canTake && !widget.hideTake
           ? FloatingActionButton.extended(
               onPressed: _take,
               backgroundColor: AppTheme.sidebarBrand,
@@ -98,40 +150,7 @@ class _BarOrdersPanelState extends ConsumerState<BarOrdersPanel> {
           : null,
       body: RefreshIndicator(
         onRefresh: () => ref.read(barViewModelProvider.notifier).loadOrders(),
-        child: bar.isLoading && bar.orders.isEmpty
-            ? const Center(child: CircularProgressIndicator())
-            : bar.error != null && bar.orders.isEmpty
-            ? ListView(children: [NeuNotice(icon: Icons.error_outline_rounded, message: bar.error!)])
-            : orders.isEmpty
-            ? ListView(children: const [NeuNotice(icon: Icons.local_bar_rounded, message: 'No open bar orders.\nTap “Take order” to start one.')])
-            : LayoutBuilder(builder: (context, pane) {
-                // By the pane's own width: a phone stays one column, a
-                // tablet/laptop two, a roomy window three.
-                final cols = AppTheme.isPhone(context) ? 1 : (pane.maxWidth >= 1140 ? 3 : (pane.maxWidth >= 700 ? 2 : 1));
-                return GridView.builder(
-                padding: EdgeInsets.fromLTRB(AppTheme.gutter(context), AppTheme.s8, AppTheme.gutter(context), 96),
-                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: cols,
-                  // Sized to the fullest card on screen rather than a fixed 380,
-                  // so short orders stop floating in a sea of white.
-                  mainAxisExtent: orders
-                      .map((o) => (150 + (o.items.length + o.foodItems.length) * 46 + (o.undelivered > 0 ? 56 : 0)).clamp(230, 440).toDouble())
-                      .reduce((a, b) => a > b ? a : b),
-                  crossAxisSpacing: AppTheme.s12,
-                  mainAxisSpacing: AppTheme.s12,
-                ),
-                itemCount: orders.length,
-                itemBuilder: (_, i) => _OrderCard(
-                  order: orders[i],
-                  canTake: canTake,
-                  canBill: canBill,
-                  onBill: () => _bill(orders[i]),
-                  onAdd: () => _take(orders[i]),
-                  onToRoom: () => _toRoom(orders[i]),
-                  onAct: _act,
-                ),
-              );
-              }),
+        child: body,
       ),
     );
   }
@@ -148,121 +167,96 @@ class _OrderCard extends ConsumerWidget {
 
   const _OrderCard({required this.order, required this.canTake, required this.canBill, required this.onBill, required this.onAdd, required this.onToRoom, required this.onAct});
 
+  static String _elapsed(Duration d) {
+    if (d.inMinutes < 1) return 'Just now';
+    if (d.inMinutes < 60) return '${d.inMinutes}m';
+    if (d.inHours >= 24) return '${d.inDays}d ${d.inHours % 24}h';
+    return d.inMinutes % 60 == 0 ? '${d.inHours}h' : '${d.inHours}h ${d.inMinutes % 60}m';
+  }
+
+  Future<void> _askCustomer(BuildContext context, BarViewModel vm) async {
+    final o = order;
+    final c = TextEditingController(text: o.customerTag ?? '');
+    final next = await showDialog<String>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: Text('Customer for order #${o.orderNumber}'),
+        content: TextField(controller: c, autofocus: true, decoration: const InputDecoration(hintText: 'Name (blank = shared table bill)')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(context, c.text.trim()), child: const Text('Save')),
+        ],
+      ),
+    );
+    if (!context.mounted) return;
+    if (next != null) onAct(() => vm.setCustomer(o.id, next.isEmpty ? null : next), 'Customer updated.');
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final vm = ref.read(barViewModelProvider.notifier);
     final o = order;
     final busy = ref.watch(barViewModelProvider.select((s) => s.submitting));
-    final chipColor = o.undelivered > 0 ? AppTheme.checkout : AppTheme.vacant;
-    return NeuCard(
-      padding: const EdgeInsets.all(AppTheme.s12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Text('#${o.orderNumber}', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16, color: AppTheme.heading)),
-              const SizedBox(width: 8),
-              BarChip(o.label),
-              const Spacer(),
-              Text(formatPrice(o.subtotal), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16, color: AppTheme.heading)),
-              if (canTake)
-                PopupMenuButton<String>(
-                  onSelected: (v) async {
-                    if (v == 'add') onAdd();
-                    if (v == 'room') onToRoom();
-                    if (v == 'customer') {
-                      final c = TextEditingController(text: o.customerTag ?? '');
-                      final next = await showDialog<String>(
-                        context: context,
-                        builder: (_) => AlertDialog(
-                          title: Text('Customer for order #${o.orderNumber}'),
-                          content: TextField(controller: c, autofocus: true, decoration: const InputDecoration(hintText: 'Name (blank = shared table bill)')),
-                          actions: [
-                            TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-                            TextButton(onPressed: () => Navigator.pop(context, c.text.trim()), child: const Text('Save')),
-                          ],
-                        ),
-                      );
-                      if (!context.mounted) return;
-                      if (next != null) onAct(() => vm.setCustomer(o.id, next.isEmpty ? null : next), 'Customer updated.');
+    final placed = DateTime.tryParse(o.createdAt ?? '')?.toLocal();
+    final waited = placed == null ? null : DateTime.now().difference(placed);
+    final late = waited != null && waited.inMinutes >= 20 && o.undelivered > 0;
+    final named = [o.customerTag ?? o.guestName, o.guestPhone].where((e) => (e ?? '').isNotEmpty).join(' · ');
+    final canAssign = canTake && o.source == 'TABLE';
+    final count = o.items.fold<int>(0, (n, i) => n + i.quantity) + o.foodItems.fold<int>(0, (n, f) => n + f.quantity);
+
+    return TicketCard(
+      stage: o.undelivered > 0 ? TicketStage.queued : TicketStage.ready,
+      headIcon: switch (o.source) {
+        'TABLE' => Icons.table_restaurant_rounded,
+        'ROOM' => Icons.hotel_rounded,
+        _ => Icons.storefront_rounded,
+      },
+      title: o.label,
+      elapsed: waited == null ? null : _elapsed(waited),
+      late: late,
+      number: '#${o.orderNumber}',
+      statusText: o.undelivered > 0 ? '${o.undelivered} to deliver' : 'All delivered',
+      statusIcon: o.undelivered > 0 ? Icons.hourglass_top_rounded : Icons.check_circle_rounded,
+      customer: named.isNotEmpty ? named : (canAssign ? 'Assign customer' : null),
+      onCustomer: canAssign ? () => _askCustomer(context, vm) : null,
+      items: [
+        for (final i in o.items)
+          _Line(
+            text: '${i.name} · ${i.size} × ${i.quantity}',
+            amount: i.lineTotal,
+            done: i.delivered,
+            onDeliver: canTake && !i.delivered ? () => onAct(() => vm.deliverItem(o.id, i.id), 'Delivered.') : null,
+            onRemove: canTake
+                ? () async {
+                    if (await barConfirm(context, title: 'Remove ${i.name}?', message: 'Removes the item and returns its stock.', confirmLabel: 'Remove')) {
+                      onAct(() => vm.cancelItem(o.id, i.id), 'Removed.');
                     }
-                    if (v == 'cancel' && await barConfirm(context, title: 'Cancel order #${o.orderNumber}?', message: 'Stock is returned and the order is closed.', confirmLabel: 'Cancel order')) {
-                      onAct(() => vm.cancelOrder(o.id), 'Order cancelled.');
-                    }
-                  },
-                  itemBuilder: (_) => [
-                    const PopupMenuItem(value: 'add', child: Text('Add items')),
-                    if (o.source == 'TABLE') const PopupMenuItem(value: 'customer', child: Text('Change customer')),
-                    const PopupMenuItem(value: 'room', child: Text('Add to room bill')),
-                    const PopupMenuItem(value: 'cancel', child: Text('Cancel order')),
-                  ],
-                ),
-            ],
+                  }
+                : null,
           ),
-          if ((o.customerTag ?? '').isNotEmpty || (o.guestName ?? '').isNotEmpty || (o.guestPhone ?? '').isNotEmpty)
-            Text([o.customerTag ?? o.guestName, o.guestPhone].where((e) => (e ?? '').isNotEmpty).join(' · '), style: const TextStyle(color: AppTheme.muted, fontSize: 13)),
-          const SizedBox(height: 4),
-          BarChip(o.undelivered > 0 ? '${o.undelivered} to deliver' : 'All delivered', color: chipColor),
-          const Divider(height: 20, thickness: 1, color: AppTheme.sidebarBorder),
-          Expanded(
-            child: ListView(
-              children: [
-                for (final i in o.items)
-                  _Line(
-                    text: '${i.name} · ${i.size} × ${i.quantity}',
-                    amount: i.lineTotal,
-                    done: i.delivered,
-                    onDeliver: canTake && !i.delivered ? () => onAct(() => vm.deliverItem(o.id, i.id), 'Delivered.') : null,
-                    onRemove: canTake
-                        ? () async {
-                            if (await barConfirm(context, title: 'Remove ${i.name}?', message: 'Removes the item and returns its stock.', confirmLabel: 'Remove')) {
-                              onAct(() => vm.cancelItem(o.id, i.id), 'Removed.');
-                            }
-                          }
-                        : null,
-                  ),
-                for (final f in o.foodItems)
-                  _Line(
-                    text: '${f.name}${f.portion == null ? '' : ' · ${f.portion}'} × ${f.quantity}  (${f.kitchenStatus.toLowerCase()})',
-                    amount: f.lineTotal,
-                    done: f.delivered,
-                    onDeliver: canTake && f.ready && !f.delivered ? () => onAct(() => vm.deliverFoodItem(f.foodOrderId, f.id), 'Delivered.') : null,
-                  ),
-              ],
-            ),
+        for (final f in o.foodItems)
+          _Line(
+            text: '${f.name}${f.portion == null ? '' : ' · ${f.portion}'} × ${f.quantity}  (${f.kitchenStatus.toLowerCase()})',
+            amount: f.lineTotal,
+            done: f.delivered,
+            onDeliver: canTake && f.ready && !f.delivered ? () => onAct(() => vm.deliverFoodItem(f.foodOrderId, f.id), 'Delivered.') : null,
           ),
-          if (canBill) ...[
-            const SizedBox(height: AppTheme.s8),
-            SizedBox(
-              width: double.infinity,
-              child: OutlinedButton.icon(
-                style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(42), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))),
-                onPressed: busy ? null : onBill,
-                icon: const Icon(Icons.receipt_long_rounded, size: 18),
-                label: const Text('Issue bill', style: TextStyle(fontWeight: FontWeight.w600)),
-              ),
-            ),
-          ],
-          if (canTake && o.undelivered > 0) ...[
-            const SizedBox(height: AppTheme.s8),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton.icon(
-                style: FilledButton.styleFrom(
-                  backgroundColor: AppTheme.sidebarBrand,
-                  foregroundColor: Colors.white,
-                  minimumSize: const Size.fromHeight(42),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                ),
-                onPressed: busy ? null : () => onAct(() => vm.deliverOrder(o.id), 'Delivered.'),
-                icon: const Icon(Icons.room_service_rounded, size: 18),
-                label: const Text('Deliver all', style: TextStyle(fontWeight: FontWeight.w600)),
-              ),
-            ),
-          ],
-        ],
-      ),
+      ],
+      countLabel: '$count item${count == 1 ? '' : 's'}',
+      total: formatPrice(o.subtotal),
+      actions: [
+        if (canBill) TicketAction('Issue bill', Icons.receipt_long_rounded, busy ? null : onBill, primary: true),
+        if (canTake && o.undelivered > 0)
+          TicketAction('Deliver all', Icons.room_service_rounded, busy ? null : () => onAct(() => vm.deliverOrder(o.id), 'Delivered.'), primary: !canBill),
+        if (canTake) TicketAction('Add to room bill', Icons.hotel_rounded, onToRoom),
+        if (canTake) TicketAction('Add items', Icons.edit_outlined, onAdd),
+        if (canTake)
+          TicketAction('Cancel order', Icons.cancel_outlined, () async {
+            if (await barConfirm(context, title: 'Cancel order #${o.orderNumber}?', message: 'Stock is returned and the order is closed.', confirmLabel: 'Cancel order')) {
+              onAct(() => vm.cancelOrder(o.id), 'Order cancelled.');
+            }
+          }, danger: true),
+      ],
     );
   }
 }
@@ -278,7 +272,7 @@ class _Line extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 3),
+    padding: const EdgeInsets.symmetric(vertical: 1),
     child: Row(
       children: [
         Icon(done ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded, size: 18, color: done ? AppTheme.vacant : AppTheme.muted),
@@ -286,7 +280,7 @@ class _Line extends StatelessWidget {
         Expanded(
           child: Text(
             text,
-            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w400, color: done ? AppTheme.muted : AppTheme.text),
+            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: done ? AppTheme.muted : AppTheme.heading),
           ),
         ),
         // Fixed-width amount + action slots so prices line up down the card

@@ -368,7 +368,7 @@ async function listInvoicesHandler(req, res, next) {
   try {
     const day = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? String(v) : null);
     const invoices = await billingService.listInvoices(req.user.lodgeId, {
-      stream: req.query.stream === 'restaurant' ? 'restaurant' : null,
+      stream: ['restaurant', 'services', 'laundry'].includes(req.query.stream) ? req.query.stream : null,
       from: day(req.query.from),
       to: day(req.query.to),
     });

@@ -2,11 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/models/invoice.dart';
+import '../../domain/models/receipt_doc.dart';
 import '../../presentation/providers/view_model_provider.dart';
 import '../../presentation/view_models/billing_viewmodel.dart';
 import '../../widgets/format.dart';
 import '../../widgets/neu.dart';
 import '../../widgets/payment_row.dart';
+import '../printing/thermal_print_action.dart';
 import '../rooms/room_form_pieces.dart';
 import '../theme.dart';
 import 'bill_receipt_screen.dart';
@@ -275,6 +277,27 @@ class _Body extends ConsumerWidget {
                                   ),
                                   SizedBox(width: 8),
                                   Text('Receipt'),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: AppTheme.s8),
+                            NeuButton(
+                              expand: true,
+                              onPressed: () async {
+                                final messenger = ScaffoldMessenger.of(context);
+                                final result = await runThermalPrint(
+                                  context,
+                                  ref,
+                                  ReceiptDocs.invoice(invoice, lodgeName: lodgeName ?? ''),
+                                );
+                                if (result != null) messenger.showSnackBar(SnackBar(content: Text(result)));
+                              },
+                              child: const Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(Icons.print_rounded, size: 18, color: AppTheme.heading),
+                                  SizedBox(width: 8),
+                                  Text('Thermal print'),
                                 ],
                               ),
                             ),

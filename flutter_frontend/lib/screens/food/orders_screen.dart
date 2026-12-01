@@ -12,6 +12,7 @@ import '../../widgets/compact_date_picker.dart';
 import '../../widgets/format.dart';
 import '../../widgets/h_scroll_table.dart';
 import '../../widgets/neu.dart';
+import '../../widgets/ticket_card.dart';
 import '../billing/invoice_preview_screen.dart';
 import '../billing/issue_food_bill_screen.dart';
 import '../../widgets/pill_tabs.dart';
@@ -33,7 +34,14 @@ class OrdersScreen extends ConsumerStatefulWidget {
   /// orders & Billing" section.
   final bool hideTabs;
 
-  const OrdersScreen({super.key, this.hideTabs = false});
+  /// True when the parent owns the one "Take order" button for both sides.
+  final bool hideTake;
+
+  /// Laid out at full height with no scrolling of its own, for a parent page
+  /// that stacks it with another section (Orders & Billing's "All").
+  final bool embedded;
+
+  const OrdersScreen({super.key, this.hideTabs = false, this.hideTake = false, this.embedded = false});
 
   @override
   ConsumerState<OrdersScreen> createState() => _OrdersScreenState();
@@ -100,7 +108,7 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
     }
 
     return Stack(
-      fit: StackFit.expand,
+      fit: widget.embedded ? StackFit.loose : StackFit.expand,
       children: [
         RefreshIndicator(
           // In table view the scroll is the rows', a level below the
@@ -111,6 +119,7 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
               : vm.loadHistory(),
           color: AppTheme.accent,
           child: TablePageBody(
+            embedded: widget.embedded,
             table: _useSheet(context, state),
             padding: EdgeInsets.fromLTRB(
               AppTheme.gutter(context),
@@ -118,7 +127,7 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
               AppTheme.gutter(context),
               // Table view fills the screen and its rows scroll under the
               // FAB (a trailing spacer clears it); card view scrolls as a page.
-              _useSheet(context, state) ? AppTheme.s8 : 88,
+              widget.embedded || _useSheet(context, state) ? AppTheme.s8 : 88,
             ),
             children: [
               if (!widget.hideTabs) ...[
@@ -155,7 +164,7 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
             ],
           ),
         ),
-        if (canTakeOrders)
+        if (canTakeOrders && !widget.hideTake)
           Positioned(
             right: AppTheme.s16,
             bottom: AppTheme.s16,
@@ -1259,212 +1268,100 @@ class _OrderCard extends ConsumerWidget {
       canViewBill: canViewBill,
       isRealQueue: isRealQueue,
     );
-    final radius = BorderRadius.circular(AppTheme.rMedium + 2);
     final handled = (order.handledBy ?? '').isNotEmpty
         ? '${order.guestOrder ? 'Accepted' : 'Taken'} by ${order.handledBy}'
         : null;
 
-    return Container(
-      decoration: BoxDecoration(
-        color: AppTheme.card,
-        borderRadius: radius,
-        border: Border.all(
-          color: overdue
-              ? AppTheme.danger.withValues(alpha: 0.45)
-              : AppTheme.border,
-          width: overdue ? 1.4 : 1,
-        ),
-        boxShadow: AppTheme.subtle,
-      ),
-      child: ClipRRect(
-        borderRadius: radius,
-        child: Container(
-          padding: const EdgeInsets.all(14),
-          child: Column(
+    // The web card's tints: open tickets by stage, anything finished as a record.
+    final stage = (order.billed || order.onRoomBill)
+        ? TicketStage.settled
+        : switch (order.status) {
+            'PENDING' => TicketStage.pending,
+            'PREPARING' => TicketStage.preparing,
+            'READY' => TicketStage.ready,
+            'DELIVERED' || 'CANCELLED' => TicketStage.settled,
+            _ => TicketStage.queued,
+          };
+
+    // Same order the web shows: the main step, then Add to room, Edit, View bill,
+    // Reprint, and Cancel last. Ties keep the order they were built in.
+    int rank(_OrderAct a) => a.kind == _ActKind.primary
+        ? 0
+        : a.kind == _ActKind.danger
+        ? 9
+        : switch (a.label) {
+            'Add to room' => 1,
+            'Edit order' => 2,
+            'View bill' => 3,
+            _ => 4,
+          };
+    final position = {for (final (n, a) in acts.indexed) a: n};
+    final ordered = [...acts]
+      ..sort((a, b) {
+        final byRank = rank(a).compareTo(rank(b));
+        return byRank != 0 ? byRank : position[a]!.compareTo(position[b]!);
+      });
+
+    return TicketCard(
+      stage: stage,
+      headIcon: _sourceIcon(order),
+      title: order.target,
+      elapsed: live && waited != null
+          ? (waited.inMinutes < 1 ? 'Just now' : _elapsed(waited))
+          : null,
+      late: overdue,
+      number: '#${order.orderNumber}',
+      statusText: _statusText(order),
+      statusIcon: _statusIcon(order),
+      customer: order.customerLabel,
+      tag: order.guestOrder ? 'Guest' : 'Staff',
+      handled: handled,
+      items: _itemRows(),
+      countLabel: '$itemCount item${itemCount == 1 ? '' : 's'}',
+      total: formatPrice(order.subtotal),
+      extras: [
+        if ((order.note ?? '').isNotEmpty)
+          Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Header: where it's for, who it's for, and its stage.
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _SourceBadge(order: order, size: 38),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Text(
-                              '#${order.orderNumber}',
-                              style: const TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w700,
-                                color: AppTheme.muted,
-                              ),
-                            ),
-                            const SizedBox(width: 6),
-                            Expanded(
-                              child: Text(
-                                order.target,
-                                style: const TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w700,
-                                  color: AppTheme.heading,
-                                ),
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          ],
-                        ),
-                        if (order.customerLabel != null) ...[
-                          const SizedBox(height: 2),
-                          Text(
-                            order.customerLabel!,
-                            style: const TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                              color: AppTheme.text,
-                            ),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ],
-                        if (handled != null) ...[
-                          const SizedBox(height: 2),
-                          Text(
-                            handled,
-                            style: const TextStyle(
-                              fontSize: 12,
-                              color: AppTheme.muted,
-                            ),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: AppTheme.s8),
-                  _StatusChip(order: order),
-                ],
-              ),
-
-              if (live && waited != null) ...[
-                const SizedBox(height: AppTheme.s8),
-                _WaitingPill(order: order, waited: waited),
-              ],
-
-              const SizedBox(height: AppTheme.s12),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppTheme.s12,
-                  vertical: AppTheme.s4,
-                ),
-                decoration: BoxDecoration(
-                  color: AppTheme.bg,
-                  borderRadius: BorderRadius.circular(AppTheme.rMedium),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    for (final (i, child) in _itemRows().indexed) ...[
-                      if (i > 0)
-                        Divider(
-                          height: AppTheme.s8,
-                          thickness: 1,
-                          color: AppTheme.border.withValues(alpha: 0.9),
-                        ),
-                      child,
-                    ],
-                  ],
+              const Icon(Icons.sticky_note_2_rounded, size: 14, color: AppTheme.muted),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  order.note!,
+                  style: const TextStyle(fontSize: 13, color: AppTheme.text, fontStyle: FontStyle.italic),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
                 ),
               ),
-
-              if ((order.note ?? '').isNotEmpty) ...[
-                const SizedBox(height: AppTheme.s8),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Icon(
-                      Icons.sticky_note_2_rounded,
-                      size: 14,
-                      color: AppTheme.muted,
-                    ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        order.note!,
-                        style: const TextStyle(
-                          fontSize: 13,
-                          color: AppTheme.text,
-                          fontStyle: FontStyle.italic,
-                        ),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-
-              const SizedBox(height: AppTheme.s12),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Text(
-                    '$itemCount item${itemCount == 1 ? '' : 's'}',
-                    style: const TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: AppTheme.muted,
-                    ),
-                  ),
-                  const Spacer(),
-                  Text(
-                    formatPrice(order.subtotal),
-                    style: const TextStyle(
-                      color: AppTheme.heading,
-                      fontSize: 20,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: -0.3,
-                    ),
-                  ),
-                ],
-              ),
-
-              if (order.status == 'CANCELLED' &&
-                  (order.cancelReason ?? '').isNotEmpty) ...[
-                const SizedBox(height: AppTheme.s8),
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: AppTheme.s8,
-                    vertical: 6,
-                  ),
-                  decoration: BoxDecoration(
-                    color: AppTheme.danger.withValues(alpha: 0.08),
-                    borderRadius: BorderRadius.circular(AppTheme.rSmall),
-                  ),
-                  child: Text(
-                    'Cancelled: ${order.cancelReason}',
-                    style: TextStyle(
-                      fontSize: 13,
-                      color: _ink(AppTheme.danger),
-                    ),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              ],
-
-              if (acts.isNotEmpty) ...[
-                const SizedBox(height: AppTheme.s12),
-                _RowActions(acts: acts, phone: true),
-              ],
             ],
           ),
-        ),
-      ),
+        if (order.status == 'CANCELLED' && (order.cancelReason ?? '').isNotEmpty)
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: AppTheme.s8, vertical: 6),
+            decoration: BoxDecoration(
+              color: AppTheme.danger.withValues(alpha: 0.08),
+              borderRadius: BorderRadius.circular(AppTheme.rSmall),
+            ),
+            child: Text(
+              'Cancelled: ${order.cancelReason}',
+              style: TextStyle(fontSize: 13, color: _ink(AppTheme.danger)),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+      ],
+      actions: [
+        for (final a in ordered)
+          TicketAction(
+            a.label,
+            a.icon,
+            a.onTap,
+            primary: a.kind == _ActKind.primary,
+            danger: a.kind == _ActKind.danger,
+          ),
+      ],
     );
   }
 
@@ -1625,19 +1522,19 @@ class _ItemLine extends ConsumerWidget {
             ),
           Container(
             margin: const EdgeInsets.only(right: AppTheme.s8),
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
             decoration: BoxDecoration(
               color: delivered
-                  ? AppTheme.muted.withValues(alpha: 0.1)
-                  : AppTheme.accent.withValues(alpha: 0.1),
+                  ? AppTheme.muted.withValues(alpha: 0.12)
+                  : AppTheme.sidebarBrand.withValues(alpha: 0.12),
               borderRadius: BorderRadius.circular(6),
             ),
             child: Text(
               '${item.quantity}×',
               style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
-                color: delivered ? AppTheme.muted : AppTheme.accent,
+                fontSize: 13,
+                fontWeight: FontWeight.w800,
+                color: delivered ? AppTheme.muted : AppTheme.sidebarBrand,
               ),
             ),
           ),
@@ -1645,8 +1542,9 @@ class _ItemLine extends ConsumerWidget {
             child: Text(
               item.name,
               style: TextStyle(
-                fontSize: 13,
-                color: delivered ? AppTheme.muted : AppTheme.text,
+                fontSize: 15,
+                fontWeight: FontWeight.w600,
+                color: delivered ? AppTheme.muted : AppTheme.heading,
                 decoration: delivered ? TextDecoration.lineThrough : null,
               ),
               overflow: TextOverflow.ellipsis,
@@ -1685,8 +1583,8 @@ class _ItemLine extends ConsumerWidget {
               child: Text(
                 formatPrice(item.lineTotal),
                 style: const TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w400,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
                   color: AppTheme.heading,
                 ),
               ),

@@ -12,7 +12,9 @@ function parseCredentials(body) {
 
 async function loginHandler(req, res, next) {
   try {
-    const session = await authService.login(parseCredentials(req.body));
+    // Only the app asks to stay signed in; the web keeps its 8-hour session.
+    const staySignedIn = req.get('x-client') === 'app';
+    const session = await authService.login(parseCredentials(req.body), { staySignedIn });
     res.json(session);
   } catch (err) {
     next(err);
@@ -23,6 +25,28 @@ async function adminLoginHandler(req, res, next) {
   try {
     const session = await authService.adminLogin(parseCredentials(req.body));
     res.json(session);
+  } catch (err) {
+    next(err);
+  }
+}
+
+// The app's renewal, by refresh token. Without one, falls through to the older
+// still-valid-access-token renewal that installed app versions use.
+async function refreshTokenHandler(req, res, next) {
+  const refreshToken = req.body?.refreshToken;
+  if (typeof refreshToken !== 'string' || !refreshToken) return next();
+  try {
+    res.json(await authService.refreshWithToken(refreshToken));
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function logoutHandler(req, res, next) {
+  try {
+    const refreshToken = req.body?.refreshToken;
+    if (typeof refreshToken === 'string' && refreshToken) await authService.logout(refreshToken);
+    res.status(204).end();
   } catch (err) {
     next(err);
   }
@@ -101,6 +125,8 @@ module.exports = {
   loginHandler,
   adminLoginHandler,
   refreshHandler,
+  refreshTokenHandler,
+  logoutHandler,
   sendForgotPasswordOtpHandler,
   forgotPasswordHandler,
   sendAdminForgotPasswordOtpHandler,

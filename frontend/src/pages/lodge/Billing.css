@@ -100,7 +100,7 @@
   color: var(--brand-ink);
 }
 
-.bill-tag--room-food {
+.bill-tag--room-extras {
   background: #ece7f5;
   color: #4b3a6b;
 }
@@ -435,7 +435,7 @@
   border-left-color: var(--brand);
 }
 
-.billing-panel__invoice-row--room-food {
+.billing-panel__invoice-row--room-extras {
   border-left-color: #6b5599;
 }
 
@@ -1737,22 +1737,22 @@
    Room, the two columns either side with the least to say. */
 .history-sheet.billing-sheet__bills .history-table th:nth-child(3),
 .history-sheet.billing-sheet__bills .history-table td:nth-child(3) {
-  width: 13%;
+  width: 16%;
 }
 
 .history-sheet.billing-sheet__bills .history-table th:nth-child(4),
 .history-sheet.billing-sheet__bills .history-table td:nth-child(4) {
-  width: 17%;
+  width: 18%;
 }
 
 .history-sheet.billing-sheet__bills .history-table th:nth-child(5),
 .history-sheet.billing-sheet__bills .history-table td:nth-child(5) {
-  width: 6%;
+  width: 7%;
 }
 
 .history-sheet.billing-sheet__bills .history-table th:nth-child(6),
 .history-sheet.billing-sheet__bills .history-table td:nth-child(6) {
-  width: 11%;
+  width: 12%;
 }
 
 .history-sheet.billing-sheet__bills .history-table th:nth-child(7),
@@ -1762,13 +1762,18 @@
 
 .history-sheet.billing-sheet__bills .history-table th:nth-child(8),
 .history-sheet.billing-sheet__bills .history-table td:nth-child(8) {
-  width: 13%;
+  width: 11%;
+}
+
+/* Money headers sit over their right-aligned figures. */
+.history-sheet.billing-sheet__bills .history-table th.history-table__num {
+  text-align: right;
 }
 
 /* On credit (9th column) — widths above must total 100%. */
 .history-sheet.billing-sheet__bills .history-table th:nth-child(9),
 .history-sheet.billing-sheet__bills .history-table td:nth-child(9) {
-  width: 15%;
+  width: 11%;
 }
 
 .history-sheet.billing-sheet__bills .history-table td:nth-child(4),

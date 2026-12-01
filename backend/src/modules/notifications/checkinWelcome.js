@@ -131,6 +131,18 @@ function buildWalkinSample(booking, lodge, deadlines = null, receiptLink = null)
   ];
 }
 
+// Meta's hotel_checkin and hotel_walkin_booking_confirmation, from the samples above.
+function checkinParams(sample) {
+  const [customer_name, hotel_name, room_number, checkout_date, contact_number] = sample;
+  return { customer_name, hotel_name, room_number, checkout_date, contact_number };
+}
+
+function walkinParams(sample) {
+  const [customer_name, hotel_name, room_number, checkin_date, checkout_date, advance_paid, balance_due, receipt, contact_number, booking_id] = sample;
+  const additional_message = receipt === receiptLine(null) ? 'Enjoy your stay.' : receipt;
+  return { customer_name, hotel_name, booking_id, room_number, checkin_date, checkout_date, advance_paid, balance_due, additional_message, contact_number };
+}
+
 async function loadLodge(lodgeId) {
   const pool = await getPool();
   const result = await pool
@@ -204,7 +216,10 @@ async function notifyCheckedIn(lodgeId, booking, { walkIn = false, manual = fals
       booking.guestPhone,
       combined ? whatsapp.WALKIN_TEMPLATE_ID : whatsapp.CHECKIN_TEMPLATE_ID,
       sample.join(','),
-      combined ? 'walkin_welcome' : 'checkin_welcome'
+      combined ? 'walkin_welcome' : 'checkin_welcome',
+      combined
+        ? { name: 'hotel_walkin_booking_confirmation', params: walkinParams(sample) }
+        : { name: 'hotel_checkin', params: checkinParams(sample) }
     );
     logger.info({ bookingId: booking.id, lodgeId, campaignId }, 'Check-in welcome sent on WhatsApp');
     return { status: 'sent', campaignId };
@@ -218,6 +233,8 @@ module.exports = {
   notifyCheckedIn,
   buildCheckinSample,
   buildWalkinSample,
+  checkinParams,
+  walkinParams,
   formatMoment,
   clean,
 };

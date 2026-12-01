@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'bar.dart';
 import 'invoice.dart';
+import 'lodge_service.dart';
 import 'me.dart';
 
 /// A thermal receipt as plain lines, independent of how it is drawn: the same
@@ -234,14 +235,21 @@ class ReceiptDocs {
     final label = isFood ? 'Restaurant bill' : (kDocumentLabels[inv.documentType] ?? 'Bill');
     final cgst = inv.cgstAmount + inv.foodCgstAmount + inv.serviceCgstAmount;
     final sgst = inv.sgstAmount + inv.foodSgstAmount + inv.serviceSgstAmount;
-    final who = [
-      if ((inv.tableLabel ?? '').isNotEmpty) 'Table ${inv.tableLabel}',
-      if ((inv.roomNumber ?? '').isNotEmpty) 'Room ${inv.roomNumber}',
-    ].join(', ');
+    final isService = inv.kind == 'SERVICE';
+    // A service bill's tableLabel already reads "Room 7" — it is not a table.
+    final who = isService
+        ? ((inv.tableLabel ?? '').isNotEmpty ? inv.tableLabel! : '')
+        : [
+            if ((inv.tableLabel ?? '').isNotEmpty) 'Table ${inv.tableLabel}',
+            if ((inv.roomNumber ?? '').isNotEmpty) 'Room ${inv.roomNumber}',
+          ].join(', ');
+    final laundry = inv.serviceItems.any((s) => s.laundryOrderId != null);
     final rows = <List<String>>[
       for (final l in inv.roomCharges) [l.label, l.nights > 0 ? '${l.nights}' : '', '', _n(l.amount)],
       for (final f in inv.foodItems) [f.name, _qty(f.quantity), _n(f.unitPrice), _n(f.lineTotal)],
-      for (final s in inv.serviceItems) [s.name, _qty(s.quantity), _n(s.unitPrice), _n(s.lineTotal)],
+      // The head count goes in the name: qty x price x people is the total.
+      for (final s in inv.serviceItems)
+        [s.headcount > 1 ? '${s.name} (x ${s.headcount} people)' : s.name, _qty(s.quantity), _n(s.unitPrice), _n(s.lineTotal)],
       if (inv.lateCheckoutCharge > 0) ['Late check-out', '', '', _n(inv.lateCheckoutCharge)],
       for (final c in inv.extraCharges) [c.label, '', '', _n(c.amount)],
     ];
@@ -254,6 +262,7 @@ class ReceiptDocs {
       ),
       const RRule(),
       RText(label.toUpperCase(), bold: true),
+      if (isService) RText(laundry ? 'LAUNDRY' : 'OTHER SERVICES'),
       if (inv.status == 'VOID') const RText('*** VOID ***', bold: true),
       RText('Bill#: ${inv.invoiceNumber ?? inv.id}', center: false),
       RText('Date: ${_stamp(inv.createdAt)}', center: false),
@@ -264,6 +273,7 @@ class ReceiptDocs {
         RText('Check-out: ${_stamp(inv.actualCheckOutAt ?? inv.checkOutDate)}', center: false),
       if (who.isNotEmpty) RText('For: $who', center: false),
       if ((inv.guestName ?? '').isNotEmpty) RText('Guest: ${inv.guestName}', center: false),
+      if (isService && (inv.guestPhone ?? '').isNotEmpty) RText('Phone: ${inv.guestPhone}', center: false),
       const RRule(),
       RTable(_tableHeaders, rows),
       if (inv.foodDiscountAmount > 0) RRow('Restaurant discount:', '- ${_rs(inv.foodDiscountAmount)}'),
@@ -284,6 +294,27 @@ class ReceiptDocs {
       ..._footer,
     ]);
   }
+
+  /// The slip handed over when a service is taken. It carries the amount but
+  /// is not a bill, and says so.
+  static ReceiptDoc serviceToken(ServiceUsage u, {required String lodgeName, Lodge? lodge}) => ReceiptDoc([
+    ..._header(lodgeName, phone: lodge?.phone),
+    const RRule(strong: true),
+    const RText('SERVICE TOKEN', bold: true),
+    RText('#${u.tokenNumber ?? u.id}', bold: true, size: RSize.big),
+    const RRule(strong: true),
+    RText('Date: ${_stamp(u.startedAt)}', center: false),
+    RText(u.serviceName, center: false, bold: true),
+    RRow('Quantity:', '${_qty(u.quantity)} ${u.unitLabel}${u.headcount > 1 ? ' x ${u.headcount} people' : ''}'),
+    RRow('Rate:', '${_rs(u.unitPrice)} / ${u.unitLabel}'),
+    RRow('AMOUNT:', _rs(u.lineTotal), bold: true, big: true),
+    const RRule(),
+    if ((u.roomNumber ?? '').isNotEmpty) RText('Room: ${u.roomNumber}', center: false),
+    if ((u.guestName ?? '').isNotEmpty) RText('Guest: ${u.guestName}', center: false),
+    const RRule(),
+    const RText('This is not a bill', bold: true),
+    const RText('Powered by Vengurla Tech', size: RSize.small),
+  ]);
 
   /// A short slip with a bill's shape — a long wrapped name, a total — so a
   /// good test print means bills will print too.

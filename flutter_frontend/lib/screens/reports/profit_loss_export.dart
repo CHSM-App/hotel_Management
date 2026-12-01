@@ -49,107 +49,109 @@ class ProfitLossPdf {
 
   static Future<Uint8List> build(ProfitLossReport r, {ProfitLossHistory? history}) async {
     String money(num? v) => v == null ? 'Not set up' : ReportPdfStyle.amount(v);
-    final doc = pw.Document();
-    doc.addPage(
-      pw.MultiPage(
-        maxPages: 2000,
-        pageFormat: PdfPageFormat.a4.copyWith(
-          marginLeft: ReportPdfStyle.margin,
-          marginRight: ReportPdfStyle.margin,
-          marginTop: ReportPdfStyle.margin,
-          marginBottom: ReportPdfStyle.margin,
-        ),
-        build: (_) => [
-          ReportPdfStyle.masthead(
-            name: r.lodgeName.isEmpty ? 'Profit & Loss' : r.lodgeName,
-            title: 'Profit & Loss',
-            subtitle: ReportPdfStyle.periodLabel(r.fromDate, r.toDate),
-            generatedAt: DateTime.now(),
+    return ReportPdfStyle.save(() {
+      final doc = pw.Document();
+      doc.addPage(
+        pw.MultiPage(
+          maxPages: 2000,
+          pageFormat: PdfPageFormat.a4.copyWith(
+            marginLeft: ReportPdfStyle.margin,
+            marginRight: ReportPdfStyle.margin,
+            marginTop: ReportPdfStyle.margin,
+            marginBottom: ReportPdfStyle.margin,
           ),
-          ReportPdfStyle.table(
-            columns: const [
-              ReportPdfColumn('Particulars', flex: 3),
-              ReportPdfColumn('Amount', flex: 1.2, align: pw.TextAlign.right),
+          build: (_) => [
+            ReportPdfStyle.masthead(
+              name: r.lodgeName.isEmpty ? 'Profit & Loss' : r.lodgeName,
+              title: 'Profit & Loss',
+              subtitle: ReportPdfStyle.periodLabel(r.fromDate, r.toDate),
+              generatedAt: DateTime.now(),
+            ),
+            ReportPdfStyle.table(
+              columns: const [
+                ReportPdfColumn('Particulars', flex: 3),
+                ReportPdfColumn('Amount', flex: 1.2, align: pw.TextAlign.right),
+              ],
+              rows: [for (final l in plStatement(r)) [l.label, money(l.value)]],
+            ),
+            pw.SizedBox(height: 14),
+            if (r.reconciliation.isNotEmpty) ...[
+              ReportPdfStyle.heading('Reconciliation with the Sales ledger'),
+              ReportPdfStyle.table(
+                columns: const [
+                  ReportPdfColumn('Step', flex: 3),
+                  ReportPdfColumn('Amount', flex: 1.2, align: pw.TextAlign.right),
+                ],
+                rows: [for (final l in r.reconciliation) [ReportPdfStyle.ascii(l.label), money(l.amount)]],
+              ),
+              pw.SizedBox(height: 14),
             ],
-            rows: [for (final l in plStatement(r)) [l.label, money(l.value)]],
-          ),
-          pw.SizedBox(height: 14),
-          if (r.reconciliation.isNotEmpty) ...[
-            ReportPdfStyle.heading('Reconciliation with the Sales ledger'),
-            ReportPdfStyle.table(
-              columns: const [
-                ReportPdfColumn('Step', flex: 3),
-                ReportPdfColumn('Amount', flex: 1.2, align: pw.TextAlign.right),
-              ],
-              rows: [for (final l in r.reconciliation) [ReportPdfStyle.ascii(l.label), money(l.amount)]],
-            ),
-            pw.SizedBox(height: 14),
+            if (r.expenses.byCategory.isNotEmpty) ...[
+              ReportPdfStyle.heading('Expenses by category'),
+              ReportPdfStyle.table(
+                columns: const [
+                  ReportPdfColumn('Category', flex: 3),
+                  ReportPdfColumn('Amount', flex: 1.2, align: pw.TextAlign.right),
+                ],
+                rows: [for (final c in r.expenses.byCategory) [c.categoryName, money(c.amount)]],
+              ),
+            ],
+            if (r.revenue.byStream.active.isNotEmpty) ...[
+              pw.SizedBox(height: 14),
+              ReportPdfStyle.heading('Where the sales came from'),
+              ReportPdfStyle.table(
+                columns: [
+                  for (var i = 0; i < kSectionHeadings.length; i++)
+                    ReportPdfColumn(kSectionHeadings[i], flex: i == 0 ? 2 : 1.2, align: i == 0 ? pw.TextAlign.left : pw.TextAlign.right),
+                ],
+                fontSize: 7,
+                rows: sectionRows(r.revenue.byStream, ReportPdfStyle.amount),
+                totals: sectionTotalRow(r.revenue.byStream, ReportPdfStyle.amount),
+              ),
+            ],
+            if (r.depreciation.byAsset.isNotEmpty) ...[
+              pw.SizedBox(height: 14),
+              ReportPdfStyle.heading('Depreciation by asset'),
+              ReportPdfStyle.table(
+                columns: const [
+                  ReportPdfColumn('Asset', flex: 2),
+                  ReportPdfColumn('Category', flex: 1.5),
+                  ReportPdfColumn('This period', flex: 1, align: pw.TextAlign.right),
+                  ReportPdfColumn('Book value', flex: 1, align: pw.TextAlign.right),
+                ],
+                rows: [
+                  for (final a in r.depreciation.byAsset)
+                    [ReportPdfStyle.ascii(a.name), ReportPdfStyle.ascii(a.categoryName), money(a.periodDepreciation), money(a.bookValue)],
+                ],
+              ),
+            ],
+            if (history != null && history.columns.isNotEmpty) ...[
+              pw.SizedBox(height: 14),
+              ReportPdfStyle.heading('Period by period'),
+              ReportPdfStyle.table(
+                columns: const [
+                  ReportPdfColumn('Period', flex: 1.2),
+                  ReportPdfColumn('Sales', flex: 1, align: pw.TextAlign.right),
+                  ReportPdfColumn('Expenses', flex: 1, align: pw.TextAlign.right),
+                  ReportPdfColumn('Operating profit', flex: 1.2, align: pw.TextAlign.right),
+                  ReportPdfColumn('Profit before tax', flex: 1.2, align: pw.TextAlign.right),
+                  ReportPdfColumn('Net profit', flex: 1, align: pw.TextAlign.right),
+                ],
+                fontSize: 7,
+                rows: [
+                  for (final c in history.columns)
+                    [
+                      c.label, money(c.sales), money(c.expenses.totalExpenses), money(c.operatingProfit),
+                      money(c.profitBeforeTax), money(c.netProfit),
+                    ],
+                ],
+              ),
+            ],
           ],
-          if (r.expenses.byCategory.isNotEmpty) ...[
-            ReportPdfStyle.heading('Expenses by category'),
-            ReportPdfStyle.table(
-              columns: const [
-                ReportPdfColumn('Category', flex: 3),
-                ReportPdfColumn('Amount', flex: 1.2, align: pw.TextAlign.right),
-              ],
-              rows: [for (final c in r.expenses.byCategory) [c.categoryName, money(c.amount)]],
-            ),
-          ],
-          if (r.revenue.byStream.active.isNotEmpty) ...[
-            pw.SizedBox(height: 14),
-            ReportPdfStyle.heading('Where the sales came from'),
-            ReportPdfStyle.table(
-              columns: [
-                for (var i = 0; i < kSectionHeadings.length; i++)
-                  ReportPdfColumn(kSectionHeadings[i], flex: i == 0 ? 2 : 1.2, align: i == 0 ? pw.TextAlign.left : pw.TextAlign.right),
-              ],
-              fontSize: 7,
-              rows: sectionRows(r.revenue.byStream, ReportPdfStyle.amount),
-              totals: sectionTotalRow(r.revenue.byStream, ReportPdfStyle.amount),
-            ),
-          ],
-          if (r.depreciation.byAsset.isNotEmpty) ...[
-            pw.SizedBox(height: 14),
-            ReportPdfStyle.heading('Depreciation by asset'),
-            ReportPdfStyle.table(
-              columns: const [
-                ReportPdfColumn('Asset', flex: 2),
-                ReportPdfColumn('Category', flex: 1.5),
-                ReportPdfColumn('This period', flex: 1, align: pw.TextAlign.right),
-                ReportPdfColumn('Book value', flex: 1, align: pw.TextAlign.right),
-              ],
-              rows: [
-                for (final a in r.depreciation.byAsset)
-                  [ReportPdfStyle.ascii(a.name), ReportPdfStyle.ascii(a.categoryName), money(a.periodDepreciation), money(a.bookValue)],
-              ],
-            ),
-          ],
-          if (history != null && history.columns.isNotEmpty) ...[
-            pw.SizedBox(height: 14),
-            ReportPdfStyle.heading('Period by period'),
-            ReportPdfStyle.table(
-              columns: const [
-                ReportPdfColumn('Period', flex: 1.2),
-                ReportPdfColumn('Sales', flex: 1, align: pw.TextAlign.right),
-                ReportPdfColumn('Expenses', flex: 1, align: pw.TextAlign.right),
-                ReportPdfColumn('Operating profit', flex: 1.2, align: pw.TextAlign.right),
-                ReportPdfColumn('Profit before tax', flex: 1.2, align: pw.TextAlign.right),
-                ReportPdfColumn('Net profit', flex: 1, align: pw.TextAlign.right),
-              ],
-              fontSize: 7,
-              rows: [
-                for (final c in history.columns)
-                  [
-                    c.label, money(c.sales), money(c.expenses.totalExpenses), money(c.operatingProfit),
-                    money(c.profitBeforeTax), money(c.netProfit),
-                  ],
-              ],
-            ),
-          ],
-        ],
-      ),
-    );
-    return doc.save();
+        ),
+      );
+      return doc;
+    });
   }
 }
 

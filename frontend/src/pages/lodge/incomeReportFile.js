@@ -2,6 +2,7 @@
 // three-function shape as expenseReportFile.js, mirrored for income.
 
 import { PAYMENT_METHOD_LABEL } from './paymentMethods';
+import { withUnicodeText } from '../../lib/pdfUnicodeText';
 
 const PAYMENT_STATUS_LABEL = { PAID: 'Received', PARTIAL: 'Partially received', PENDING: 'Pending' };
 
@@ -303,7 +304,7 @@ const REGISTER_COLUMNS = [
 
 export async function buildIncomeReportPdf(income) {
   const { jsPDF } = await import('jspdf');
-  const pdf = new jsPDF({ unit: 'pt', format: 'a4', orientation: 'portrait' });
+  const pdf = withUnicodeText(new jsPDF({ unit: 'pt', format: 'a4', orientation: 'portrait' }));
   const pageHeight = pdf.internal.pageSize.getHeight();
   const totals = computeTotals(income);
   const layout = createLayout(pdf, 'Income report');

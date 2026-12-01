@@ -4,6 +4,8 @@
 // payload the Services tab already has on screen, so what downloads is
 // exactly what was displayed.
 
+import { withUnicodeText } from '../../lib/pdfUnicodeText';
+
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 function formatDate(iso) {
@@ -343,7 +345,7 @@ function createLayout(pdf, runningHead) {
 
 export async function buildServicesReportPdf(report) {
   const { jsPDF } = await import('jspdf');
-  const pdf = new jsPDF({ unit: 'pt', format: 'a4', orientation: 'portrait' });
+  const pdf = withUnicodeText(new jsPDF({ unit: 'pt', format: 'a4', orientation: 'portrait' }));
   const pageHeight = pdf.internal.pageSize.getHeight();
   const { totals } = report;
   const period = reportPeriodLabel(report.fromDate, report.toDate);

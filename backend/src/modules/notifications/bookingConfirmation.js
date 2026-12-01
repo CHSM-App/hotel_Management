@@ -242,6 +242,14 @@ function round2(value) {
   return Math.round(Number(value || 0) * 100) / 100;
 }
 
+// Meta's hotel_booking_confirm_message, from either sample above. Its
+// "Additional Information:" line has its own label, so it can't be left blank.
+function stayParams(sample) {
+  const [customer_name, hotel_name, room_number, checkin_date, checkout_date, advance_paid, balance_due, receipt, directions_link, contact_number] = sample;
+  const additional_message = receipt === receiptLine(null) ? 'Please carry a valid ID proof.' : receipt;
+  return { customer_name, hotel_name, room_number, checkin_date, checkout_date, advance_paid, balance_due, additional_message, directions_link, contact_number };
+}
+
 async function loadLodge(lodgeId) {
   const pool = await getPool();
   const result = await pool
@@ -362,7 +370,8 @@ async function deliver({ kind, id, lodgeId, phone, sample }) {
       phone,
       whatsapp.BOOKING_TEMPLATE_ID,
       sample.join(','),
-      'booking_confirmation'
+      'booking_confirmation',
+      { name: 'hotel_booking_confirm_message', params: stayParams(sample) }
     );
     logger.info({ ...context, campaignId }, 'Booking confirmation sent on WhatsApp');
     return { status: 'sent', campaignId };
@@ -437,6 +446,7 @@ module.exports = {
   notifyStayBooked,
   buildStaySample,
   buildPerRoomSample,
+  stayParams,
   sameDatesAcrossRooms,
   directionsFor,
   clean,

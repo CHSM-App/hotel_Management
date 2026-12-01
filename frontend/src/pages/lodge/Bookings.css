@@ -93,7 +93,9 @@
   /* A little wider than the other modals: the guest rows are five columns
      and the optional sections sit two-up, both of which read better with
      the extra 60px than the height they'd otherwise cost. */
-  max-width: 780px;
+  max-width: 960px;
+  container-type: inline-size;
+  container-name: bookingmodal;
   /* Anchors the unsaved-details prompt, which covers the form rather than
      opening a second modal on top of it. */
   position: relative;
@@ -177,26 +179,38 @@
 }
 
 .booking-form .field label {
-  font-size: 12px;
-  margin-bottom: 4px;
+  font-size: 13px;
+  font-weight: 600;
+  margin-bottom: 6px;
 }
 
 .booking-form .field input,
 .booking-form .field select,
 .booking-form .bookings-panel__vehicle-row input,
 .booking-form .bookings-panel__vehicle-row select {
-  min-height: 38px;
-  padding: 8px 10px;
+  min-height: 40px;
+  padding: 8px 12px;
   font-size: 14px;
   border-radius: 8px;
 }
 
+/* Every row of fields sits on one grid line: tops aligned so labels and
+   controls line up across columns even when one field carries a hint. */
 .booking-form .field-row {
-  gap: 10px 12px;
+  gap: 0 14px;
+  align-items: start;
 }
 
+/* Each step is its own band: a rule above it and room to breathe, so the
+   single column reads as four clear steps instead of one long run of boxes. */
 .booking-form .form-section {
-  padding-top: 14px;
+  padding-top: 18px;
+}
+
+.booking-form .form-section + .form-section,
+.booking-form .form-section + .booking-form__optional {
+  margin-top: 18px;
+  border-top: 1px solid var(--border);
 }
 
 .booking-form .form-section__title,
@@ -750,7 +764,7 @@
    Either way they take the width they always took between them. */
 .bookings-panel__party-row {
   display: grid;
-  grid-template-columns: 1.1fr 0.9fr 0.9fr 2.2fr auto;
+  grid-template-columns: 88px 1.1fr 0.9fr 0.9fr 2.2fr auto;
   align-items: end;
   gap: 8px 10px;
   padding: 10px 12px;
@@ -761,7 +775,7 @@
 }
 
 .bookings-panel__party-row--child {
-  grid-template-columns: 1.1fr 0.9fr 1fr 1.2fr auto;
+  grid-template-columns: 88px 1.1fr 0.9fr 1fr 1.2fr auto;
 }
 
 /* An ID number and a scanned document answer one requirement between them, so
@@ -3188,4 +3202,325 @@
 }
 .modal-form__head-row .id-proof-preview__btn + .id-proof-preview__btn {
   margin-left: 0;
+}
+
+/* ---------------------------------------------- compact guest rows
+
+   One line per guest. The tag at the start says who the row is: Primary, Adult
+   or Child, or offers Make primary on the other adults while there is more than
+   one. Column labels are written once, on the first row of each list; the rows
+   under it keep their labels for screen readers only. */
+.party-tag-cell {
+  display: flex;
+  align-items: center;
+  min-height: 38px;
+}
+
+.party-tag {
+  display: block;
+  width: 100%;
+  padding: 7px 4px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.2;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.party-tag--primary {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: #fff;
+}
+
+.party-tag--btn {
+  cursor: pointer;
+}
+
+.party-tag--btn:hover,
+.party-tag--btn:focus-visible {
+  color: var(--brand);
+  border-color: var(--brand);
+}
+
+/* Top and sides only: the bottom padding is what the :has() rules below the row grow
+   to make room for the guest-history pills and the On file tick, which hang out of flow. */
+.booking-form .bookings-panel__party-row {
+  padding-top: 8px;
+  padding-left: 10px;
+  padding-right: 10px;
+}
+
+@container bookingmodal (min-width: 761px) {
+  .booking-form .bookings-panel__repeat-list > .bookings-panel__party-row:not(:first-child) .field > label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+}
+
+/* Advance payment, Vehicles and Form C (or Final payment on a past stay) share
+   one row instead of wrapping two-and-two, so the form is a row shorter. Three
+   fit across the 960px modal; narrower screens drop to two, then one. Scoped to
+   the form: the detail modal shows only two sections and keeps its own grid. */
+.booking-form .booking-form__optional {
+  grid-template-columns: 1fr 1fr;
+}
+
+/* --------------------------------------- single column, cards, responsive
+
+   Layout only. The two big steps (Stay & room, Guest details) are cards; the
+   guest rows, the payment / vehicles pair, Form C and the footer all reflow by
+   the modal's own width:
+     761px and up   a guest is one line
+     521 to 760px   a guest is two lines
+     520px and down everything stacks, buttons go full width */
+.booking-form .booking-form__body {
+  display: grid;
+  gap: 14px;
+  align-content: start;
+}
+
+.booking-form .booking-form__body > .form-section {
+  margin-top: 0;
+  padding: 14px 16px 6px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.booking-form .booking-form__body > .form-section + .form-section {
+  margin-top: 0;
+}
+
+.booking-form .booking-form__optional {
+  margin-top: 0;
+}
+
+/* Form C: two groups across when there is room, one below. Its fields were
+   squeezed in a half-width card; it now has the full width. */
+@container bookingmodal (max-width: 760px) {
+  .booking-form .formc-fields {
+    grid-template-columns: 1fr;
+  }
+
+  /* Guest rows on two lines: tag, name, mobile (and remove) above; ID type and
+     the number / document pair below. */
+  .booking-form .bookings-panel__party-row {
+    grid-template-columns: 86px minmax(0, 1fr) minmax(0, 1fr) 38px;
+    align-items: end;
+  }
+
+  .booking-form .bookings-panel__party-row > :nth-child(1) { grid-column: 1; grid-row: 1; }
+  .booking-form .bookings-panel__party-row > :nth-child(2) { grid-column: 2; grid-row: 1; }
+  .booking-form .bookings-panel__party-row > :nth-child(3) { grid-column: 3; grid-row: 1; }
+  .booking-form .bookings-panel__party-row > :nth-child(4) { grid-column: 2; grid-row: 2; }
+  .booking-form .bookings-panel__party-row > :nth-child(5) { grid-column: 3 / -1; grid-row: 2; }
+  .booking-form .bookings-panel__party-row > :nth-child(6) { grid-column: 4; grid-row: 1; }
+
+  /* A child has four separate fields rather than three plus a pair. */
+  .booking-form .bookings-panel__party-row--child {
+    grid-template-columns: 86px minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) 38px;
+  }
+
+  .booking-form .bookings-panel__party-row--child > :nth-child(2) { grid-column: 2 / span 3; grid-row: 1; }
+  .booking-form .bookings-panel__party-row--child > :nth-child(3) { grid-column: 2; grid-row: 2; }
+  .booking-form .bookings-panel__party-row--child > :nth-child(4) { grid-column: 3; grid-row: 2; }
+  .booking-form .bookings-panel__party-row--child > :nth-child(5) { grid-column: 4 / -1; grid-row: 2; }
+  .booking-form .bookings-panel__party-row--child > :nth-child(6) { grid-column: 5; grid-row: 1; }
+}
+
+@container bookingmodal (max-width: 640px) {
+  .booking-form .booking-form__optional {
+    grid-template-columns: 1fr;
+  }
+}
+
+@container bookingmodal (max-width: 520px) {
+  .booking-form .booking-form__body {
+    padding: 12px;
+  }
+
+  .booking-form .booking-form__body > .form-section {
+    padding: 12px 12px 4px;
+  }
+
+  .booking-form .field-row,
+  .booking-form .booking-form__room-row {
+    grid-template-columns: 1fr;
+  }
+
+  /* Every field of a guest on its own line, the tag across the top. */
+  .booking-form .bookings-panel__party-row,
+  .booking-form .bookings-panel__party-row--child {
+    grid-template-columns: 1fr;
+  }
+
+  .booking-form .bookings-panel__party-row > *,
+  .booking-form .bookings-panel__party-row--child > * {
+    grid-column: 1 !important;
+    grid-row: auto !important;
+  }
+
+  .booking-form .bookings-panel__party-row .party-tag-cell {
+    min-height: 0;
+  }
+
+  .booking-form .bookings-panel__row-spacer {
+    display: none;
+  }
+
+  .booking-form .bookings-panel__party-row .bookings-panel__row-remove-btn {
+    width: 100%;
+  }
+
+  .booking-form .booking-form__party-summary {
+    flex-wrap: wrap;
+  }
+
+  .booking-form .booking-form__foot {
+    flex-direction: column;
+    align-items: stretch;
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+
+  .booking-form .booking-form__foot-actions {
+    flex-wrap: wrap;
+  }
+
+  .booking-form .booking-form__foot-actions > * {
+    flex: 1 1 100%;
+  }
+}
+
+.booking-form .booking-form__body > * {
+  min-width: 0;
+}
+
+.booking-form .booking-form__body > .form-section + .booking-form__optional {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
+/* ------------------------------------------------------------------ Form C
+
+   Groups stack one under another, each with a heading rule, and each group's
+   fields run in one even row sized to how many it has (Identity 3, Passport 4,
+   Visa 5, Arrival 4; the address and purpose stay full width). Two columns when
+   the modal is 760px or narrower, one at 520px or narrower. Inside the booking
+   form only: the standalone Form C window keeps its own layout. */
+.booking-form .formc-fields {
+  grid-template-columns: 1fr;
+  gap: 4px 0;
+}
+
+.booking-form .formc-group {
+  padding: 12px 0 2px;
+  border-top: 1px solid var(--border);
+}
+
+.booking-form .formc-group:first-of-type {
+  border-top: 0;
+  padding-top: 4px;
+}
+
+.booking-form .formc-group .formc-group__title {
+  margin-bottom: 10px;
+}
+
+.booking-form .formc-group .field-row {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0 12px;
+}
+
+.booking-form .formc-group:nth-of-type(1) .field-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.booking-form .formc-group:nth-of-type(3) .field-row { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+
+.booking-form .formc-group .field {
+  margin-bottom: 12px;
+}
+
+.booking-form .formc-group .field label {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.booking-form .formc-group .field input,
+.booking-form .formc-group .field select {
+  margin-top: 4px;
+}
+
+@container bookingmodal (max-width: 760px) {
+  .booking-form .formc-group .field-row,
+  .booking-form .formc-group:nth-of-type(1) .field-row,
+  .booking-form .formc-group:nth-of-type(3) .field-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container bookingmodal (max-width: 520px) {
+  .booking-form .formc-group .field-row,
+  .booking-form .formc-group:nth-of-type(1) .field-row,
+  .booking-form .formc-group:nth-of-type(3) .field-row {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Form C in the same dress as the other cards: a white card with the hairline
+   border, one per guest. Ticking a guest tints that card with the brand wash and
+   brand border, so the ticked ones read at a glance. The grey fill it had made
+   it look like a different form. */
+.booking-form .formc-section .booking-form__extra-room {
+  gap: 0;
+  margin: 0 0 10px;
+  padding: 10px 14px 4px;
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.booking-form .formc-section .booking-form__extra-room:has(.formc-toggle input:checked) {
+  border-color: var(--brand);
+  background: color-mix(in srgb, var(--brand-wash, #eef4fc) 55%, transparent);
+}
+
+.booking-form .formc-section .formc-toggle {
+  gap: 10px;
+  margin-bottom: 8px;
+  font-size: 13.5px;
+  font-weight: 500;
+}
+
+.booking-form .formc-section .formc-toggle strong {
+  font-weight: 700;
+}
+
+.booking-form .formc-section .formc-toggle input {
+  width: 17px;
+  height: 17px;
+  accent-color: var(--brand);
+}
+
+.booking-form .formc-section .formc-fields {
+  margin-top: 2px;
+}
+
+.booking-form .formc-section .formc-group__title {
+  font-size: 11.5px;
+  letter-spacing: 0.04em;
+}
+
+.booking-form .formc-section .formc-group .field input,
+.booking-form .formc-section .formc-group .field select {
+  background: var(--surface, #fff);
 }

@@ -141,48 +141,19 @@ const kFeatures = <Feature>[
     capability: 'hasRooms',
     group: 'Rooms',
   ),
-  // Same web sidebar group (propertyProfile.js's 'Restaurant'): Menu & QR
-  // codes and Food orders & Billing sit together under one collapsible
-  // "Restaurant" header — tapping it expands in place to show both rows,
-  // rather than the desk having to open one to reach the other. Declared
-  // here, right after Guest Register, to match propertyProfile.js's own
-  // FEATURES order — a KITCHEN login (orders.manage + food.manage, no
-  // bookings.manage) has to land on this one and not on Menu & QR codes,
-  // same as the web.
-  //
-  // One row for what used to be two ('food' and 'restaurantBilling'):
-  // propertyProfile.js merged the kitchen queue and restaurant billing under
-  // a single "Food orders & Billing" entry (FoodSection.jsx), so a login
-  // with any one of orders.manage / orders.take / billing.manage reaches
-  // this row — food_billing_screen.dart decides which half(ves) it actually
-  // sees underneath.
+  // One row for the restaurant and the bar (propertyProfile.js's 'food'):
+  // orders, kitchen queue and billing for both. Either side earns it;
+  // food_billing_screen.dart shows only what the property and login have.
+  // Declared right after Guest Register to match propertyProfile.js's order,
+  // so a KITCHEN login lands here and not on Restaurant Setup.
   Feature(
     key: 'food',
-    title: 'Food orders & Billing',
+    title: 'Orders & Billing',
     icon: Icons.room_service_rounded,
     permission: 'orders.manage',
-    altPermissions: ['orders.take', 'billing.manage'],
-    capability: 'servesFood',
+    altPermissions: ['orders.take', 'billing.manage', 'bar.take', 'bar.bill'],
+    anyCapabilities: ['servesFood', 'hasBar'],
     group: 'Restaurant',
-  ),
-  // Same web 'Bar' group: orders & billing for whoever takes or bills bar
-  // orders, menu & stock for whoever runs the bar.
-  Feature(
-    key: 'bar',
-    title: 'Bar orders & Billing',
-    icon: Icons.local_bar_rounded,
-    permission: 'bar.take',
-    altPermissions: ['bar.bill'],
-    capability: 'hasBar',
-    group: 'Bar',
-  ),
-  Feature(
-    key: 'barMenu',
-    title: 'Bar menu & Stock',
-    icon: Icons.liquor_rounded,
-    permission: 'bar.manage',
-    capability: 'hasBar',
-    group: 'Bar',
   ),
   // Same web sidebar group (propertyProfile.js's 'Events'): Event Chart,
   // Event billing, Event register and Event setup sit together under one
@@ -291,10 +262,18 @@ const kFeatures = <Feature>[
   // desk having to open one to reach the other.
   Feature(
     key: 'menu',
-    title: 'Menu & QR codes',
+    title: 'Restaurant Setup',
     icon: Icons.restaurant_menu_rounded,
     permission: 'food.manage',
     capability: 'servesFood',
+    group: 'Restaurant',
+  ),
+  Feature(
+    key: 'barMenu',
+    title: 'Bar Setup',
+    icon: Icons.liquor_rounded,
+    permission: 'bar.manage',
+    capability: 'hasBar',
     group: 'Restaurant',
   ),
   // Same web sidebar group (propertyProfile.js's 'Setup', SIDEBAR_GROUP_ORDER):

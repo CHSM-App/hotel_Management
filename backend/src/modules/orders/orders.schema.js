@@ -79,6 +79,8 @@ const editOrderSchema = z.object({
 const cancelItemsSchema = z.object({
   itemIds: z.array(z.coerce.number().int().positive()).min(1, 'Pick at least one dish to cancel.').max(50),
   cancelReason: z.string().trim().max(200).optional(),
+  // Returns only: put counted items back on the shelf.
+  restock: z.boolean().optional().default(false),
 });
 
 module.exports = {

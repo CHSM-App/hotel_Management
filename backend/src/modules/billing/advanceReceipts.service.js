@@ -14,6 +14,7 @@ const {
 const { paymentLinesOf } = require('../bookings/bookings.schema');
 const eventsService = require('../events/events.service');
 const books = require('../accounts/books');
+const { logger } = require('../../config/logger');
 
 // The receipt a guest is handed when they pay an advance at the time of
 // booking. Under GST that document is a Receipt Voucher (Rule 50): money taken
@@ -648,6 +649,25 @@ async function issueAdvanceReceipt(lodgeId, userId, bookingId, input, { alreadyO
   }
 }
 
+// What the organiser is told once an advance is in. A draft this money just
+// confirmed gets the booking confirmation (addAdvance flips the status itself,
+// so confirmEventBooking never runs), and the receipt follows when the property
+// sends receipts automatically. Best-effort: the money is already recorded.
+// Required lazily: both modules lead back to this one.
+async function announceEventAdvance(lodgeId, eventBookingId, receiptId, justConfirmed) {
+  try {
+    if (justConfirmed) {
+      const event = await eventsService.getEventBooking(lodgeId, eventBookingId);
+      await require('../notifications/eventConfirmation').notifyEventBooked(lodgeId, event);
+    }
+    if ((await require('../../config/lodgeSettings').getSettings(lodgeId)).waAutoReceipt) {
+      await require('./receiptShare.service').sendReceiptAuto(lodgeId, receiptId);
+    }
+  } catch (err) {
+    logger.warn({ err, lodgeId, eventBookingId }, 'Could not send the event advance messages');
+  }
+}
+
 // The same document against a function. Money in is what confirms a booking
 // that was only held or enquired about, so the status moves with the receipt
 // — see eventsService.addAdvance.
@@ -681,6 +701,7 @@ async function issueEventAdvanceReceipt(lodgeId, userId, eventBookingId, input) 
     const receiptId = await insertReceipt(transaction, lodgeId, userId, { eventBookingId }, preview, paymentLines, input);
 
     await transaction.commit();
+    void announceEventAdvance(lodgeId, eventBookingId, receiptId, event.status === 'DRAFT');
     return getAdvanceReceipt(lodgeId, receiptId);
   } catch (err) {
     await transaction.rollback();

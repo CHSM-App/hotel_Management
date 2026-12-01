@@ -6,7 +6,6 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import '../../widgets/compact_date_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -232,9 +231,7 @@ class _AssetFormScreenState extends ConsumerState<AssetFormScreen> {
   }
 
   Future<void> _pickBillPhoto() async {
-    final source = await showPhotoSourceSheet(context, title: 'Add the bill', subtitle: 'Take a photo or pick one from your gallery');
-    if (source == null) return;
-    final photo = await ImagePicker().pickImage(source: source, imageQuality: 85, maxWidth: 1600);
+    final photo = await pickPhoto(context, title: 'Add the bill', subtitle: 'Take a photo or pick one from your gallery');
     if (photo != null) setState(() => _billPhoto = photo);
   }
 

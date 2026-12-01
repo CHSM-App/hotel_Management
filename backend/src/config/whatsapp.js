@@ -1,7 +1,11 @@
 const https = require('https');
 const { logger } = require('./logger');
 
-// WhatsApp delivery through SMSala (https://api2.smsala.com).
+// WhatsApp delivery. The hotel and event templates go through Meta's Cloud API
+// (WA_TOKEN + WA_PHONE_NUMBER_ID); SMSala (https://api2.smsala.com) is the
+// fallback for those, and still the only route for OTP, quotation, feedback and
+// birthday messages, which have no approved Meta template. The WHATSAPP_*
+// template ids and the positional variable lists below are SMSala's.
 //
 // Ported from the college-admission backend's services/whatsapp.js. Two things
 // go out over it: the numeric code behind a password change (sendOtp) and the
@@ -19,6 +23,31 @@ const { logger } = require('./logger');
 // and a log line carrying it would undo the point of hashing it in the database.
 
 const API_HOST = 'api2.smsala.com';
+
+const META_HOST = 'graph.facebook.com';
+const META_TOKEN = process.env.WA_TOKEN || '';
+const META_PHONE_NUMBER_ID = process.env.WA_PHONE_NUMBER_ID || '';
+const META_API_VERSION = process.env.WA_API_VERSION || 'v25.0';
+const META_LANGUAGE = 'en';
+
+// The approved Meta templates and their named body variables. Must match
+// WhatsApp Manager exactly: check with scripts/check-wa-templates.js.
+const META_TEMPLATES = {
+  hotel_booking_confirm_message: ['customer_name', 'hotel_name', 'room_number', 'checkin_date', 'checkout_date', 'advance_paid', 'balance_due', 'additional_message', 'directions_link', 'contact_number'],
+  hotel_walkin_booking_confirmation: ['customer_name', 'hotel_name', 'booking_id', 'room_number', 'checkin_date', 'checkout_date', 'advance_paid', 'balance_due', 'additional_message', 'contact_number'],
+  hotel_checkin: ['customer_name', 'hotel_name', 'room_number', 'checkout_date', 'contact_number'],
+  hotel_checkout_msg: ['customer_name', 'hotel_name', 'checkout_date', 'total_bill', 'contact_number'],
+  booking_reminder: ['customer_name', 'hotel_name', 'reminder_message', 'checkin_date', 'checkout_date', 'contact_number'],
+  hotel_cancel_booking: ['customer_name', 'hotel_name', 'booking_id', 'room_number', 'checkin_date', 'checkout_date', 'cancellation_reason', 'refund_details', 'contact_number'],
+  hotel_adv_receipt: ['customer_name', 'hotel_name', 'receipt_number', 'amount_paid', 'payment_method', 'receipt_link'],
+  hotel_bill: ['hotel_name', 'customer_name', 'booking_number', 'total_amount', 'checkin_date', 'checkout_date', 'bill_link'],
+  event_booking_confirmation: ['customer_name', 'business_name', 'venue_name', 'event_date', 'event_time', 'advance_paid', 'total_amount', 'balance_due', 'directions_link', 'contact_number'],
+  event_adv_bill: ['customer_name', 'business_name', 'receipt_number', 'amount_paid', 'payment_method', 'receipt_link'],
+  event_bill: ['business_name', 'customer_name', 'bill_number', 'event_venue', 'event_date', 'total_amount', 'bill_link'],
+  event_reschedule: ['customer_name', 'business_name', 'venue_name', 'new_event_date', 'new_event_time', 'contact_number'],
+  event_reminder: ['customer_name', 'business_name', 'reminder_message', 'venue_name', 'event_date', 'event_time', 'contact_number'],
+  event_cancel: ['customer_name', 'business_name', 'venue_name', 'event_date', 'cancellation_reason', 'refund_details', 'contact_number'],
+};
 const API_TOKEN = process.env.WHATSAPP_API_TOKEN || '';
 const OTP_TEMPLATE_ID = process.env.WHATSAPP_OTP_TEMPLATE_ID || '';
 // The approved "your booking is confirmed" template — room stays only as of
@@ -198,17 +227,14 @@ function maskPhone(normalised) {
   return `+${digits.slice(0, 2)} ${'*'.repeat(Math.max(0, digits.length - 6))}${last4}`;
 }
 
-function post(path, contentType, payload) {
+function request(hostname, path, headers, payload) {
   return new Promise((resolve, reject) => {
     const req = https.request(
       {
-        hostname: API_HOST,
+        hostname,
         path,
         method: 'POST',
-        headers: {
-          'Content-Type': contentType,
-          'Content-Length': Buffer.byteLength(payload),
-        },
+        headers: { ...headers, 'Content-Length': Buffer.byteLength(payload) },
         // Without this a hung provider holds the request open until the client
         // gives up, and the user sees a spinner rather than "try again".
         timeout: 15000,
@@ -219,11 +245,13 @@ function post(path, contentType, payload) {
           data += chunk;
         });
         res.on('end', () => {
+          let body;
           try {
-            resolve(JSON.parse(data));
+            body = JSON.parse(data);
           } catch {
-            resolve({ raw: data });
+            body = { raw: data };
           }
+          resolve({ statusCode: res.statusCode, body });
         });
       }
     );
@@ -232,6 +260,10 @@ function post(path, contentType, payload) {
     req.write(payload);
     req.end();
   });
+}
+
+async function post(path, contentType, payload) {
+  return (await request(API_HOST, path, { 'Content-Type': contentType }, payload)).body;
 }
 
 function postJson(path, body) {
@@ -259,16 +291,24 @@ function isPlaceholder(value) {
   return !value || String(value).startsWith('REPLACE');
 }
 
-// Whether a booking confirmation can go out: the account token and the
-// approved template, both. Checked by the notifier before it reads anything,
+function isMetaConfigured() {
+  return !isPlaceholder(META_TOKEN) && !isPlaceholder(META_PHONE_NUMBER_ID);
+}
+
+function isSmsalaTemplate(templateId) {
+  return isConfigured() && !isPlaceholder(templateId);
+}
+
+// Whether a booking confirmation can go out: Meta set up, or SMSala's token and
+// template. Checked by the notifier before it reads anything,
 // so an unconfigured install pays nothing for the feature.
 function isBookingTemplateConfigured() {
-  return isConfigured() && !isPlaceholder(BOOKING_TEMPLATE_ID);
+  return isMetaConfigured() || isSmsalaTemplate(BOOKING_TEMPLATE_ID);
 }
 
 // The same question for the event booking confirmation template.
 function isEventBookingTemplateConfigured() {
-  return isConfigured() && !isPlaceholder(EVENT_BOOKING_TEMPLATE_ID);
+  return isMetaConfigured() || isSmsalaTemplate(EVENT_BOOKING_TEMPLATE_ID);
 }
 
 // The same question for the bill template. Asked by the billing screen before
@@ -276,24 +316,24 @@ function isEventBookingTemplateConfigured() {
 // option greyed out with a reason rather than a send that fails at the desk
 // after the guest has been told the bill is on its way.
 function isBillTemplateConfigured() {
-  return isConfigured() && !isPlaceholder(BILL_TEMPLATE_ID);
+  return isMetaConfigured() || isSmsalaTemplate(BILL_TEMPLATE_ID);
 }
 
 // The same question for the event bill template.
 function isEventBillTemplateConfigured() {
-  return isConfigured() && !isPlaceholder(EVENT_BILL_TEMPLATE_ID);
+  return isMetaConfigured() || isSmsalaTemplate(EVENT_BILL_TEMPLATE_ID);
 }
 
 // The same question for the cancellation template. Asked by the cancellation
 // notifier before it reads anything, so an unconfigured install pays nothing
 // for the feature — same shape as the bill and booking checks above.
 function isCancellationTemplateConfigured() {
-  return isConfigured() && !isPlaceholder(CANCELLATION_TEMPLATE_ID);
+  return isMetaConfigured() || isSmsalaTemplate(CANCELLATION_TEMPLATE_ID);
 }
 
 // The same question for the event cancellation template.
 function isEventCancellationTemplateConfigured() {
-  return isConfigured() && !isPlaceholder(EVENT_CANCELLATION_TEMPLATE_ID);
+  return isMetaConfigured() || isSmsalaTemplate(EVENT_CANCELLATION_TEMPLATE_ID);
 }
 
 // The same question for the receipt template. Asked by the advance-receipt
@@ -304,35 +344,35 @@ function isQuotationTemplateConfigured() {
 }
 
 function isReceiptTemplateConfigured() {
-  return isConfigured() && !isPlaceholder(RECEIPT_TEMPLATE_ID);
+  return isMetaConfigured() || isSmsalaTemplate(RECEIPT_TEMPLATE_ID);
 }
 
 // The same question for the check-in welcome template. Asked by the
 // notifier before it reads anything, same shape as the cancellation check
 // above.
 function isCheckinTemplateConfigured() {
-  return isConfigured() && !isPlaceholder(CHECKIN_TEMPLATE_ID);
+  return isMetaConfigured() || isSmsalaTemplate(CHECKIN_TEMPLATE_ID);
 }
 
 function isWalkinTemplateConfigured() {
-  return isConfigured() && !isPlaceholder(WALKIN_TEMPLATE_ID);
+  return isMetaConfigured() || isSmsalaTemplate(WALKIN_TEMPLATE_ID);
 }
 
 // The same question for the stay-reminder template. Asked by the daily sweep
 // before it even queries for bookings due a reminder, so an unconfigured
 // install doesn't pay for a query whose answer it can't send anyway.
 function isReminderTemplateConfigured() {
-  return isConfigured() && !isPlaceholder(REMINDER_TEMPLATE_ID);
+  return isMetaConfigured() || isSmsalaTemplate(REMINDER_TEMPLATE_ID);
 }
 
 // The same question for the event-reminder template.
 function isEventReminderTemplateConfigured() {
-  return isConfigured() && !isPlaceholder(EVENT_REMINDER_TEMPLATE_ID);
+  return isMetaConfigured() || isSmsalaTemplate(EVENT_REMINDER_TEMPLATE_ID);
 }
 
 // The same question for the event-reschedule template.
 function isEventRescheduleTemplateConfigured() {
-  return isConfigured() && !isPlaceholder(EVENT_RESCHEDULE_TEMPLATE_ID);
+  return isMetaConfigured() || isSmsalaTemplate(EVENT_RESCHEDULE_TEMPLATE_ID);
 }
 
 // The same question for the feedback-request template. Asked by the daily
@@ -375,6 +415,42 @@ async function sendOtp(phone, otpCode) {
   return result;
 }
 
+// Meta refuses newlines, runs of spaces and empty values in a variable.
+function metaPayload(to, { name, params }) {
+  const names = META_TEMPLATES[name];
+  if (!names) throw new Error(`Unknown WhatsApp template "${name}".`);
+  const parameters = names.map((key) => ({
+    type: 'text',
+    parameter_name: key,
+    text: String(params[key] ?? '').replace(/\s+/g, ' ').trim() || '-',
+  }));
+  return {
+    messaging_product: 'whatsapp',
+    to,
+    type: 'template',
+    template: { name, language: { code: META_LANGUAGE }, components: [{ type: 'body', parameters }] },
+  };
+}
+
+// campaignId carries Meta's message id. Success means Meta accepted the
+// message, not that it was delivered (that needs a webhook).
+async function sendMeta(to, meta, campaignName) {
+  const { statusCode, body } = await request(
+    META_HOST,
+    `/${META_API_VERSION}/${META_PHONE_NUMBER_ID}/messages`,
+    { 'Content-Type': 'application/json', Authorization: `Bearer ${META_TOKEN}` },
+    JSON.stringify(metaPayload(to, meta))
+  );
+  const messageId = body.messages?.[0]?.id;
+  if (!messageId) {
+    const error = new Error(body.error?.error_data?.details || body.error?.message || `WhatsApp "${campaignName}" send failed.`);
+    error.rejected = statusCode >= 400 && statusCode < 500;
+    throw error;
+  }
+  logger.info({ provider: 'meta', phone: to, campaignName, template: meta.name, campaignId: messageId }, 'WhatsApp template sent');
+  return { campaignId: messageId };
+}
+
 // Sends an approved template with its variables filled in. `sample` is the
 // provider's shape for the variables: the {{1}}..{{n}} values joined by commas,
 // in order. A comma inside a value therefore shifts every variable after it,
@@ -385,7 +461,21 @@ async function sendOtp(phone, otpCode) {
 // WhatsApp" and "template not approved" call for different fixes. Whether a
 // failure matters is the caller's decision: an OTP has to reach the phone, a
 // booking confirmation is best-effort.
-async function sendTemplateMessage(phone, templateId, sample, campaignName) {
+// `meta` is { name, params } for a message with an approved Meta template; it
+// goes to Meta first. SMSala is tried only when Meta is not set up or refuses
+// the send outright. A timeout or 5xx is not retried there: Meta may already
+// have accepted the message, and the guest would get it twice.
+async function sendTemplateMessage(phone, templateId, sample, campaignName, meta) {
+  if (meta && isMetaConfigured()) {
+    const target = normalisePhone(phone);
+    if (!target) throw new Error('Invalid phone number.');
+    try {
+      return await sendMeta(target, meta, campaignName);
+    } catch (err) {
+      if (!err.rejected || !isSmsalaTemplate(templateId)) throw err;
+      logger.warn({ phone: target, campaignName, err }, 'Meta refused the WhatsApp send; trying SMSala');
+    }
+  }
   if (!isConfigured()) {
     throw new Error('WhatsApp API token is not configured.');
   }
@@ -408,7 +498,7 @@ async function sendTemplateMessage(phone, templateId, sample, campaignName) {
     throw new Error(result.ErrorDescription || `WhatsApp "${campaignName}" send failed.`);
   }
 
-  logger.info({ phone: normPhone, campaignName, campaignId: result.ReturnData }, 'WhatsApp template sent');
+  logger.info({ provider: 'smsala', phone: normPhone, campaignName, campaignId: result.ReturnData }, 'WhatsApp template sent');
   return { campaignId: result.ReturnData ?? null };
 }
 
@@ -418,6 +508,10 @@ module.exports = {
   normalisePhone,
   maskPhone,
   isConfigured,
+  isMetaConfigured,
+  META_TEMPLATES,
+  META_LANGUAGE,
+  metaPayload,
   isBookingTemplateConfigured,
   isEventBookingTemplateConfigured,
   isBillTemplateConfigured,

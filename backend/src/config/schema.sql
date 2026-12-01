@@ -3029,6 +3029,19 @@ CREATE TABLE dbo.service_usages (
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'ix_service_usages_lodge' AND object_id = OBJECT_ID('dbo.service_usages'))
     EXEC('CREATE INDEX ix_service_usages_lodge ON dbo.service_usages(lodge_id, status, started_at)');
 
+-- The token handed to the guest when a service is taken: 1, 2, 3 ... per
+-- property per day. NULL on guest laundry and on uses from before tokens.
+IF COL_LENGTH('dbo.service_usages', 'token_number') IS NULL
+    EXEC('ALTER TABLE dbo.service_usages ADD token_number INT NULL, token_date DATE NULL');
+
+IF OBJECT_ID('dbo.service_token_counters', 'U') IS NULL
+CREATE TABLE dbo.service_token_counters (
+    lodge_id     BIGINT NOT NULL REFERENCES dbo.lodges(id),
+    token_date   DATE NOT NULL,
+    next_number  INT NOT NULL DEFAULT 1,
+    CONSTRAINT pk_service_token_counters PRIMARY KEY (lodge_id, token_date)
+);
+
 IF COL_LENGTH('dbo.invoices', 'service_subtotal') IS NULL
     EXEC('ALTER TABLE dbo.invoices ADD service_subtotal DECIMAL(10,2) NOT NULL CONSTRAINT df_invoices_service_subtotal DEFAULT 0');
 IF COL_LENGTH('dbo.invoices', 'service_cgst_amount') IS NULL
@@ -3566,7 +3579,8 @@ CREATE TABLE dbo.bar_categories (
     CONSTRAINT uq_bar_categories UNIQUE (lodge_id, name)
 );
 
--- One row per physical stock item (a bottle brand/size). stock_ml may go negative.
+-- One row per physical stock item (a bottle brand/size). stock_ml never goes below zero:
+-- bar.service.js moveStock refuses a sale, wastage or removal that would take it there.
 IF OBJECT_ID('dbo.bar_products', 'U') IS NULL
 CREATE TABLE dbo.bar_products (
     id           BIGINT IDENTITY(1,1) PRIMARY KEY,
@@ -4335,4 +4349,79 @@ IF COL_LENGTH('dbo.acc_salary_advances', 'settled_amount') IS NULL
     EXEC('ALTER TABLE dbo.acc_salary_advances ADD
         settled_amount DECIMAL(12,2) NOT NULL CONSTRAINT df_acc_salary_advances_settled DEFAULT 0,
         settled_kind NVARCHAR(10) NULL, settled_date DATE NULL, settled_method NVARCHAR(20) NULL');
+GO
+
+-- 194_service_laundry_series.sql
+--
+-- Other-services bills and guest-laundry bills each get a number series of
+-- their own, plain 1, 2, 3, apart from the room/stay/event run -- the same way
+-- restaurant bills did in 169. invoices.number_series and the per-series
+-- unique index already exist; only the counter's allowed types widen. A service
+-- or laundry charge added to a room bill stays on that bill and its number.
+-- Bills already issued keep the numbers they were printed with (MAIN).
+-- schema.sql carries the same change.
+IF EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = 'ck_invoice_series_type')
+ALTER TABLE dbo.invoice_series DROP CONSTRAINT ck_invoice_series_type;
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = 'ck_invoice_series_type')
+ALTER TABLE dbo.invoice_series ADD CONSTRAINT ck_invoice_series_type
+    CHECK (series_type IN ('GST', 'NON_GST', 'ADVANCE', 'FOOD', 'SERVICE', 'LAUNDRY'));
+GO
+
+-- See migrations/195_refresh_tokens.sql.
+IF OBJECT_ID('dbo.refresh_tokens', 'U') IS NULL
+CREATE TABLE dbo.refresh_tokens (
+    token_hash  CHAR(64) NOT NULL PRIMARY KEY,
+    user_id     BIGINT NOT NULL REFERENCES dbo.users(id) ON DELETE CASCADE,
+    expires_at  DATETIMEOFFSET NOT NULL,
+    created_at  DATETIMEOFFSET NOT NULL DEFAULT SYSDATETIMEOFFSET()
+);
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'ix_refresh_tokens_user_id')
+CREATE INDEX ix_refresh_tokens_user_id ON dbo.refresh_tokens (user_id);
+GO
+
+-- See migrations/196_menu_item_stock.sql.
+IF COL_LENGTH('dbo.menu_items', 'track_stock') IS NULL
+ALTER TABLE dbo.menu_items ADD track_stock BIT NOT NULL
+    CONSTRAINT df_menu_items_track_stock DEFAULT 0;
+GO
+
+IF OBJECT_ID('dbo.menu_stock', 'U') IS NULL
+CREATE TABLE dbo.menu_stock (
+    id             BIGINT IDENTITY(1,1) PRIMARY KEY,
+    lodge_id       BIGINT NOT NULL REFERENCES dbo.lodges(id),
+    item_id        BIGINT NOT NULL REFERENCES dbo.menu_items(id),
+    portion_label  NVARCHAR(60) NOT NULL DEFAULT '',
+    qty            INT NOT NULL DEFAULT 0
+        CONSTRAINT ck_menu_stock_qty CHECK (qty >= 0),
+    low_qty        INT NOT NULL DEFAULT 0,
+    CONSTRAINT uq_menu_stock UNIQUE (item_id, portion_label)
+);
+GO
+
+IF OBJECT_ID('dbo.menu_stock_movements', 'U') IS NULL
+CREATE TABLE dbo.menu_stock_movements (
+    id             BIGINT IDENTITY(1,1) PRIMARY KEY,
+    lodge_id       BIGINT NOT NULL REFERENCES dbo.lodges(id),
+    stock_id       BIGINT NOT NULL REFERENCES dbo.menu_stock(id),
+    change_qty     INT NOT NULL,
+    balance_after  INT NOT NULL,
+    reason         NVARCHAR(12) NOT NULL
+        CONSTRAINT ck_menu_stock_movements_reason CHECK (reason IN ('SALE', 'CANCEL', 'RETURN', 'PURCHASE', 'ADJUSTMENT')),
+    order_id       BIGINT NULL,
+    note           NVARCHAR(200) NULL,
+    created_by     BIGINT NULL REFERENCES dbo.users(id),
+    created_at     DATETIMEOFFSET NOT NULL DEFAULT SYSDATETIMEOFFSET()
+);
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'ix_menu_stock_movements_stock')
+CREATE INDEX ix_menu_stock_movements_stock ON dbo.menu_stock_movements (stock_id, id DESC);
+GO
+
+IF COL_LENGTH('dbo.food_order_items', 'stock_id') IS NULL
+ALTER TABLE dbo.food_order_items ADD stock_id BIGINT NULL;
 GO

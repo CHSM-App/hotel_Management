@@ -7,14 +7,13 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 /// server hands back at login (name, lodge id) so it is available app-wide
 /// without a network round trip.
 ///
-/// There is no separate refresh token here, unlike the blueprint this project
-/// follows: the backend issues one JWT good for eight hours, and POST
-/// /auth/refresh just trades a still-valid one for a fresh one — see
-/// TokenInterceptor for where that's called, and for what an actually expired
-/// token does on a 401.
+/// The access token lasts eight hours. The refresh token beside it (saved under
+/// [refreshKey]) is what keeps the app signed in past that — see
+/// TokenInterceptor.
 class TokenStorage {
   static const _tokenKey = 'ACCESS_TOKEN';
   static const _roleKey = 'ROLE';
+  static const refreshKey = 'REFRESH_TOKEN';
 
   static const FlutterSecureStorage _storage = FlutterSecureStorage();
 

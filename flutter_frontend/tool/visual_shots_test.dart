@@ -24,6 +24,13 @@ import 'package:checkin_karo/domain/usecase/assets_usecase.dart';
 import 'package:checkin_karo/domain/usecase/booking_usecase.dart';
 import 'package:checkin_karo/domain/usecase/staff_usecase.dart';
 import 'package:checkin_karo/domain/models/bar.dart';
+import 'package:checkin_karo/domain/models/food_order.dart';
+import 'package:checkin_karo/domain/models/menu.dart';
+import 'package:checkin_karo/domain/repository/orders_repo.dart';
+import 'package:checkin_karo/domain/usecase/orders_usecase.dart';
+import 'package:checkin_karo/domain/models/invoice.dart';
+import 'package:checkin_karo/domain/repository/billing_repo.dart';
+import 'package:checkin_karo/domain/usecase/billing_usecase.dart';
 import 'package:checkin_karo/domain/models/housekeeping.dart';
 import 'package:checkin_karo/domain/models/lodge_service.dart';
 import 'package:checkin_karo/domain/repository/bar_repo.dart';
@@ -78,9 +85,9 @@ class _Auth implements AuthRepository {
       'name': 'Suresh Naik',
       'role': 'OWNER',
       'roleName': 'Owner',
-      'permissions': ['rooms.manage', 'bookings.manage', 'billing.manage', 'guests.view', 'reports.view', 'staff.manage', 'customers.manage', 'enquiries.manage', 'expenses.manage', 'income.manage', 'assets.manage', 'housekeeping.manage', 'rooms.manage', 'bar.take', 'bar.bill', 'events.manage'],
+      'permissions': ['rooms.manage', 'bookings.manage', 'billing.manage', 'guests.view', 'reports.view', 'staff.manage', 'customers.manage', 'enquiries.manage', 'expenses.manage', 'income.manage', 'assets.manage', 'housekeeping.manage', 'rooms.manage', 'bar.take', 'bar.bill', 'events.manage', 'orders.manage', 'orders.take'],
     },
-    'lodge': {'id': '1', 'name': 'Anand Executive Home Stay', 'hasRooms': true, 'servesFood': false, 'hasExpenses': true, 'hasEvents': true, 'hasAssets': true, 'hasHousekeeping': true, 'hasOtherServices': true, 'hasBar': true},
+    'lodge': {'id': '1', 'name': 'Anand Executive Home Stay', 'hasRooms': true, 'servesFood': true, 'foodTableService': true, 'hasExpenses': true, 'hasEvents': true, 'hasAssets': true, 'hasHousekeeping': true, 'hasOtherServices': true, 'hasBar': true},
   });
   @override
   dynamic noSuchMethod(Invocation i) => throw UnimplementedError('${i.memberName}');
@@ -154,7 +161,7 @@ Widget _home() => switch (_section) {
   _ => const DashboardShell(),
 };
 
-bool get _isShell => const ['customers', 'expenses', 'income', 'enquiries', 'assets', 'staff', 'register', 'housekeeping', 'services', 'bar', 'eventregister', 'tape'].contains(_section);
+bool get _isShell => const ['customers', 'expenses', 'income', 'enquiries', 'assets', 'staff', 'register', 'housekeeping', 'services', 'orders', 'eventregister', 'tape'].contains(_section);
 
 class _Income implements IncomeRepository {
   @override
@@ -371,7 +378,43 @@ class _Svc implements LodgeServicesRepository {
   dynamic noSuchMethod(Invocation i) => throw UnimplementedError('${i.memberName}');
 }
 
+class _Orders implements OrdersRepository {
+  @override
+  Future<List<FoodOrder>> queue() async => [
+    for (var i = 0; i < 4; i++)
+      FoodOrder(id: i + 1, orderNumber: 10 + i, status: 'PREPARING', tableLabel: 'Table ${i + 1}', subtotal: 260, items: const [FoodOrderItem(id: 1, name: 'Fish thali', quantity: 2, lineTotal: 260)]),
+  ];
+  @override
+  Future<List<DiningTable>> tables() async => const [];
+  @override
+  Future<List<FoodOrder>> orders({String? date, String? from, String? to, String? status}) async => queue();
+  @override
+  dynamic noSuchMethod(Invocation i) => throw UnimplementedError('${i.memberName}');
+}
+
+class _Billing implements BillingRepository {
+  @override
+  Future<List<Invoice>> invoices() async => [
+    for (var i = 0; i < 9; i++)
+      Invoice.fromJson({'id': i + 1, 'invoiceNumber': 'F26/${100 + i}', 'kind': 'FOOD', 'billingSide': 'FOOD', 'tableLabel': 'Table ${i + 1}', 'grandTotal': 350, 'total': 350, 'status': 'ISSUED', 'createdAt': '2026-12-01T10:00:00Z', 'issuedAt': '2026-12-01T10:00:00Z'}),
+  ];
+  @override
+  Future<List<FoodTab>> foodTabs() async => const [];
+  @override
+  Future<List<AdvanceReceipt>> allAdvanceReceipts() async => const [];
+  @override
+  dynamic noSuchMethod(Invocation i) => throw UnimplementedError('${i.memberName}');
+}
+
 class _BarRepo implements BarRepository {
+  @override
+  Future<List<BarOrder>> history(String from, String to) async => (await orders()).take(3).toList();
+  @override
+  Future<BarMenu> menu() async => const BarMenu();
+  @override
+  Future<BarTargets> targets() async => const BarTargets();
+  @override
+  Future<List<MenuSection>> foodMenu() async => const [];
   @override
   Future<List<BarOrder>> orders() async => [
     for (var i = 0; i < 7; i++)
@@ -488,6 +531,8 @@ void main() {
             housekeepingUsecaseProvider.overrideWithValue(HousekeepingUsecase(_Hk())),
             lodgeServicesUsecaseProvider.overrideWithValue(LodgeServicesUsecase(_Svc())),
             barUsecaseProvider.overrideWithValue(BarUsecase(_BarRepo())),
+            ordersUsecaseProvider.overrideWithValue(OrdersUsecase(_Orders())),
+            billingUsecaseProvider.overrideWithValue(BillingUsecase(_Billing())),
             staffUsecaseProvider.overrideWithValue(StaffUsecase(_Staff())),
             bookingUsecaseProvider.overrideWithValue(BookingUsecase(_Bookings())),
             enquiriesUsecaseProvider.overrideWithValue(EnquiriesUsecase(_Enquiries())),
@@ -506,8 +551,8 @@ void main() {
       // Reach Customers: a flat tooltip row when the rail is icons, else the
       // group header then the row.
       Future<void> go() async {
-        final label = const {'expenses': 'Expenses', 'income': 'Other Income', 'enquiries': 'Enquiries', 'assets': 'Asset Inventory', 'staff': 'Staff & roles', 'register': 'Guest Register', 'housekeeping': 'Housekeeping', 'services': 'Other services', 'bar': 'Bar orders & Billing', 'eventregister': 'Event register', 'tape': 'Room Chart'}[_section] ?? 'Customers';
-        final group = const {'expenses': 'FINANCE & MANAGEMENT', 'income': 'FINANCE & MANAGEMENT', 'assets': 'FINANCE & MANAGEMENT', 'staff': 'SETUP', 'register': 'ROOMS', 'housekeeping': 'HOUSEKEEPING', 'services': 'ROOMS', 'bar': 'BAR', 'eventregister': 'EVENTS', 'tape': 'ROOMS'}[_section] ?? 'CUSTOMERS';
+        final label = const {'expenses': 'Expenses', 'income': 'Other Income', 'enquiries': 'Enquiries', 'assets': 'Asset Inventory', 'staff': 'Staff & roles', 'register': 'Guest Register', 'housekeeping': 'Housekeeping', 'services': 'Other services', 'orders': 'Orders & Billing', 'eventregister': 'Event register', 'tape': 'Room Chart'}[_section] ?? 'Customers';
+        final group = const {'expenses': 'FINANCE & MANAGEMENT', 'income': 'FINANCE & MANAGEMENT', 'assets': 'FINANCE & MANAGEMENT', 'staff': 'SETUP', 'register': 'ROOMS', 'housekeeping': 'HOUSEKEEPING', 'services': 'ROOMS', 'orders': 'RESTAURANT & BAR', 'eventregister': 'EVENTS', 'tape': 'ROOMS'}[_section] ?? 'CUSTOMERS';
         final tip = find.byTooltip(label);
         if (tip.evaluate().isNotEmpty) {
           await t.tap(tip.first);
@@ -526,6 +571,16 @@ void main() {
         await settle(t);
       }
       if (_isShell) await go();
+      // TAP=<text>: press that text before the shot (e.g. "Take order").
+      if (const String.fromEnvironment('TAP').isNotEmpty) {
+        await t.tap(find.text(const String.fromEnvironment('TAP')).last);
+        await settle(t);
+      }
+      // TAP_TIP=<tooltip>: then press that icon (e.g. "Spreadsheet view").
+      if (const String.fromEnvironment('TAP_TIP').isNotEmpty) {
+        await t.tap(find.byTooltip(const String.fromEnvironment('TAP_TIP')).first);
+        await settle(t);
+      }
       if (const bool.fromEnvironment('TAP_FILTER')) {
         await t.tap(find.byType(NeuFilterButton).first);
         await settle(t);

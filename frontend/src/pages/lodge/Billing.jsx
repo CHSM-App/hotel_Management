@@ -93,19 +93,12 @@ const DOCUMENT_TAG = {
 // receipt are the same wall of digits otherwise.
 const SOURCE_LABEL = {
   ROOM: 'Room',
-  ROOM_FOOD: 'Room + food',
+  ROOM_EXTRAS: 'Room',
   TABLE: 'Table',
   EVENT: 'Function',
   ADVANCE: 'Advance',
   SERVICE: 'Services',
 };
-
-// A guest-laundry invoice is a SERVICE bill whose lines all trace back to a
-// laundry order. It already has its own history under Housekeeping ->
-// Guest laundry, so the Bills tab here would just be showing it twice.
-function isLaundryInvoice(inv) {
-  return inv.kind === 'SERVICE' && (inv.serviceItems || []).some((item) => item.laundryOrderId != null);
-}
 
 function billSource(inv) {
   if (inv.kind === 'ADVANCE') return 'ADVANCE';
@@ -122,10 +115,18 @@ function billSource(inv) {
   // TABLE told the kitchen and front desk it was food eaten at a table that
   // was never occupied.
   if (inv.kind === 'FOOD') return /^Room\b/.test(inv.tableLabel || '') ? 'ROOM' : 'TABLE';
-  // A stay whose guest ordered to the room is neither a plain stay bill nor a
-  // food bill — it carries two taxed blocks, and staff reconciling the kitchen
-  // against the front desk need to spot it without opening it.
-  return inv.foodSubtotal > 0 ? 'ROOM_FOOD' : 'ROOM';
+  // A stay carrying food, bar or services is not a plain stay bill — staff
+  // reconciling those desks need to spot it without opening it.
+  return stayExtras(inv).length ? 'ROOM_EXTRAS' : 'ROOM';
+}
+
+// What a stay bill carries besides the room itself.
+function stayExtras(inv) {
+  return [
+    inv.foodSubtotal > 0 && 'food',
+    inv.barSubtotal + inv.barFoodSubtotal > 0 && 'bar',
+    inv.serviceSubtotal > 0 && 'services',
+  ].filter(Boolean);
 }
 
 // What a cancelled subject's advance receipt settled to — one wording so a
@@ -147,8 +148,10 @@ function advanceSettlementLabel(receipt) {
 // or overflow its pill in the compact card badge and overlap the guest name
 // beside it. One word says the same thing without the extra width.
 function sourceLabel(inv) {
-  const base = SOURCE_LABEL[billSource(inv)];
-  return inv.isDormitory ? base.replace('Room', 'Dormitory') : base;
+  const source = billSource(inv);
+  const base = SOURCE_LABEL[source];
+  const label = inv.isDormitory ? base.replace('Room', 'Dormitory') : base;
+  return source === 'ROOM_EXTRAS' ? [label, ...stayExtras(inv)].join(' + ') : label;
 }
 
 // An advance receipt, restated in the shape the bills list reads.
@@ -451,7 +454,7 @@ function foodTabsByTable(tabs) {
   });
 }
 
-export default function Billing({ lodge, billNowBookingId = null, billNowEventId = null, billNowTab = null, viewInvoiceId = null, modalOnly = false, stream = 'room', hideTabs = false, forceTab = null, readOnly = false, settle = null, onClose }) {
+export default function Billing({ lodge, billNowBookingId = null, billNowEventId = null, billNowTab = null, billNowServices = null, viewInvoiceId = null, modalOnly = false, stream = 'room', hideTabs = false, forceTab = null, readOnly = false, settle = null, onClose }) {
   const session = getSession();
   const token = session?.token;
 
@@ -467,8 +470,6 @@ export default function Billing({ lodge, billNowBookingId = null, billNowEventId
   const billsStays = stream === 'room' && lodge?.hasRooms !== false;
   const billsTables = restaurant && Boolean(lodge?.servesFood);
   const canAddToRoom = restaurant && lodge?.hasRooms !== false;
-  // Other services is a per-property add-on, shown with the room billing.
-  const billsServices = billsStays && Boolean(lodge?.hasOtherServices);
   // Event billing has the same first tab room billing has: what is waiting.
   const billsEvents = stream === 'event';
 
@@ -480,7 +481,6 @@ export default function Billing({ lodge, billNowBookingId = null, billNowEventId
   const tabs = [
     ...(showReady ? [{ key: 'ready', label: 'Ready to bill' }] : []),
     ...(billsEvents ? [{ key: 'functions', label: 'Ready to bill' }] : []),
-    ...(billsServices ? [{ key: 'services', label: 'Services to bill' }] : []),
     ...(billsTables ? [{ key: 'tables', label: 'Food to bill' }] : []),
     { key: 'bills', label: 'Bills' },
   ];
@@ -488,7 +488,7 @@ export default function Billing({ lodge, billNowBookingId = null, billNowEventId
   // The landing tab depends on what this login can bill, so it is worked out
   // first and handed to the hook as the fallback — a URL with no tab lands
   // exactly where it did before.
-  const defaultTab = billsTables ? 'tables' : showReady ? 'ready' : billsServices ? 'services' : billsEvents ? 'functions' : 'bills';
+  const defaultTab = billsTables ? 'tables' : showReady ? 'ready' : billsEvents ? 'functions' : 'bills';
   const [tab, setTab] = useUrlState('tab', defaultTab);
   // A ?tab= this screen doesn't own falls back to the landing tab rather than
   // matching nothing and rendering an empty page under an unselected strip.
@@ -530,7 +530,9 @@ export default function Billing({ lodge, billNowBookingId = null, billNowEventId
   const [foodTabsError, setFoodTabsError] = useState('');
   // The restaurant's Bills list asks the server for restaurant bills only, so the
   // 200-row cap is not spent on room and event invoices (and caches under its own key).
-  const invoicesPath = stream === 'restaurant' ? '/billing/invoices?stream=restaurant' : '/billing/invoices';
+  // 'services' and 'laundry' are lists of their own, filtered by the server.
+  const standalone = stream === 'services' || stream === 'laundry';
+  const invoicesPath = standalone || restaurant ? `/billing/invoices?stream=${stream}` : '/billing/invoices';
   const [invoices, setInvoices] = useState(() => readCache(invoicesPath));
   const [invoicesError, setInvoicesError] = useState('');
   // Advance receipts share the bills list with invoices — both are money taken,
@@ -608,119 +610,6 @@ export default function Billing({ lodge, billNowBookingId = null, billNowEventId
     }
   };
 
-  // Other services (laundry, pool, gaming ...) completed and waiting to be
-  // billed — on their own document, or added to a guest's room bill.
-  const [serviceUsages, setServiceUsages] = useState(() => readCache('/lodge-services/usages?status=tobill'));
-  const [serviceError, setServiceError] = useState('');
-  // Which row's "Add to room bill" is open, and the guests to pick from.
-  const [servicePick, setServicePick] = useState(null);
-
-  const loadServices = () => {
-    if (!billsServices) return;
-    apiGet('/lodge-services/usages?status=tobill', { token })
-      .then((data) => {
-        setServiceUsages(writeCache('/lodge-services/usages?status=tobill', data.usages));
-        setServiceError('');
-      })
-      .catch((err) => setServiceError(err instanceof ApiError ? err.message : 'Could not load services to bill.'));
-  };
-
-  // A laundry order makes one row per garment (each can have its own price),
-  // but it's one order the guest handed over and should be one bill — so
-  // rows sharing a laundryOrderId are collapsed into a single billable line
-  // carrying every usage id that belongs to it.
-  const groupedServiceUsages = useMemo(() => {
-    if (!serviceUsages) return serviceUsages;
-    const groups = [];
-    const byOrder = new Map();
-    for (const u of serviceUsages) {
-      if (!u.laundryOrderId) {
-        groups.push({ ...u, usageIds: [u.id], lines: [u] });
-        continue;
-      }
-      const existing = byOrder.get(u.laundryOrderId);
-      if (existing) {
-        existing.usageIds.push(u.id);
-        existing.lines.push(u);
-        existing.quantity += u.quantity;
-        existing.lineTotal += u.lineTotal;
-      } else {
-        const group = { ...u, serviceName: 'Laundry', usageIds: [u.id], lines: [u] };
-        byOrder.set(u.laundryOrderId, group);
-        groups.push(group);
-      }
-    }
-    return groups;
-  }, [serviceUsages]);
-
-  const [serviceSearch, setServiceSearch] = useState('');
-  const [serviceFilter, setServiceFilter] = useState('ALL');
-  const [serviceType, setServiceType] = useState('ALL');
-  const serviceTerm = serviceSearch.trim().toLowerCase();
-  const serviceMatchesSearch = (u) =>
-    !serviceTerm || [u.serviceName, u.roomNumber, u.guestName, u.note].some((v) => String(v ?? '').toLowerCase().includes(serviceTerm));
-  const serviceFilters = [
-    { key: 'room', label: 'Room guests', test: (u) => Boolean(u.roomNumber) },
-    { key: 'walkin', label: 'Walk-in', test: (u) => !u.roomNumber },
-  ];
-  const activeServiceFilter = serviceFilters.find((f) => f.key === serviceFilter);
-  // Laundry first, then every other service the desk has waiting, by name.
-  const serviceTypes = [...new Set((groupedServiceUsages ?? []).map((u) => u.serviceName))].sort((a, b) =>
-    a === 'Laundry' ? -1 : b === 'Laundry' ? 1 : a.localeCompare(b),
-  );
-  const activeServiceType = serviceTypes.includes(serviceType) ? serviceType : 'ALL';
-  const matchesServiceType = (u) => activeServiceType === 'ALL' || u.serviceName === activeServiceType;
-  const [serviceSort, setServiceSort] = useState({ key: null, dir: 1 });
-  const toggleServiceSort = (key) => setServiceSort((cur) => (cur.key === key ? { key, dir: -cur.dir } : { key, dir: 1 }));
-  const serviceColumn = SERVICE_COLUMNS.find((c) => c.key === serviceSort.key);
-  const filteredServiceUsages = groupedServiceUsages?.filter(
-    (u) => serviceMatchesSearch(u) && matchesServiceType(u) && (!activeServiceFilter || activeServiceFilter.test(u)),
-  );
-  const shownServiceUsages =
-    filteredServiceUsages && serviceColumn
-      ? [...filteredServiceUsages].sort((a, b) => {
-          const x = serviceColumn.value(a);
-          const y = serviceColumn.value(b);
-          const order = typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), undefined, { numeric: true });
-          return order * serviceSort.dir;
-        })
-      : filteredServiceUsages;
-
-  // "Add to room bill" on a service row: a use already tied to a stay shows
-  // that guest so the desk can confirm who it's going on, same as the room
-  // billing on a food order; a walk-in use with no stay offers the same
-  // in-house guest picker the restaurant tables use.
-  const openServicePick = (usage) => {
-    const usageIds = usage.usageIds ?? [usage.id];
-    if (usage.bookingId) {
-      setServicePick({
-        usageIds,
-        serviceName: usage.serviceName,
-        bookingId: usage.bookingId,
-        fixed: true,
-        guestName: usage.guestName,
-        roomNumber: usage.roomNumber,
-        error: '',
-      });
-      return;
-    }
-    setServicePick({ usageIds, serviceName: usage.serviceName, guests: null, bookingId: '', fixed: false, error: '' });
-    apiGet('/billing/food-tabs/in-house-guests', { token })
-      .then((data) => setServicePick((p) => p && { ...p, guests: data.guests }))
-      .catch(() => setServicePick((p) => p && { ...p, guests: [], error: 'Could not load guests.' }));
-  };
-  const addServicesToRoom = async (usageIds, bookingId) => {
-    try {
-      await apiPost('/billing/services/add-to-room', { usageIds, bookingId: Number(bookingId) }, { token });
-      setServicePick(null);
-      loadServices();
-    } catch (err) {
-      const message = err instanceof ApiError ? err.message : 'Could not add to the room bill.';
-      if (servicePick) setServicePick((p) => ({ ...p, error: message }));
-      else setServiceError(message);
-    }
-  };
-
   const loadInvoices = () => {
     apiGet(invoicesPath, { token })
       .then((data) => {
@@ -744,7 +633,6 @@ export default function Billing({ lodge, billNowBookingId = null, billNowEventId
     loadQueue();
     loadEventQueue();
     loadFoodTabs();
-    loadServices();
     loadInvoices();
     loadReceipts();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -762,7 +650,6 @@ export default function Billing({ lodge, billNowBookingId = null, billNowEventId
     loadQueue();
     loadEventQueue();
     loadFoodTabs();
-    loadServices();
     loadInvoices();
     loadReceipts();
   };
@@ -815,9 +702,12 @@ export default function Billing({ lodge, billNowBookingId = null, billNowEventId
   const documents =
     invoices || receipts
       ? [
-          ...[...(invoices ?? []), ...(restaurant || stream === 'room' ? [] : (receipts ?? []).map(asDocument))].filter(
-            (d) => streamOf(d) === stream && !isLaundryInvoice(d)
-          ),
+          ...(standalone
+            ? (invoices ?? [])
+            : [...(invoices ?? []), ...(restaurant || stream === 'room' ? [] : (receipts ?? []).map(asDocument))].filter(
+                // Service and laundry bills have their own lists.
+                (d) => streamOf(d) === stream && d.kind !== 'SERVICE'
+              )),
         ].sort((a, b) =>
           String(b.createdAt ?? '').localeCompare(String(a.createdAt ?? ''))
         )
@@ -885,7 +775,9 @@ export default function Billing({ lodge, billNowBookingId = null, billNowEventId
         ? { kind: 'EVENT', eventBookingId: billNowEventId }
         : billNowTab
           ? { kind: 'FOOD', tab: billNowTab.tab, label: billNowTab.label }
-          : null
+          : billNowServices
+            ? { kind: 'SERVICE', usageIds: billNowServices }
+            : null
   );
   const [preview, setPreview] = useState(null);
   const [previewError, setPreviewError] = useState('');
@@ -1438,7 +1330,8 @@ export default function Billing({ lodge, billNowBookingId = null, billNowEventId
   const toast = useToast();
   // The stock this bill goes out on. Held per-session rather than saved: a
   // desk prints on what is in the tray today, and the tray is what changes.
-  const [paperSize, setPaperSize] = useState(DEFAULT_PAPER);
+  // Service and laundry bills are usually handed over on the roll.
+  const [paperSize, setPaperSize] = useState(billNowServices || stream === 'services' || stream === 'laundry' ? 'thermal-80' : DEFAULT_PAPER);
   // Which language the masthead prints in. Session state like the paper —
   // the house that bills in Marathi bills in Marathi all day.
   const [billLang, setBillLang] = useState('en');
@@ -1631,9 +1524,6 @@ export default function Billing({ lodge, billNowBookingId = null, billNowEventId
               {t.key === 'functions' && eventQueue && eventQueue.length > 0 && (
                 <span className="billing-panel__subtabs-count">{eventQueue.length}</span>
               )}
-              {t.key === 'services' && serviceUsages && serviceUsages.length > 0 && (
-                <span className="billing-panel__subtabs-count">{serviceUsages.length}</span>
-              )}
               {t.key === 'tables' && foodTabs && foodTabs.length > 0 && (
                 <span className="billing-panel__subtabs-count">{foodTabs.length}</span>
               )}
@@ -1757,275 +1647,6 @@ export default function Billing({ lodge, billNowBookingId = null, billNowEventId
                   )}
                 </div>
               ))}
-            </div>
-          )}
-        </div>
-      )}
-
-      {activeTab === 'services' && (
-        <div className="chart-section chart-section--snug">
-          {serviceError && <div className="form-banner form-banner--error">{serviceError}</div>}
-          {!serviceError && !serviceUsages && <PageLoader inline label="Loading" />}
-          {!serviceError && serviceUsages && serviceUsages.length === 0 && (
-            <div className="dash-state">Nothing waiting — every completed service has been billed.</div>
-          )}
-          {!serviceError && serviceUsages && serviceUsages.length > 0 && (
-            <div className="billing-panel__bill-search-row billing-panel__bill-search-row--compact">
-              <div className="field billing-panel__bill-search">
-                <svg className="billing-panel__bill-search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-                  <circle cx="11" cy="11" r="7" />
-                  <path d="m20 20-3.5-3.5" />
-                </svg>
-                <input
-                  aria-label="Search services to bill"
-                  value={serviceSearch}
-                  onChange={(e) => setServiceSearch(e.target.value)}
-                  placeholder="Service, room or guest"
-                />
-                {serviceSearch && (
-                  <button type="button" className="billing-panel__bill-search-clear" onClick={() => setServiceSearch('')} aria-label="Clear search">
-                    ×
-                  </button>
-                )}
-              </div>
-              <div className="billing-panel__filters">
-                <button type="button" className="billing-panel__filter" aria-pressed={!activeServiceFilter} onClick={() => setServiceFilter('ALL')}>
-                  All
-                  <span className="billing-panel__filter-count">{groupedServiceUsages.filter((u) => serviceMatchesSearch(u) && matchesServiceType(u)).length}</span>
-                </button>
-                {serviceFilters.map((f) => (
-                  <button type="button" key={f.key} className="billing-panel__filter" aria-pressed={activeServiceFilter?.key === f.key} onClick={() => setServiceFilter(f.key)}>
-                    {f.label}
-                    <span className="billing-panel__filter-count">{groupedServiceUsages.filter((u) => serviceMatchesSearch(u) && matchesServiceType(u) && f.test(u)).length}</span>
-                  </button>
-                ))}
-              </div>
-              {serviceTypes.length > 1 && (
-                <select
-                  className="billing-panel__type-select"
-                  aria-label="Filter by service"
-                  value={activeServiceType}
-                  onChange={(e) => setServiceType(e.target.value)}
-                >
-                  <option value="ALL">All services</option>
-                  {serviceTypes.map((name) => (
-                    <option key={name} value={name}>
-                      {name}
-                    </option>
-                  ))}
-                </select>
-              )}
-              <span className="billing-panel__ready-view">
-                <ListViewToggle view={listView} onChange={setListView} />
-              </span>
-            </div>
-          )}
-          {!serviceError && serviceUsages && serviceUsages.length > 0 && shownServiceUsages.length === 0 && (
-            <div className="dash-state">No services match your search or filter.</div>
-          )}
-          {!serviceError && serviceUsages && shownServiceUsages.length > 0 && listView === 'cards' && (
-            <div className="orders-grid">
-              {shownServiceUsages.map((u) => (
-                <div className="order-card order-card--ready billing-card" key={u.usageIds.join('-')}>
-                  <div className="order-card__head">
-                    <span className="order-card__number billing-card__guest">{u.serviceName}</span>
-                    {u.laundryOrderId && <span className="order-card__badge">Laundry</span>}
-                  </div>
-                  <div className="order-card__meta">
-                    <span className="order-card__target">{u.roomNumber ? `Room ${u.roomNumber}` : 'Walk-in'}{u.guestName ? ` · ${u.guestName}` : ''}</span>
-                  </div>
-                  <ul className="order-card__items">
-                    {u.laundryOrderId ? (
-                      u.lines.map((l) => (
-                        <li className="order-card__item" key={l.id}>
-                          <span className="order-card__item-name">
-                            {l.quantity} × {l.serviceName === 'Laundry' ? 'Item' : l.serviceName} @ {formatPrice(l.unitPrice)}
-                          </span>
-                          <span className="order-card__item-price">{formatPrice(l.lineTotal)}</span>
-                        </li>
-                      ))
-                    ) : (
-                      <>
-                        <li className="order-card__item">
-                          <span className="order-card__item-name">Rate</span>
-                          <span className="order-card__item-price">
-                            {formatPrice(u.unitPrice)} / {u.unitLabel}
-                          </span>
-                        </li>
-                        <li className="order-card__item">
-                          <span className="order-card__item-name">Quantity</span>
-                          <span className="order-card__item-price">
-                            {u.quantity} {u.unitLabel}{u.quantity === 1 ? '' : 's'}
-                          </span>
-                        </li>
-                        {u.headcount > 1 && (
-                          <li className="order-card__item">
-                            <span className="order-card__item-name">People</span>
-                            <span className="order-card__item-price">× {u.headcount}</span>
-                          </li>
-                        )}
-                      </>
-                    )}
-                    {u.laundryOrderId && u.note && (
-                      <li className="order-card__item"><span className="order-card__item-name">{u.note}</span></li>
-                    )}
-                    {u.onRoomBill && (
-                      <li className="order-card__item"><span className="order-card__item-name">its stay bill was already issued</span></li>
-                    )}
-                  </ul>
-                  <div className="order-card__foot">
-                    <span className="order-card__count">Amount (before GST)</span>
-                    <span className="order-card__total billing-card__due">{formatPrice(u.lineTotal)}</span>
-                  </div>
-                  <div className="order-card__actions">
-                    <button type="button" className="order-btn billing-card__view" onClick={() => openServicePick(u)}>
-                      Add to room bill
-                    </button>
-                    <button type="button" className="order-btn" onClick={() => openBilling({ kind: 'SERVICE', usageIds: u.usageIds })}>
-                      Bill
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-          {!serviceError && serviceUsages && shownServiceUsages.length > 0 && listView === 'sheet' && (
-            <section className="history-sheet billing-sheet billing-sheet__page-scroll">
-              <div className="history-table-wrap">
-                <table className="history-table billing-sheet__services">
-                  <thead>
-                    <tr>
-                      {SERVICE_COLUMNS.map((column) => (
-                        <th
-                          key={column.key}
-                          className={column.className}
-                          aria-sort={serviceSort.key === column.key ? (serviceSort.dir === 1 ? 'ascending' : 'descending') : undefined}
-                        >
-                          <button
-                            type="button"
-                            className="billing-sheet__sort"
-                            onClick={() => toggleServiceSort(column.key)}
-                            title={`Sort by ${column.label}`}
-                          >
-                            {column.label}
-                            <span className="billing-sheet__sort-icon" aria-hidden="true">
-                              {serviceSort.key === column.key ? (serviceSort.dir === 1 ? '▲' : '▼') : '⇅'}
-                            </span>
-                          </button>
-                        </th>
-                      ))}
-                      <th aria-label="Actions" />
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {shownServiceUsages.map((u) => (
-                      <tr key={u.usageIds.join('-')} className="history-table__row">
-                        <td className="history-table__strong">
-                          {u.serviceName}
-                          {u.laundryOrderId && u.note && <span className="history-table__note">{u.note}</span>}
-                          {u.onRoomBill && (
-                            <span className="history-table__note">its stay bill was already issued</span>
-                          )}
-                        </td>
-                        <td>
-                          <span className="history-table__where">{u.roomNumber ? `Room ${u.roomNumber}` : '—'}</span>
-                          {u.guestName && <span className="history-table__note">{u.guestName}</span>}
-                        </td>
-                        <td className="history-table__num">
-                          {u.laundryOrderId
-                            ? `${u.usageIds.length} item${u.usageIds.length === 1 ? '' : 's'}`
-                            : /* The service's own unit ("use", "hour", "session" ...),
-                                 not a bare second number next to the quantity — the
-                                 old "1 × 2 × ₹100" read as three unlabelled figures
-                                 with no way to tell which was people and which was
-                                 uses. Headcount only appears when more than one
-                                 person shared the use, same as the stay-side total
-                                 this mirrors (StayDetails.jsx). */
-                              `${u.quantity} ${u.unitLabel}${u.quantity === 1 ? '' : 's'}${
-                                u.headcount > 1 ? ` × ${u.headcount} people` : ''
-                              } × ${formatPrice(u.unitPrice)}`}
-                        </td>
-                        <td className="history-table__num history-table__strong">{formatPrice(u.lineTotal)}</td>
-                        <td className="history-table__actions">
-                          <div className="history-table__actions-inner">
-                            <button type="button" className="history-table__btn" onClick={() => openServicePick(u)}>
-                              Add to room bill
-                            </button>
-                            <button
-                              type="button"
-                              className="history-table__btn history-table__btn--primary"
-                              onClick={() => openBilling({ kind: 'SERVICE', usageIds: u.usageIds })}
-                            >
-                              Bill
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </section>
-          )}
-          {servicePick && (
-            <div className="glass-backdrop billing-panel__backdrop" onClick={() => setServicePick(null)}>
-              <div
-                className="glass-panel billing-panel__modal billing-panel__modal--room-pick"
-                onClick={(e) => e.stopPropagation()}
-              >
-                <div className="billing-panel__detail-header">
-                  <h3>Add to room bill</h3>
-                  <button type="button" className="bill-close" onClick={() => setServicePick(null)} aria-label="Close">
-                    ×
-                  </button>
-                </div>
-                <p className="chart-section__hint room-pick__intro">
-                  {servicePick.serviceName} will be added to the bill of the guest below.
-                </p>
-                <div className="field">
-                  <label htmlFor="room-pick-guest">Guest</label>
-                  {servicePick.fixed ? (
-                    <input
-                      id="room-pick-guest"
-                      type="text"
-                      value={`Room ${servicePick.roomNumber} · ${servicePick.guestName}`}
-                      disabled
-                      readOnly
-                    />
-                  ) : !servicePick.guests ? (
-                    <input id="room-pick-guest" type="text" value="Loading guests…" disabled readOnly />
-                  ) : servicePick.guests.length === 0 ? (
-                    <input id="room-pick-guest" type="text" value="Nobody is checked in." disabled readOnly />
-                  ) : (
-                    <select
-                      id="room-pick-guest"
-                      value={servicePick.bookingId}
-                      onChange={(e) => setServicePick({ ...servicePick, bookingId: e.target.value })}
-                    >
-                      <option value="">Choose guest…</option>
-                      {servicePick.guests.map((g) => (
-                        <option key={g.bookingId} value={g.bookingId}>
-                          Room {g.roomNumber} · {g.guestName}
-                        </option>
-                      ))}
-                    </select>
-                  )}
-                </div>
-                {servicePick.error && <div className="form-banner form-banner--error">{servicePick.error}</div>}
-                <div className="billing-panel__actions">
-                  <button type="button" className="btn-secondary" onClick={() => setServicePick(null)}>
-                    Cancel
-                  </button>
-                  <button
-                    type="button"
-                    className="btn-accent"
-                    disabled={!servicePick.bookingId}
-                    onClick={() => addServicesToRoom(servicePick.usageIds, servicePick.bookingId)}
-                  >
-                    Add to room bill
-                  </button>
-                </div>
-              </div>
             </div>
           )}
         </div>
@@ -2750,17 +2371,25 @@ export default function Billing({ lodge, billNowBookingId = null, billNowEventId
             )}
             {viewIdProofUrl && (
               <div className="glass-backdrop billing-panel__backdrop" onClick={closeIdProofView}>
-                <div className="glass-panel modal-form__panel" role="dialog" aria-modal="true" aria-label="ID proof" onClick={(e) => e.stopPropagation()}>
-                  <div className="modal-form">
-                    <div className="modal-form__head">
-                      <div className="modal-form__head-row">
-                        <h3>ID proof</h3>
-                        <button type="button" className="btn-secondary btn-close-red id-proof-preview__btn" onClick={closeIdProofView}>
-                          Close
-                        </button>
-                      </div>
+                <div
+                  className="glass-panel idp"
+                  role="dialog"
+                  aria-modal="true"
+                  aria-label="ID proof"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <div className="idp__head">
+                    <span className="idp__avatar" aria-hidden="true">ID</span>
+                    <div className="idp__identity">
+                      <h3>ID proof</h3>
+                      {viewStay.booking?.guestName && <p>{viewStay.booking.guestName}</p>}
                     </div>
-                    <iframe className="id-proof-preview__frame" src={viewIdProofUrl} title="ID proof" />
+                    <button type="button" className="idp__close" onClick={closeIdProofView} aria-label="Close" title="Close">
+                      ×
+                    </button>
+                  </div>
+                  <div className="idp__body">
+                    <iframe className="idp__frame" src={viewIdProofUrl} title="ID proof" />
                   </div>
                 </div>
               </div>
@@ -4083,14 +3712,6 @@ function CreditCell({ inv }) {
 }
 
 const sumCredit = (list) => list.reduce((n, i) => (i.status === 'VOID' ? n : n + Number(i.creditAmount || 0)), 0);
-
-// Services to bill table: columns and what each sorts on.
-const SERVICE_COLUMNS = [
-  { key: 'service', label: 'Service', value: (u) => u.serviceName ?? '' },
-  { key: 'guest', label: 'Room / Guest', value: (u) => `${u.roomNumber ?? ''} ${u.guestName ?? ''}`.trim() },
-  { key: 'qty', label: 'Qty', value: (u) => Number(u.quantity || 0), className: 'history-table__num' },
-  { key: 'amount', label: 'Amount', value: (u) => Number(u.lineTotal || 0), className: 'history-table__num' },
-];
 
 // Ready to bill table: columns and what each sorts on.
 const readySub = (b) => b.totalPrice + (b.lateCheckoutCharge || 0) + (b.foodTotal || 0);

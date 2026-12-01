@@ -20,6 +20,8 @@ abstract class FoodSetupRepository {
 
   Future<int> createMenuItem(FormData form);
   Future<void> updateMenuItem(int id, FormData form);
+  Future<void> adjustMenuStock(int itemId, Map<String, dynamic> body);
+  Future<List<MenuStockMovement>> menuStockMovements(int itemId, {String? portionLabel});
   Future<void> setMenuItemAvailability(int id, bool isAvailable);
   Future<void> setMenuItemActive(int id, bool isActive);
   Future<void> deleteMenuItem(int id);

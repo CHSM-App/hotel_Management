@@ -6,6 +6,7 @@ import '../../presentation/providers/view_model_provider.dart';
 import '../../widgets/neu.dart';
 import '../rooms/room_form_pieces.dart';
 import '../theme.dart';
+import 'item_stock_panel.dart';
 
 const _kUnits = ['KG', 'G', 'L', 'ML', 'PCS'];
 const _kUnitLabel = {'KG': 'kg', 'G': 'g', 'L': 'L', 'ML': 'ml', 'PCS': 'pcs'};
@@ -70,17 +71,45 @@ List<_MaterialGroup> _groupByCategory(List<RawMaterial> materials) {
       .toList();
 }
 
-/// Menu & QR codes > Inventory — mirrors InventoryPanel.jsx: the store
-/// cupboard, its low-stock and below-zero flags, and the stock ledger behind
-/// each material.
-class InventoryPanel extends ConsumerStatefulWidget {
+/// Menu & QR codes > Inventory — two kinds of stock: what the kitchen cooks
+/// from, and ready-made menu items sold by the piece.
+class InventoryPanel extends StatefulWidget {
   const InventoryPanel({super.key});
 
   @override
-  ConsumerState<InventoryPanel> createState() => _InventoryPanelState();
+  State<InventoryPanel> createState() => _InventorySwitchState();
 }
 
-class _InventoryPanelState extends ConsumerState<InventoryPanel> {
+class _InventorySwitchState extends State<InventoryPanel> {
+  bool _items = false;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(AppTheme.s16, AppTheme.s8, AppTheme.s16, 0),
+        child: _SegmentedToggle(
+          value: _items,
+          leftLabel: 'Raw materials',
+          rightLabel: 'Menu items',
+          onChanged: (v) => setState(() => _items = v),
+        ),
+      ),
+      Expanded(child: _items ? const ItemStockPanel() : const _RawMaterialsPanel()),
+    ],
+  );
+}
+
+/// Mirrors InventoryPanel.jsx's store cupboard: its low-stock and below-zero
+/// flags, and the stock ledger behind each material.
+class _RawMaterialsPanel extends ConsumerStatefulWidget {
+  const _RawMaterialsPanel();
+
+  @override
+  ConsumerState<_RawMaterialsPanel> createState() => _InventoryPanelState();
+}
+
+class _InventoryPanelState extends ConsumerState<_RawMaterialsPanel> {
   final _search = TextEditingController();
   String _query = '';
   bool _showRetired = false;
@@ -398,11 +427,45 @@ class _InventoryPanelState extends ConsumerState<InventoryPanel> {
                       ],
                     ),
                   ),
-                  for (final m in g.materials)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: AppTheme.s8),
-                      child: _MaterialCard(material: m),
-                    ),
+                  // Compact cards, as many across as fit (at least 320 each).
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      const gap = AppTheme.s8;
+                      final columns = constraints.maxWidth.isFinite
+                          ? ((constraints.maxWidth + gap) / (320 + gap))
+                                .floor()
+                                .clamp(1, 4)
+                          : 1;
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: AppTheme.s8),
+                        child: Column(
+                          children: [
+                            for (var i = 0; i < g.materials.length; i += columns)
+                              Padding(
+                                padding: EdgeInsets.only(
+                                  bottom: i + columns < g.materials.length ? gap : 0,
+                                ),
+                                child: IntrinsicHeight(
+                                  child: Row(
+                                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                                    children: [
+                                      for (var j = 0; j < columns; j++) ...[
+                                        if (j > 0) const SizedBox(width: gap),
+                                        Expanded(
+                                          child: i + j < g.materials.length
+                                              ? _MaterialCard(material: g.materials[i + j])
+                                              : const SizedBox.shrink(),
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
                 ],
               ],
             ],
@@ -620,10 +683,19 @@ class _MaterialCard extends ConsumerWidget {
         ? '$meta · ${material.usedByDishes} dish${material.usedByDishes == 1 ? '' : 'es'}'
         : meta;
 
-    return NeuCard(
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppTheme.s12,
-        vertical: AppTheme.s8,
+    final qty = '${_fmtQty(material.quantity)} ${_kUnitLabel[material.unit] ?? material.unit}';
+    final qtyColor = material.isNegative
+        ? AppTheme.danger
+        : material.isLow
+        ? AppTheme.checkout
+        : AppTheme.heading;
+
+    return Container(
+      padding: const EdgeInsets.fromLTRB(AppTheme.s12, 6, 2, 6),
+      decoration: BoxDecoration(
+        color: AppTheme.card,
+        borderRadius: BorderRadius.circular(AppTheme.rSmall),
+        border: Border.all(color: AppTheme.border),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
@@ -640,8 +712,8 @@ class _MaterialCard extends ConsumerWidget {
                         material.name,
                         style: const TextStyle(
                           color: AppTheme.heading,
-                          fontWeight: FontWeight.w700,
-                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          fontSize: 13.5,
                         ),
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -662,49 +734,34 @@ class _MaterialCard extends ConsumerWidget {
                   metaLine,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.labelSmall,
+                  style: const TextStyle(color: AppTheme.muted, fontSize: 11.5),
                 ),
               ],
             ),
           ),
           const SizedBox(width: AppTheme.s8),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                _fmtQty(material.quantity),
-                style: const TextStyle(
-                  color: AppTheme.heading,
-                  fontWeight: FontWeight.w700,
-                  fontSize: 14,
-                ),
-              ),
-              Text(
-                _kUnitLabel[material.unit] ?? material.unit,
-                style: const TextStyle(color: AppTheme.muted, fontSize: 10),
-              ),
-            ],
+          Text(
+            qty,
+            style: TextStyle(color: qtyColor, fontWeight: FontWeight.w700, fontSize: 13.5),
           ),
           const SizedBox(width: AppTheme.s8),
           SizedBox(
-            height: 30,
+            height: 26,
             child: OutlinedButton(
               style: OutlinedButton.styleFrom(
                 foregroundColor: AppTheme.accent,
                 side: const BorderSide(color: AppTheme.accent),
-                padding: const EdgeInsets.symmetric(horizontal: AppTheme.s12),
+                padding: const EdgeInsets.symmetric(horizontal: 10),
                 minimumSize: Size.zero,
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
               ),
               onPressed: () => showAdjustStockSheet(context, ref, material),
               child: const Text(
                 'Stock',
-                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
               ),
             ),
           ),
-          const SizedBox(width: AppTheme.s4),
           _materialActionsMenu(context, ref),
         ],
       ),

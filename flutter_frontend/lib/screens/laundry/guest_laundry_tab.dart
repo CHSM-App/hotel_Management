@@ -2,11 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/models/laundry.dart';
+import '../../domain/models/lodge_service.dart';
 import '../../presentation/providers/view_model_provider.dart';
 import '../../widgets/format.dart';
 import '../../widgets/h_scroll_table.dart';
 import '../../widgets/neu.dart';
 import '../housekeeping/housekeeping_parts.dart' show FilterOption, FilterDropdownButton, HkSearchBar, HkViewToggle, StatusPill, CompactActionButton;
+import '../services/service_billing_actions.dart';
 import '../theme.dart';
 import 'guest_laundry_form_screen.dart';
 import 'guest_laundry_receive_screen.dart';
@@ -37,7 +39,33 @@ class _GuestLaundryTabState extends ConsumerState<GuestLaundryTab> {
     Future.microtask(() {
       ref.read(laundryViewModelProvider.notifier).loadOrders();
       ref.read(laundryViewModelProvider.notifier).loadGuestLaundryExtras();
+      _loadUnbilled();
     });
+  }
+
+  bool get _canBill => ref.read(authViewModelProvider).me?.user.can('billing.manage') ?? false;
+
+  Future<void> _loadUnbilled() async {
+    if (_canBill) await ref.read(billingViewModelProvider.notifier).loadServices();
+  }
+
+  /// Handed-over laundry still waiting for a bill: each order's service uses.
+  Map<int, List<ServiceUsage>> _byOrder(List<ServiceUsage> usages) {
+    final byOrder = <int, List<ServiceUsage>>{};
+    for (final u in usages) {
+      if (u.laundryOrderId != null) (byOrder[u.laundryOrderId!] ??= []).add(u);
+    }
+    return byOrder;
+  }
+
+  Future<void> _issueBill(List<ServiceUsage> usages) async {
+    await openServiceBillScreen(context, ref, usages);
+    if (mounted) await _loadUnbilled();
+  }
+
+  Future<void> _addToRoom(List<ServiceUsage> usages) async {
+    await addServicesToRoomBill(context, ref, usages);
+    if (mounted) await _loadUnbilled();
   }
 
   @override
@@ -54,25 +82,20 @@ class _GuestLaundryTabState extends ConsumerState<GuestLaundryTab> {
   };
 
   Future<void> _confirmDeliver(LaundryOrder order) async {
-    final confirmed = await showDialog<bool>(
+    final canBill = _canBill;
+    // 'only' hands over; 'room' and 'bill' carry straight on to billing it.
+    final choice = await showDialog<String>(
       context: context,
-      builder: (_) => AlertDialog(
-        backgroundColor: AppTheme.bg,
-        title: Text('Hand over tag ${order.tagNumber}?', style: const TextStyle(color: AppTheme.heading)),
-        content: Text(
-          '${order.guestName}${order.roomNumber != null ? ', room ${order.roomNumber}' : ''}. ${order.pieces} ${order.pieces == 1 ? 'piece' : 'pieces'}. '
-          '${formatPrice(order.total)} will be added to Services to bill, so it can go on the room bill or be billed on its own.',
-          style: const TextStyle(color: AppTheme.text),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Not yet')),
-          TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Hand over')),
-        ],
-      ),
+      builder: (_) => _HandOverDialog(order: order, canBill: canBill),
     );
-    if (confirmed == true) {
-      ref.read(laundryViewModelProvider.notifier).setLaundryStatus(order.id, {'status': 'DELIVERED'});
-    }
+    if (choice == null || !mounted) return;
+    final ok = await ref.read(laundryViewModelProvider.notifier).setLaundryStatus(order.id, {'status': 'DELIVERED'});
+    if (!ok || !mounted) return;
+    await _loadUnbilled();
+    if (!mounted || choice == 'only') return;
+    final usages = _byOrder(ref.read(billingViewModelProvider).serviceQueue.valueOrNull ?? const [])[order.id];
+    if (usages == null) return;
+    await (choice == 'bill' ? _issueBill(usages) : _addToRoom(usages));
   }
 
   Future<void> _confirmCancel(LaundryOrder order) async {
@@ -96,6 +119,20 @@ class _GuestLaundryTabState extends ConsumerState<GuestLaundryTab> {
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(laundryViewModelProvider);
+    final unbilled = _canBill
+        ? _byOrder(ref.watch(billingViewModelProvider.select((s) => s.serviceQueue)).valueOrNull ?? const [])
+        : const <int, List<ServiceUsage>>{};
+    // The billing buttons a handed-over order still offers, if any.
+    VoidCallback? issueFor(LaundryOrder o) {
+      final usages = o.status == 'DELIVERED' ? unbilled[o.id] : null;
+      return usages == null ? null : () => _issueBill(usages);
+    }
+
+    VoidCallback? roomFor(LaundryOrder o) {
+      final usages = o.status == 'DELIVERED' ? unbilled[o.id] : null;
+      return usages == null || usages.first.onRoomBill ? null : () => _addToRoom(usages);
+    }
+
     final query = _search.text.trim().toLowerCase();
     final shown = state.orders.where((o) {
       if (!_inFilter(o, _filter)) return false;
@@ -118,7 +155,10 @@ class _GuestLaundryTabState extends ConsumerState<GuestLaundryTab> {
           // In table view the scroll is the rows', a level below the
           // table's horizontal scroller.
           notificationPredicate: (n) => n.metrics.axis == Axis.vertical,
-          onRefresh: () => ref.read(laundryViewModelProvider.notifier).loadOrders(),
+          onRefresh: () async {
+            await ref.read(laundryViewModelProvider.notifier).loadOrders();
+            await _loadUnbilled();
+          },
           color: AppTheme.accent,
           child: TablePageBody(
             table: _view == 'table',
@@ -155,6 +195,8 @@ class _GuestLaundryTabState extends ConsumerState<GuestLaundryTab> {
                   onReceive: (o) => showGuestLaundryReceiveScreen(context, o),
                   onDeliver: _confirmDeliver,
                   onCancel: _confirmCancel,
+                  issueFor: issueFor,
+                  roomFor: roomFor,
                 )
               else ...[
                 for (final o in shown)
@@ -164,9 +206,11 @@ class _GuestLaundryTabState extends ConsumerState<GuestLaundryTab> {
                     onReceive: () => showGuestLaundryReceiveScreen(context, o),
                     onDeliver: () => _confirmDeliver(o),
                     onCancel: () => _confirmCancel(o),
+                    onIssue: issueFor(o),
+                    onAddToRoom: roomFor(o),
                   ),
                 if (_filter == 'WASH') const Padding(padding: EdgeInsets.only(top: 4), child: Text('Tap Receive when the clothes come back from the wash.', style: TextStyle(color: AppTheme.muted, fontSize: 12))),
-                if (_filter == 'BACK') const Padding(padding: EdgeInsets.only(top: 4), child: Text('Hand over when the guest collects. It adds the charge to Room billing → Services to bill.', style: TextStyle(color: AppTheme.muted, fontSize: 12))),
+                if (_filter == 'BACK') const Padding(padding: EdgeInsets.only(top: 4), child: Text('Hand over when the guest collects, then issue the bill or add it to the room bill.', style: TextStyle(color: AppTheme.muted, fontSize: 12))),
               ],
             ],
           ),
@@ -187,14 +231,125 @@ class _GuestLaundryTabState extends ConsumerState<GuestLaundryTab> {
   }
 }
 
+/// The hand-over question, laid out like the web's own: title and close, who
+/// and how much, then the choices along a tinted foot. Pops 'only', 'room' or
+/// 'bill'; null means not yet.
+class _HandOverDialog extends StatelessWidget {
+  final LaundryOrder order;
+  final bool canBill;
+
+  const _HandOverDialog({required this.order, required this.canBill});
+
+  @override
+  Widget build(BuildContext context) {
+    const bold = TextStyle(color: AppTheme.heading, fontWeight: FontWeight.w700);
+    final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppTheme.rMedium));
+    const size = Size(0, 48);
+    final outlined = OutlinedButton.styleFrom(
+      backgroundColor: AppTheme.card,
+      foregroundColor: AppTheme.heading,
+      side: const BorderSide(color: AppTheme.border, width: 1.4),
+      minimumSize: size,
+      shape: shape,
+    );
+    ButtonStyle filled(Color background, Color foreground) =>
+        FilledButton.styleFrom(backgroundColor: background, foregroundColor: foreground, minimumSize: size, shape: shape);
+
+    return Dialog(
+      clipBehavior: Clip.antiAlias,
+      insetPadding: const EdgeInsets.all(AppTheme.s16),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 620),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, AppTheme.s16, AppTheme.s16, AppTheme.s16),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Hand over tag ${order.tagNumber}?',
+                      style: bold.copyWith(fontSize: 20),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Close',
+                    onPressed: () => Navigator.pop(context),
+                    style: IconButton.styleFrom(backgroundColor: AppTheme.danger, foregroundColor: Colors.white),
+                    icon: const Icon(Icons.close_rounded, size: 20),
+                  ),
+                ],
+              ),
+            ),
+            const Divider(height: 1, color: AppTheme.border),
+            Flexible(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
+                child: Text.rich(
+                  TextSpan(
+                    children: [
+                      TextSpan(text: order.guestName, style: bold),
+                      TextSpan(
+                        text: '${order.roomNumber != null ? ', room ${order.roomNumber}' : ''}. '
+                            '${order.pieces} ${order.pieces == 1 ? 'piece' : 'pieces'}, ',
+                      ),
+                      TextSpan(text: formatPrice(order.total), style: bold),
+                      const TextSpan(text: '.'),
+                    ],
+                  ),
+                  style: const TextStyle(color: AppTheme.text, fontSize: 15),
+                ),
+              ),
+            ),
+            const Divider(height: 1, color: AppTheme.border),
+            Container(
+              color: AppTheme.bg,
+              padding: const EdgeInsets.all(AppTheme.s16),
+              child: Wrap(
+                alignment: WrapAlignment.end,
+                spacing: AppTheme.s12,
+                runSpacing: AppTheme.s8,
+                children: [
+                  OutlinedButton(onPressed: () => Navigator.pop(context), style: outlined, child: const Text('Not yet')),
+                  OutlinedButton(
+                    onPressed: () => Navigator.pop(context, 'only'),
+                    style: outlined,
+                    child: Text(canBill ? 'Hand over only' : 'Hand over'),
+                  ),
+                  if (canBill) ...[
+                    FilledButton(
+                      onPressed: () => Navigator.pop(context, 'room'),
+                      style: filled(AppTheme.accent, Colors.white),
+                      child: const Text('Add to room bill'),
+                    ),
+                    FilledButton(
+                      onPressed: () => Navigator.pop(context, 'bill'),
+                      style: filled(AppTheme.cta, AppTheme.ctaInk),
+                      child: const Text('Issue bill'),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _OrderCard extends StatelessWidget {
   final LaundryOrder order;
   final bool busy;
   final VoidCallback onReceive;
   final VoidCallback onDeliver;
   final VoidCallback onCancel;
+  final VoidCallback? onIssue;
+  final VoidCallback? onAddToRoom;
 
-  const _OrderCard({required this.order, required this.busy, required this.onReceive, required this.onDeliver, required this.onCancel});
+  const _OrderCard({required this.order, required this.busy, required this.onReceive, required this.onDeliver, required this.onCancel, this.onIssue, this.onAddToRoom});
 
   @override
   Widget build(BuildContext context) {
@@ -264,6 +419,18 @@ class _OrderCard extends StatelessWidget {
               ],
             ),
           ],
+          if (onIssue != null) ...[
+            const SizedBox(height: AppTheme.s8 - 2),
+            Row(
+              children: [
+                CompactActionButton(label: 'Issue bill', color: AppTheme.accent, primary: true, onTap: onIssue),
+                if (onAddToRoom != null) ...[
+                  const SizedBox(width: 6),
+                  CompactActionButton(label: 'Add to room bill', color: AppTheme.accent, onTap: onAddToRoom),
+                ],
+              ],
+            ),
+          ],
         ],
       ),
     );
@@ -304,8 +471,10 @@ class _OrderTable extends StatefulWidget {
   final ValueChanged<LaundryOrder> onReceive;
   final ValueChanged<LaundryOrder> onDeliver;
   final ValueChanged<LaundryOrder> onCancel;
+  final VoidCallback? Function(LaundryOrder) issueFor;
+  final VoidCallback? Function(LaundryOrder) roomFor;
 
-  const _OrderTable({required this.orders, required this.busy, required this.onReceive, required this.onDeliver, required this.onCancel});
+  const _OrderTable({required this.orders, required this.busy, required this.onReceive, required this.onDeliver, required this.onCancel, required this.issueFor, required this.roomFor});
 
   static const _tagW = 52.0;
   static const _guestW = 150.0;
@@ -314,7 +483,7 @@ class _OrderTable extends StatefulWidget {
   static const _totalW = 80.0;
   static const _whenW = 110.0;
   static const _statusW = 96.0;
-  static const _actionsW = 160.0;
+  static const _actionsW = 200.0;
 
   @override
   State<_OrderTable> createState() => _OrderTableState();
@@ -389,6 +558,8 @@ class _OrderTableState extends State<_OrderTable> {
                           onReceive: () => widget.onReceive(orders[i]),
                           onDeliver: () => widget.onDeliver(orders[i]),
                           onCancel: () => widget.onCancel(orders[i]),
+                          onIssue: widget.issueFor(orders[i]),
+                          onAddToRoom: widget.roomFor(orders[i]),
                         ),
               ],
             ),
@@ -487,6 +658,8 @@ class _OrderTableRow extends StatelessWidget {
   final VoidCallback onReceive;
   final VoidCallback onDeliver;
   final VoidCallback onCancel;
+  final VoidCallback? onIssue;
+  final VoidCallback? onAddToRoom;
 
   const _OrderTableRow({
     required this.order,
@@ -495,6 +668,8 @@ class _OrderTableRow extends StatelessWidget {
     required this.onReceive,
     required this.onDeliver,
     required this.onCancel,
+    this.onIssue,
+    this.onAddToRoom,
   });
 
   @override
@@ -558,6 +733,20 @@ class _OrderTableRow extends StatelessWidget {
                           CompactActionButton(label: 'Receive', color: AppTheme.accent, onTap: busy ? null : onReceive),
                         const SizedBox(width: 6),
                         CompactActionButton(label: 'Cancel', color: AppTheme.danger, onTap: busy ? null : onCancel),
+                      ],
+                    ),
+                  )
+                : onIssue != null
+                ? FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        CompactActionButton(label: 'Issue bill', color: AppTheme.accent, onTap: onIssue),
+                        if (onAddToRoom != null) ...[
+                          const SizedBox(width: 6),
+                          CompactActionButton(label: 'Add to room', color: AppTheme.accent, onTap: onAddToRoom),
+                        ],
                       ],
                     ),
                   )

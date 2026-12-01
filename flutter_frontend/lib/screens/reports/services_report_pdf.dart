@@ -61,124 +61,126 @@ class ServicesReportPdf {
     final t = report.totals;
     final runningHead = '${ReportPdfStyle.ascii(name)} - other services report, $period';
 
-    final doc = pw.Document();
-    doc.addPage(
-      pw.MultiPage(
-        maxPages: 2000,
-        pageFormat: PdfPageFormat.a4.copyWith(
-          marginLeft: ReportPdfStyle.margin,
-          marginRight: ReportPdfStyle.margin,
-          marginTop: ReportPdfStyle.margin,
-          marginBottom: ReportPdfStyle.margin + 16,
-        ),
-        header: (context) => context.pageNumber == 1
-            ? pw.SizedBox()
-            : pw.Padding(
-                padding: const pw.EdgeInsets.only(bottom: 10),
-                child: pw.Text(runningHead, style: pw.TextStyle(fontSize: 7.5, color: ReportPdfStyle.muted)),
-              ),
-        footer: (context) => pw.Column(
-          crossAxisAlignment: pw.CrossAxisAlignment.stretch,
-          children: [
-            pw.Container(height: 0.5, color: ReportPdfStyle.rule),
-            pw.SizedBox(height: 4),
-            pw.Row(
-              children: [
-                pw.Expanded(
-                  child: pw.Text(
-                    ReportPdfStyle.ascii('$name . Other services report, $period . All amounts in Rs.'),
-                    style: pw.TextStyle(fontSize: 7, color: ReportPdfStyle.muted),
-                  ),
+    return ReportPdfStyle.save(() {
+      final doc = pw.Document();
+      doc.addPage(
+        pw.MultiPage(
+          maxPages: 2000,
+          pageFormat: PdfPageFormat.a4.copyWith(
+            marginLeft: ReportPdfStyle.margin,
+            marginRight: ReportPdfStyle.margin,
+            marginTop: ReportPdfStyle.margin,
+            marginBottom: ReportPdfStyle.margin + 16,
+          ),
+          header: (context) => context.pageNumber == 1
+              ? pw.SizedBox()
+              : pw.Padding(
+                  padding: const pw.EdgeInsets.only(bottom: 10),
+                  child: ReportPdfStyle.text(runningHead, style: pw.TextStyle(fontSize: 7.5, color: ReportPdfStyle.muted)),
                 ),
-                pw.Text('Page ${context.pageNumber} of ${context.pagesCount}',
-                    style: pw.TextStyle(fontSize: 7, color: ReportPdfStyle.muted)),
-              ],
+          footer: (context) => pw.Column(
+            crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+            children: [
+              pw.Container(height: 0.5, color: ReportPdfStyle.rule),
+              pw.SizedBox(height: 4),
+              pw.Row(
+                children: [
+                  pw.Expanded(
+                    child: ReportPdfStyle.text(
+                      ReportPdfStyle.ascii('$name . Other services report, $period . All amounts in Rs.'),
+                      style: pw.TextStyle(fontSize: 7, color: ReportPdfStyle.muted),
+                    ),
+                  ),
+                  pw.Text('Page ${context.pageNumber} of ${context.pagesCount}',
+                      style: pw.TextStyle(fontSize: 7, color: ReportPdfStyle.muted)),
+                ],
+              ),
+            ],
+          ),
+          build: (context) => [
+            ReportPdfStyle.masthead(
+              name: name,
+              title: 'Other services report',
+              subtitle: period,
+              generatedAt: generatedAt,
             ),
+            ReportPdfStyle.note(
+              'A use is counted on the calendar day it started. Cancelled uses and voided bills are listed in the '
+              'register but excluded from every total here — the value they would have added is never counted. '
+              'All amounts in rupees.',
+            ),
+            ReportPdfStyle.tiles([
+              ('Total uses', ReportPdfStyle.count(t.count)),
+              ('Cancelled', ReportPdfStyle.count(t.cancelledCount)),
+              ('Voided bills', ReportPdfStyle.count(t.voidedCount)),
+              ('Billed', ReportPdfStyle.amount(t.billedValue)),
+              ('Completed, not billed', ReportPdfStyle.amount(t.unbilledValue)),
+            ], width: ReportPdfStyle.contentWidthPortrait, perRow: 3),
+            pw.SizedBox(height: 10),
+
+            ReportPdfStyle.subheading('By service'),
+            if (report.byService.isEmpty)
+              pw.Text('No services used in this period.', style: pw.TextStyle(fontSize: 8, color: ReportPdfStyle.muted))
+            else
+              ReportPdfStyle.table(
+                columns: const [
+                  ReportPdfColumn('Service', flex: 3),
+                  ReportPdfColumn('Uses', flex: 1, align: pw.TextAlign.right),
+                  ReportPdfColumn('Quantity', flex: 1, align: pw.TextAlign.right),
+                  ReportPdfColumn('Value', flex: 1, align: pw.TextAlign.right),
+                ],
+                rows: [
+                  for (final s in report.byService)
+                    [s.serviceName, '${s.uses}', '${s.quantity}', ReportPdfStyle.amount(s.value)],
+                ],
+                totals: [
+                  'Total',
+                  '${report.byService.fold<num>(0, (sum, s) => sum + s.uses)}',
+                  '${report.byService.fold<num>(0, (sum, s) => sum + s.quantity)}',
+                  ReportPdfStyle.amount(report.byService.fold<num>(0, (sum, s) => sum + s.value)),
+                ],
+              ),
+            pw.NewPage(),
+
+            ReportPdfStyle.heading(
+              'Register - ${report.usages.length} ${report.usages.length == 1 ? 'use' : 'uses'} started $period',
+              subtitle: 'Totals foot the rows above them',
+            ),
+            if (report.usages.isEmpty)
+              pw.Text('No services used during this period.', style: pw.TextStyle(fontSize: 8, color: ReportPdfStyle.muted))
+            else
+              ReportPdfStyle.table(
+                columns: const [
+                  ReportPdfColumn('Started', flex: 90),
+                  ReportPdfColumn('Service', flex: 100),
+                  ReportPdfColumn('Qty', flex: 30, align: pw.TextAlign.right),
+                  ReportPdfColumn('Head', flex: 30, align: pw.TextAlign.right),
+                  ReportPdfColumn('Guest', flex: 90),
+                  ReportPdfColumn('Room', flex: 36),
+                  ReportPdfColumn('Status', flex: 54),
+                  ReportPdfColumn('Amount', flex: 47, align: pw.TextAlign.right),
+                ],
+                fontSize: 7,
+                rows: [
+                  for (final u in report.usages)
+                    [
+                      ReportPdfStyle.dateTime(DateTime.tryParse(u.startedAt) ?? DateTime.now()),
+                      u.serviceName,
+                      '${u.quantity}',
+                      '${u.headcount}',
+                      u.guestName ?? '—',
+                      u.roomNumber ?? '—',
+                      _statusLabel(u),
+                      (u.status == 'CANCELLED' || u.voided) ? '—' : ReportPdfStyle.amount(u.lineTotal),
+                    ],
+                ],
+                totals: ['Total', '', '', '', '', '', '', ReportPdfStyle.amount(_totalAmount(report))],
+              ),
           ],
         ),
-        build: (context) => [
-          ReportPdfStyle.masthead(
-            name: name,
-            title: 'Other services report',
-            subtitle: period,
-            generatedAt: generatedAt,
-          ),
-          ReportPdfStyle.note(
-            'A use is counted on the calendar day it started. Cancelled uses and voided bills are listed in the '
-            'register but excluded from every total here — the value they would have added is never counted. '
-            'All amounts in rupees.',
-          ),
-          ReportPdfStyle.tiles([
-            ('Total uses', ReportPdfStyle.count(t.count)),
-            ('Cancelled', ReportPdfStyle.count(t.cancelledCount)),
-            ('Voided bills', ReportPdfStyle.count(t.voidedCount)),
-            ('Billed', ReportPdfStyle.amount(t.billedValue)),
-            ('Completed, not billed', ReportPdfStyle.amount(t.unbilledValue)),
-          ], width: ReportPdfStyle.contentWidthPortrait, perRow: 3),
-          pw.SizedBox(height: 10),
+      );
 
-          ReportPdfStyle.subheading('By service'),
-          if (report.byService.isEmpty)
-            pw.Text('No services used in this period.', style: pw.TextStyle(fontSize: 8, color: ReportPdfStyle.muted))
-          else
-            ReportPdfStyle.table(
-              columns: const [
-                ReportPdfColumn('Service', flex: 3),
-                ReportPdfColumn('Uses', flex: 1, align: pw.TextAlign.right),
-                ReportPdfColumn('Quantity', flex: 1, align: pw.TextAlign.right),
-                ReportPdfColumn('Value', flex: 1, align: pw.TextAlign.right),
-              ],
-              rows: [
-                for (final s in report.byService)
-                  [s.serviceName, '${s.uses}', '${s.quantity}', ReportPdfStyle.amount(s.value)],
-              ],
-              totals: [
-                'Total',
-                '${report.byService.fold<num>(0, (sum, s) => sum + s.uses)}',
-                '${report.byService.fold<num>(0, (sum, s) => sum + s.quantity)}',
-                ReportPdfStyle.amount(report.byService.fold<num>(0, (sum, s) => sum + s.value)),
-              ],
-            ),
-          pw.NewPage(),
-
-          ReportPdfStyle.heading(
-            'Register - ${report.usages.length} ${report.usages.length == 1 ? 'use' : 'uses'} started $period',
-            subtitle: 'Totals foot the rows above them',
-          ),
-          if (report.usages.isEmpty)
-            pw.Text('No services used during this period.', style: pw.TextStyle(fontSize: 8, color: ReportPdfStyle.muted))
-          else
-            ReportPdfStyle.table(
-              columns: const [
-                ReportPdfColumn('Started', flex: 90),
-                ReportPdfColumn('Service', flex: 100),
-                ReportPdfColumn('Qty', flex: 30, align: pw.TextAlign.right),
-                ReportPdfColumn('Head', flex: 30, align: pw.TextAlign.right),
-                ReportPdfColumn('Guest', flex: 90),
-                ReportPdfColumn('Room', flex: 36),
-                ReportPdfColumn('Status', flex: 54),
-                ReportPdfColumn('Amount', flex: 47, align: pw.TextAlign.right),
-              ],
-              fontSize: 7,
-              rows: [
-                for (final u in report.usages)
-                  [
-                    ReportPdfStyle.dateTime(DateTime.tryParse(u.startedAt) ?? DateTime.now()),
-                    u.serviceName,
-                    '${u.quantity}',
-                    '${u.headcount}',
-                    u.guestName ?? '—',
-                    u.roomNumber ?? '—',
-                    _statusLabel(u),
-                    (u.status == 'CANCELLED' || u.voided) ? '—' : ReportPdfStyle.amount(u.lineTotal),
-                  ],
-              ],
-              totals: ['Total', '', '', '', '', '', '', ReportPdfStyle.amount(_totalAmount(report))],
-            ),
-        ],
-      ),
-    );
-
-    return doc.save();
+      return doc;
+    });
   }
 }

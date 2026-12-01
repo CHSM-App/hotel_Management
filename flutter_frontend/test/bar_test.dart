@@ -84,19 +84,20 @@ void main() {
   });
 
   group('shell gating', () {
-    test('bar.take reaches Bar orders but not Menu & Stock', () {
+    test('a bar-only login reaches Orders & Billing but not Bar Setup', () {
       final keys = _keys(_me(perms: ['bar.take']));
-      expect(keys, contains('bar'));
+      expect(keys, contains('food'));
+      expect(keys, isNot(contains('bar')));
       expect(keys, isNot(contains('barMenu')));
     });
 
-    test('bar.manage reaches Menu & Stock', () {
+    test('bar.manage reaches Bar Setup', () {
       expect(_keys(_me(perms: ['bar.manage'])), contains('barMenu'));
     });
 
-    test('a lodge without a bar shows nothing', () {
+    test('a lodge with neither food nor a bar shows nothing', () {
       final keys = _keys(_me(perms: ['bar.take', 'bar.manage', 'bar.bill'], hasBar: false));
-      expect(keys, isNot(contains('bar')));
+      expect(keys, isNot(contains('food')));
       expect(keys, isNot(contains('barMenu')));
     });
 

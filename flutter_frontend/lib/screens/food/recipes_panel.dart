@@ -102,11 +102,11 @@ class _RecipesPanelState extends ConsumerState<RecipesPanel> {
       color: AppTheme.accent,
       child: LayoutBuilder(
         builder: (context, constraints) {
-          // One column per ~300px of width, so columns grow smoothly with
+          // One column per ~380px of width, so columns grow smoothly with
           // the pane instead of jumping only at the two device breakpoints.
-          final columns = (constraints.maxWidth / 300).floor().clamp(1, 4);
+          final columns = (constraints.maxWidth / 380).floor().clamp(1, 4);
           return ListView(
-            padding: const EdgeInsets.fromLTRB(AppTheme.s12, AppTheme.s4, AppTheme.s12, AppTheme.s24),
+            padding: const EdgeInsets.fromLTRB(AppTheme.s16, AppTheme.s8, AppTheme.s16, AppTheme.s24),
             physics: const AlwaysScrollableScrollPhysics(),
             children: [
               Container(
@@ -182,75 +182,109 @@ class _RecipesPanelState extends ConsumerState<RecipesPanel> {
                     child: _StatTile(
                       label: 'Dishes',
                       value: '${state.dishes.length}',
+                      icon: Icons.restaurant_menu_rounded,
                       color: AppTheme.accent,
                     ),
                   ),
-                  const SizedBox(width: AppTheme.s8),
+                  const SizedBox(width: AppTheme.s12),
                   Expanded(
                     child: _StatTile(
                       label: 'With recipe',
                       value: '$withRecipe',
+                      icon: Icons.check_circle_outline_rounded,
                       color: AppTheme.vacant,
                     ),
                   ),
-                  const SizedBox(width: AppTheme.s8),
+                  const SizedBox(width: AppTheme.s12),
                   Expanded(
                     child: _StatTile(
-                      label: 'Missing',
+                      label: 'Missing — tap to filter',
                       value: '$missing',
-                      color: AppTheme.draft,
+                      icon: Icons.pending_outlined,
+                      color: AppTheme.checkout,
                       selected: _missingOnly,
                       onTap: () => setState(() => _missingOnly = !_missingOnly),
                     ),
                   ),
                 ],
               ),
-              const SizedBox(height: AppTheme.s8),
-              Text(
-                'A dish with no recipe still sells — it just doesn\'t take anything '
-                'out of the store cupboard when it\'s cooked.',
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(fontSize: 12),
-              ),
               const SizedBox(height: AppTheme.s12),
+              Row(
+                children: [
+                  const Icon(Icons.info_outline_rounded, size: 15, color: AppTheme.muted),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      'A dish with no recipe still sells — it just doesn\'t take anything '
+                      'out of the store cupboard when it\'s cooked.',
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(fontSize: 12.5),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: AppTheme.s16),
               if (dishes.isEmpty)
                 const NeuNotice(icon: Icons.search_off_rounded, message: 'No dish matches that.')
               else
                 for (final group in groups)
                   Padding(
-                    padding: const EdgeInsets.only(bottom: AppTheme.s16),
+                    padding: const EdgeInsets.only(bottom: AppTheme.s24),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Padding(
-                          padding: const EdgeInsets.only(bottom: AppTheme.s8, left: 2),
-                          child: Text(
-                            group.categoryName.isEmpty ? 'Other' : group.categoryName,
-                            style: const TextStyle(
-                              color: AppTheme.heading,
-                              fontWeight: FontWeight.w700,
-                              fontSize: 13,
-                              letterSpacing: 0.2,
-                            ),
+                          padding: const EdgeInsets.only(bottom: AppTheme.s12, left: 2),
+                          child: Row(
+                            children: [
+                              Text(
+                                group.categoryName.isEmpty ? 'Other' : group.categoryName,
+                                style: const TextStyle(
+                                  color: AppTheme.heading,
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 16,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: AppTheme.sidebarBrandWash,
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Text(
+                                  '${group.dishes.length}',
+                                  style: const TextStyle(
+                                    color: AppTheme.accent,
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
-                        if (columns == 1)
-                          for (final dish in group.dishes)
-                            Padding(
-                              padding: const EdgeInsets.only(bottom: AppTheme.s8),
-                              child: _DishCard(dish: dish),
-                            )
-                        else
-                          GridView.builder(
-                            shrinkWrap: true,
-                            physics: const NeverScrollableScrollPhysics(),
-                            itemCount: group.dishes.length,
-                            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                              crossAxisCount: columns,
-                              crossAxisSpacing: AppTheme.s8,
-                              mainAxisSpacing: AppTheme.s8,
-                              mainAxisExtent: 88,
+                        // Rows of equal-height cards: a card grows to fit its
+                        // badges rather than clipping them.
+                        for (var i = 0; i < group.dishes.length; i += columns)
+                          Padding(
+                            padding: EdgeInsets.only(
+                              bottom: i + columns < group.dishes.length ? AppTheme.s12 : 0,
                             ),
-                            itemBuilder: (context, i) => _DishCard(dish: group.dishes[i]),
+                            child: IntrinsicHeight(
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  for (var j = 0; j < columns; j++) ...[
+                                    if (j > 0) const SizedBox(width: AppTheme.s12),
+                                    Expanded(
+                                      child: i + j < group.dishes.length
+                                          ? _DishCard(dish: group.dishes[i + j])
+                                          : const SizedBox.shrink(),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
                           ),
                       ],
                     ),
@@ -263,12 +297,12 @@ class _RecipesPanelState extends ConsumerState<RecipesPanel> {
   }
 }
 
-/// A tappable summary pill used in the stats row — a filled icon badge, a
-/// count, and a label underneath, with a toggled-selected outline so the
-/// "Missing" tile doubles as the no-recipe filter.
+/// A summary tile in the stats row: a tinted icon chip, a big count and its
+/// label. The "Missing" tile doubles as the no-recipe filter.
 class _StatTile extends StatelessWidget {
   final String label;
   final String value;
+  final IconData icon;
   final Color color;
   final bool selected;
   final VoidCallback? onTap;
@@ -276,6 +310,7 @@ class _StatTile extends StatelessWidget {
   const _StatTile({
     required this.label,
     required this.value,
+    required this.icon,
     required this.color,
     this.selected = false,
     this.onTap,
@@ -285,32 +320,63 @@ class _StatTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final body = AnimatedContainer(
       duration: const Duration(milliseconds: 150),
-      padding: const EdgeInsets.symmetric(horizontal: AppTheme.s8, vertical: AppTheme.s8),
+      padding: const EdgeInsets.symmetric(horizontal: AppTheme.s16, vertical: AppTheme.s12),
       decoration: BoxDecoration(
         color: selected ? color.withValues(alpha: 0.06) : AppTheme.card,
-        borderRadius: BorderRadius.circular(AppTheme.rSmall),
+        borderRadius: BorderRadius.circular(AppTheme.rMedium),
         border: Border.all(color: selected ? color : AppTheme.border, width: selected ? 1.4 : 1),
-        boxShadow: AppTheme.subtle,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            value,
-            style: const TextStyle(color: AppTheme.heading, fontWeight: FontWeight.w700, fontSize: 15, height: 1.1),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF16212E).withValues(alpha: 0.05),
+            blurRadius: 14,
+            offset: const Offset(0, 4),
           ),
-          Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(color: selected ? color : AppTheme.muted, fontSize: 11, height: 1.2),
+        ],
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              color: color.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(AppTheme.rSmall),
+            ),
+            child: Icon(icon, size: 20, color: color),
+          ),
+          const SizedBox(width: AppTheme.s12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  value,
+                  style: const TextStyle(
+                    color: AppTheme.heading,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 22,
+                    height: 1.1,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: selected ? color : AppTheme.muted, fontSize: 12.5),
+                ),
+              ],
+            ),
           ),
         ],
       ),
     );
     if (onTap == null) return body;
-    return GestureDetector(onTap: onTap, child: body);
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(onTap: onTap, child: body),
+    );
   }
 }
 
@@ -322,7 +388,7 @@ class _DishCard extends ConsumerWidget {
   bool get _warn => dish.partialSizes;
 
   Color get _statusColor {
-    if (_missing) return AppTheme.draft;
+    if (_missing) return AppTheme.checkout;
     if (_warn) return AppTheme.danger;
     return AppTheme.vacant;
   }
@@ -330,77 +396,90 @@ class _DishCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final statusColor = _statusColor;
-    return NeuCard(
-      padding: const EdgeInsets.symmetric(horizontal: AppTheme.s12, vertical: AppTheme.s8),
-      radius: AppTheme.rSmall,
-      shadow: AppTheme.subtle,
-      onTap: () => _openEditor(context, ref),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(
-                  children: [
-                    if (dish.foodType != null) ...[
-                      _FoodTypeMark(type: dish.foodType!),
-                      const SizedBox(width: 6),
-                    ],
-                    Expanded(
-                      child: Text(
-                        dish.name,
-                        style: const TextStyle(color: AppTheme.heading, fontWeight: FontWeight.w700, fontSize: 13),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 3),
-                Wrap(
-                  spacing: AppTheme.s4,
-                  runSpacing: 2,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    _Badge(
-                      color: statusColor,
-                      text: _missing
-                          ? 'No recipe'
-                          : '${dish.lineCount} ingredient${dish.lineCount == 1 ? '' : 's'}',
-                    ),
-                    if (dish.portionCount > 0)
-                      Text(
-                        '${dish.portionCount} sizes',
-                        style: const TextStyle(color: AppTheme.muted, fontSize: 11),
-                      ),
-                    if (_warn)
-                      const _Badge(color: AppTheme.danger, text: 'Sizes missing'),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: AppTheme.s8),
-          NeuButton(
-            padding: const EdgeInsets.symmetric(horizontal: AppTheme.s8, vertical: AppTheme.s4),
-            onPressed: () => _openEditor(context, ref),
-            primary: _missing,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  _missing ? Icons.add_rounded : Icons.edit_rounded,
-                  size: 13,
-                  color: _missing ? Colors.white : AppTheme.heading,
-                ),
-                const SizedBox(width: 3),
-                Text(_missing ? 'Add' : 'Edit', style: const TextStyle(fontSize: 13)),
-              ],
-            ),
+    return Container(
+      decoration: BoxDecoration(
+        color: AppTheme.card,
+        borderRadius: BorderRadius.circular(AppTheme.rMedium),
+        border: Border.all(color: AppTheme.border),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF16212E).withValues(alpha: 0.05),
+            blurRadius: 14,
+            offset: const Offset(0, 4),
           ),
         ],
+      ),
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(AppTheme.rMedium),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => _openEditor(context, ref),
+          hoverColor: AppTheme.sidebarBrandWash.withValues(alpha: 0.45),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: AppTheme.s16, vertical: AppTheme.s12),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          if (dish.foodType != null) ...[
+                            _FoodTypeMark(type: dish.foodType!),
+                            const SizedBox(width: 8),
+                          ],
+                          Expanded(
+                            child: Text(
+                              dish.name,
+                              style: const TextStyle(
+                                color: AppTheme.heading,
+                                fontWeight: FontWeight.w600,
+                                fontSize: 14.5,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          _Badge(
+                            color: statusColor,
+                            text: _missing
+                                ? 'No recipe'
+                                : '${dish.lineCount} ingredient${dish.lineCount == 1 ? '' : 's'}',
+                          ),
+                          if (dish.portionCount > 0)
+                            Text(
+                              '${dish.portionCount} sizes',
+                              style: const TextStyle(color: AppTheme.muted, fontSize: 12),
+                            ),
+                          if (_warn) const _Badge(color: AppTheme.danger, text: 'Sizes missing'),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: AppTheme.s8),
+                _ActionPill(
+                  label: _missing ? 'Add recipe' : 'Edit',
+                  icon: _missing ? Icons.add_rounded : Icons.edit_outlined,
+                  color: _missing ? AppTheme.accent : AppTheme.muted,
+                  filled: _missing,
+                  onTap: () => _openEditor(context, ref),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -429,16 +508,16 @@ class _FoodTypeMark extends StatelessWidget {
     return Tooltip(
       message: nonVeg ? 'Non-veg' : 'Veg',
       child: Container(
-        width: 12,
-        height: 12,
+        width: 16,
+        height: 16,
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          border: Border.all(color: color, width: 1.3),
-          borderRadius: BorderRadius.circular(2),
+          border: Border.all(color: color, width: 1.4),
+          borderRadius: BorderRadius.circular(3),
         ),
         child: Container(
-          width: 5,
-          height: 5,
+          width: 7,
+          height: 7,
           decoration: BoxDecoration(color: color, shape: BoxShape.circle),
         ),
       ),
@@ -446,8 +525,9 @@ class _FoodTypeMark extends StatelessWidget {
   }
 }
 
-/// A small colored pill for a dish card's status line — "No recipe", an
-/// ingredient count, or the partial-sizes warning.
+/// A small status pill for a dish card — a dot and the label in the status
+/// colour on its own tint: "No recipe", an ingredient count, or the
+/// partial-sizes warning.
 class _Badge extends StatelessWidget {
   final Color color;
   final String text;
@@ -456,17 +536,59 @@ class _Badge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.12),
+        color: color.withValues(alpha: 0.1),
         borderRadius: BorderRadius.circular(999),
       ),
-      child: Text(
-        text,
-        style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w600),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(width: 6, height: 6, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
+          const SizedBox(width: 6),
+          Text(text, style: TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.w600, height: 1.2)),
+        ],
       ),
     );
   }
+}
+
+/// The card's one action: a filled-tint pill to add a missing recipe, a
+/// quiet outlined one to edit an existing recipe.
+class _ActionPill extends StatelessWidget {
+  final String label;
+  final IconData icon;
+  final Color color;
+  final bool filled;
+  final VoidCallback onTap;
+  const _ActionPill({
+    required this.label,
+    required this.icon,
+    required this.color,
+    required this.filled,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) => Material(
+    color: filled ? color.withValues(alpha: 0.1) : Colors.transparent,
+    shape: StadiumBorder(side: BorderSide(color: color.withValues(alpha: filled ? 0.3 : 0.4))),
+    child: InkWell(
+      customBorder: const StadiumBorder(),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 15, color: color),
+            const SizedBox(width: 5),
+            Text(label, style: TextStyle(color: color, fontWeight: FontWeight.w600, fontSize: 12.5)),
+          ],
+        ),
+      ),
+    ),
+  );
 }
 
 class _Row {

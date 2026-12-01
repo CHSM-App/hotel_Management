@@ -54,6 +54,8 @@ class OrdersUsecase {
     bool isParcel = false,
     String note = '',
     required List<OrderLineDraft> lines,
+    // Bar drinks riding on a restaurant order: {menuItemId, quantity}.
+    List<Map<String, int>> drinkItems = const [],
   }) => repository.createCounterOrder({
     // An order goes to a room or a table, never both — the server refuses the
     // pair outright, so only the one that was chosen is sent.
@@ -65,6 +67,7 @@ class OrdersUsecase {
     if (isParcel && tableId == null && roomId == null) 'isParcel': true,
     if (note.trim().isNotEmpty) 'note': note.trim(),
     'items': lines.map((l) => l.toJson()).toList(),
+    if (drinkItems.isNotEmpty) 'drinkItems': drinkItems,
   });
 
   /// Replace an unbilled order's items wholesale — the captain correcting

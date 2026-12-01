@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -13,6 +12,7 @@ import '../../core/constant.dart';
 import '../../core/update/updater.dart';
 import '../../domain/models/me.dart';
 import '../../presentation/providers/view_model_provider.dart';
+import '../../widgets/photo_source_sheet.dart';
 import '../../widgets/neu.dart';
 import '../rooms/room_form_pieces.dart';
 import '../printing/printer_settings_screen.dart';
@@ -1084,10 +1084,7 @@ class _LogoSectionState extends ConsumerState<_LogoSection> {
   String? _error;
 
   Future<void> _pickAndUpload() async {
-    final picked = await ImagePicker().pickImage(
-      source: ImageSource.gallery,
-      imageQuality: 90,
-    );
+    final picked = await pickGalleryPhoto(quality: 90);
     if (picked == null) return;
     setState(() {
       _busy = true;
@@ -2050,7 +2047,7 @@ class _HeroImageSectionState extends ConsumerState<_HeroImageSection> {
   }
 
   Future<void> _pickAndUpload() async {
-    final picked = await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 85);
+    final picked = await pickGalleryPhoto();
     if (picked == null) return;
     await _run(() async {
       final form = dio.FormData.fromMap({

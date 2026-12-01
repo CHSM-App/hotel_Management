@@ -802,18 +802,11 @@ class _AddRoomPageState extends ConsumerState<AddRoomPage> {
   Future<void> _pickPhotos() async {
     final allowed = maxRoomImages - _newPhotos.length;
     if (allowed <= 0) return;
-    final source = await showPhotoSourceSheet(
+    final picked = await pickPhotos(
       context,
       title: 'Add photos',
       subtitle: 'Take a photo or pick some from your gallery',
     );
-    if (source == null) return;
-    if (source == ImageSource.camera) {
-      final photo = await ImagePicker().pickImage(source: ImageSource.camera, imageQuality: 85, maxWidth: 1600);
-      if (photo != null) setState(() => _newPhotos.add(photo));
-      return;
-    }
-    final picked = await ImagePicker().pickMultiImage(imageQuality: 85);
     if (picked.isEmpty) return;
     setState(() => _newPhotos.addAll(picked.take(allowed)));
   }

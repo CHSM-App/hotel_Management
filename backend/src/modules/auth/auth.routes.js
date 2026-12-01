@@ -3,6 +3,8 @@ const {
   loginHandler,
   adminLoginHandler,
   refreshHandler,
+  refreshTokenHandler,
+  logoutHandler,
   sendForgotPasswordOtpHandler,
   forgotPasswordHandler,
   sendAdminForgotPasswordOtpHandler,
@@ -27,11 +29,13 @@ const router = Router();
 router.post('/login', loginAttemptLimiter, loginHandler);
 router.post('/admin-login', adminLoginAttemptLimiter, adminLoginHandler);
 
-// Trades a still-valid token for a fresh one, 8 hours out from now. Behind
-// `authenticate`, so an already-expired token can't use this to get back in —
-// only an active session can extend itself. Rate limited too, so a stolen
-// token can't be replayed in a loop.
-router.post('/refresh', refreshLimiter, authenticate, refreshHandler);
+// A fresh 8-hour token, in exchange for the app's refresh token or, without
+// one, a still-valid access token: an expired access token alone gets nothing.
+// Rate limited too, so a stolen token can't be replayed in a loop.
+router.post('/refresh', refreshLimiter, refreshTokenHandler, authenticate, refreshHandler);
+
+// No `authenticate`: the access token may well have expired by now.
+router.post('/logout', refreshLimiter, logoutHandler);
 
 // Forgot-password, split the same way /me/password is: the first sends a
 // code to the account's own phone, the second spends it. Knowing a phone or

@@ -2,35 +2,26 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../constant.dart';
+import '../storage/token_storage.dart';
 import 'device_headers.dart';
-import 'jwt.dart';
 import 'token_provider.dart';
 
-/// Attaches the session to every request, silently renews it before the
-/// 8-hour token expires, and drops it when the server stops accepting it.
-///
-/// Simpler than the blueprint's version: the backend issues a single JWT
-/// (auth.service.js) and POST /auth/refresh just trades a still-valid one for
-/// a fresh one — there is no separate refresh token, no rotation, and nothing
-/// to retry a failed request with. So there is no mutex-protected
-/// retry-the-original-request dance here, only "renew ahead of expiry, and let
-/// a token that slips past that anyway hit the existing 401 handling below."
+/// Attaches the session to every request. When the 8-hour token has expired,
+/// trades the refresh token for a new one and sends the request again; the
+/// session is dropped only when the server says it is over. No network, a
+/// server error or a rate limit leaves the user signed in.
 class TokenInterceptor extends Interceptor {
   final Ref ref;
 
-  TokenInterceptor({required this.ref});
+  // Bare Dio, no interceptors: a renewal or a retry that came back through this
+  // one would loop on its own 401.
+  final Dio _bareDio;
 
-  // How far ahead of expiry a request triggers a renewal. Comfortably wider
-  // than any single request takes, so the app is never mid-request when the
-  // token it just attached expires.
-  static const _renewBefore = Duration(minutes: 30);
+  /// The renewal in flight. Requests that expire together share it.
+  Future<bool>? _renewing;
 
-  // Bare Dio, no interceptors: routing the renewal call through the same
-  // client that carries this interceptor would re-enter onRequest for every
-  // renewal, for no benefit — the renewal doesn't need this interceptor to do
-  // anything TokenInterceptor itself doesn't already know to do.
-  final Dio _refreshDio = Dio(BaseOptions(baseUrl: baseUrl));
-  bool _refreshing = false;
+  TokenInterceptor({required this.ref, Dio? bareDio})
+    : _bareDio = bareDio ?? Dio(BaseOptions(baseUrl: baseUrl));
 
   @override
   Future<void> onRequest(
@@ -41,42 +32,29 @@ class TokenInterceptor extends Interceptor {
     final token = ref.read(tokenProvider).token;
     if (token != null && token.isNotEmpty) {
       options.headers['Authorization'] = 'Bearer $token';
-      _maybeRenew(token);
     }
     handler.next(options);
   }
 
-  /// Fires a background renewal when the current token is close to expiring.
-  /// Fire-and-forget: the request this token was just attached to goes out
-  /// regardless, since the token is still valid right now.
-  void _maybeRenew(String token) {
-    if (_refreshing) return;
-
-    final expiry = jwtExpiry(token);
-    if (expiry == null) return;
-
-    final now = DateTime.now();
-    // Already past expiry: too late for a renewal to help — the request about
-    // to go out will 401, and the handler below signs out as usual.
-    if (now.isAfter(expiry)) return;
-    if (now.isBefore(expiry.subtract(_renewBefore))) return;
-
-    _refreshing = true;
-    _refreshDio
-        .post(
-          '/auth/refresh',
-          options: Options(headers: {'Authorization': 'Bearer $token'}),
-        )
-        .then((res) {
-          final newToken = (res.data as Map)['token']?.toString();
-          if (newToken != null && newToken.isNotEmpty) {
-            ref.read(tokenProvider.notifier).updateToken(newToken);
-          }
-        })
-        // A failed renewal isn't fatal: the current token still works until it
-        // actually expires, and this same check runs again on the next request.
-        .catchError((_) {})
-        .whenComplete(() => _refreshing = false);
+  /// True with a new token in place; false when the server will not renew this
+  /// session. Anything else throws, and must not sign the user out.
+  Future<bool> _renew() async {
+    final refreshToken = await TokenStorage.getValue(TokenStorage.refreshKey);
+    if (refreshToken == null) return false;
+    try {
+      final res = await _bareDio.post(
+        '/auth/refresh',
+        data: {'refreshToken': refreshToken},
+      );
+      final token = (res.data as Map)['token'] as String;
+      // Signed out while this was in the air: do not bring the session back.
+      if (!ref.read(tokenProvider).isLoggedIn) return false;
+      await ref.read(tokenProvider.notifier).updateToken(token);
+      return true;
+    } on DioException catch (e) {
+      if (e.response?.statusCode == 401) return false;
+      rethrow;
+    }
   }
 
   @override
@@ -100,6 +78,28 @@ class TokenInterceptor extends Interceptor {
 
     // Nothing to have expired.
     if (!ref.read(tokenProvider).isLoggedIn) return handler.next(err);
+
+    final bool renewed;
+    try {
+      renewed = await (_renewing ??= _renew().whenComplete(() => _renewing = null));
+    } catch (_) {
+      return handler.next(err);
+    }
+
+    if (renewed) {
+      final request = err.requestOptions;
+      request.headers['Authorization'] = 'Bearer ${ref.read(tokenProvider).token}';
+      try {
+        // A sent FormData is spent; an upload needs a copy to go again.
+        final data = request.data;
+        if (data is FormData) request.data = data.clone();
+        return handler.resolve(await _bareDio.fetch<dynamic>(request));
+      } on DioException catch (e) {
+        if (e.response?.statusCode != 401) return handler.next(e);
+      } catch (_) {
+        return handler.next(err);
+      }
+    }
 
     // Cleared, not navigated. The app shell watches tokenProvider and shows the
     // login screen the moment the session goes, so there is no global navigator

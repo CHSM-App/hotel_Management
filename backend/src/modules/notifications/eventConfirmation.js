@@ -125,6 +125,11 @@ function buildEventConfirmationSample(event, lodge) {
   ].map(clean);
 }
 
+function eventBookedParams(sample) {
+  const [customer_name, business_name, venue_name, event_date, event_time, advance_paid, total_amount, balance_due, directions_link, contact_number] = sample;
+  return { customer_name, business_name, venue_name, event_date, event_time, advance_paid, total_amount, balance_due, directions_link, contact_number };
+}
+
 async function loadLodge(lodgeId) {
   const pool = await getPool();
   const result = await pool
@@ -153,7 +158,8 @@ async function notifyEventBooked(lodgeId, event) {
       event.organiserPhone,
       whatsapp.EVENT_BOOKING_TEMPLATE_ID,
       sample.join(','),
-      'event_booking_confirmation'
+      'event_booking_confirmation',
+      { name: 'event_booking_confirmation', params: eventBookedParams(sample) }
     );
     logger.info({ eventId: event.id, lodgeId, campaignId }, 'Event booking confirmation sent on WhatsApp');
     return { status: 'sent', campaignId };
@@ -166,6 +172,7 @@ async function notifyEventBooked(lodgeId, event) {
 module.exports = {
   notifyEventBooked,
   buildEventConfirmationSample,
+  eventBookedParams,
   eventDate,
   eventTimeRange,
   directionsFor,

@@ -43,6 +43,8 @@ export default function BarTakeOrder({ lodge = null, permissions = [], initialSi
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [existing, setExisting] = useState(editOrder);
+  // Bumped to re-read the menus after a refusal, so sold-out counts are current.
+  const [menuRead, setMenuRead] = useState(0);
   // Customers with an open order, per table, so a second round goes to the same person.
   const [openCustomers, setOpenCustomers] = useState({});
   useEffect(() => {
@@ -64,7 +66,7 @@ export default function BarTakeOrder({ lodge = null, permissions = [], initialSi
     return () => {
       live = false;
     };
-  }, [token, hasFood, canBar, canRest]);
+  }, [token, hasFood, canBar, canRest, menuRead]);
 
   // Where the order goes depends on the side: the bar's own tables, or the restaurant's.
   useEffect(() => {
@@ -96,11 +98,11 @@ export default function BarTakeOrder({ lodge = null, permissions = [], initialSi
   const addLine = (line) =>
     setCart((c) => {
       const hit = c.find((l) => l.key === line.key);
-      return hit ? c.map((l) => (l === hit ? { ...l, qty: (Number(l.qty) || 0) + 1 } : l)) : [...c, { ...line, qty: 1 }];
+      return hit ? c.map((l) => (l === hit ? { ...l, qty: Math.min(l.max ?? 100, (Number(l.qty) || 0) + 1) } : l)) : [...c, { ...line, qty: 1 }];
     });
-  const bump = (key, d) => setCart((c) => c.map((l) => (l.key === key ? { ...l, qty: l.qty + d } : l)).filter((l) => l.qty > 0));
+  const bump = (key, d) => setCart((c) => c.map((l) => (l.key === key ? { ...l, qty: Math.min(l.max ?? 100, (Number(l.qty) || 0) + d) } : l)).filter((l) => l.qty > 0));
   // Typed quantity: blank while editing, clamped to 1-100 on leaving the field.
-  const setQty = (key, v) => setCart((c) => c.map((l) => (l.key === key ? { ...l, qty: v === '' ? '' : Math.min(100, Math.max(0, parseInt(v, 10) || 0)) } : l)));
+  const setQty = (key, v) => setCart((c) => c.map((l) => (l.key === key ? { ...l, qty: v === '' ? '' : Math.min(l.max ?? 100, Math.max(0, parseInt(v, 10) || 0)) } : l)));
   const fixQty = (key) => setCart((c) => c.map((l) => (l.key === key && !l.qty ? { ...l, qty: 1 } : l)));
   const remove = (key) => setCart((c) => c.filter((l) => l.key !== key));
   const total = cart.reduce((s, l) => s + l.price * (Number(l.qty) || 0), 0);
@@ -145,6 +147,7 @@ export default function BarTakeOrder({ lodge = null, permissions = [], initialSi
         onPlaced({ id: editOrder.id, orderNumber: editOrder.orderNumber, updated: true, kot: kotOf(editOrder.tableLabel ? `Table ${editOrder.tableLabel}` : editOrder.roomNumber ? `Room ${editOrder.roomNumber}` : 'Counter', 'KOT - ADD-ON') });
       } catch (e) {
         setError(errText(e, 'Could not update the order.'));
+        setMenuRead((n) => n + 1);
         setBusy(false);
       }
       return;
@@ -212,6 +215,7 @@ export default function BarTakeOrder({ lodge = null, permissions = [], initialSi
       onPlaced({ ...res, side: 'bar', kot: kotOf(label, 'KOT'), billNow: billNow ? { side: 'bar', pickKey } : null });
     } catch (e) {
       setError(errText(e, 'Could not place the order.'));
+      setMenuRead((v) => v + 1);
       setBusy(false);
     }
   };
@@ -278,7 +282,7 @@ export default function BarTakeOrder({ lodge = null, permissions = [], initialSi
       <div className="bar-tk__grid">
         <section className="bar-tk__menu" aria-label="Menu">
           <div className="bar-tk__bar">
-            {(hasFood || canRest) && canBar && <Seg value={kind} onChange={switchKind} options={[['drinks', 'Drinks'], ['food', 'Food']]} />}
+            {(hasFood || canRest) && canBar && <Seg value={kind} onChange={switchKind} options={[['food', 'Food'], ['drinks', 'Drinks']]} />}
             <input className="bar-input bar-tk__search" type="search" placeholder={kind === 'food' ? 'Search dishes' : 'Search drinks or brands'} aria-label="Search" value={search} onChange={(e) => setSearch(e.target.value)} />
           </div>
           {chips.length > 2 && (
@@ -342,9 +346,13 @@ export default function BarTakeOrder({ lodge = null, permissions = [], initialSi
                             const q = qtyOf(key);
                             return (
                               <button key={p.id ?? 'x'} type="button" className="bar-tk__size" aria-label={`Add ${i.name} ${p.label}`}
-                                onClick={() => addLine({ key, kind: 'FOOD', itemId: i.id, portionId: p.id, name: i.name, size: i.hadSizes ? p.label : '', price: p.price })}>
+                                disabled={(i.hadSizes ? p : i).stockQty === 0}
+                                onClick={() => addLine({ key, kind: 'FOOD', itemId: i.id, portionId: p.id, name: i.name, size: i.hadSizes ? p.label : '', price: p.price, max: (i.hadSizes ? p : i).stockQty })}>
                                 <b>{p.label}</b>
                                 <span>{formatPrice(p.price)}</span>
+                                {(i.hadSizes ? p : i).stockQty != null && (
+                                  <small>{(i.hadSizes ? p : i).stockQty > 0 ? `${(i.hadSizes ? p : i).stockQty} left` : 'Sold out'}</small>
+                                )}
                                 {q > 0 && <em className="bar-tk__qty">{q}</em>}
                               </button>
                             );

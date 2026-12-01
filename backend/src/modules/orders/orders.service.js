@@ -3,6 +3,7 @@ const { getPool, sql } = require('../../config/connection');
 const { cleanTag } = require('./customerTag');
 const { ApiError } = require('../../middleware/errorHandler');
 const inventoryService = require('../inventory/inventory.service');
+const { takeStock, restoreStock } = require('../menu/menuStock');
 
 // Handed to the guest's phone once, at placement, so it can poll its own
 // order's status without being able to read anyone else's. Same shape as the
@@ -77,7 +78,7 @@ async function resolveOrderLines(pool, lodgeId, requestedItems) {
   const idParams = ids.map((_, index) => `@id${index}`).join(', ');
 
   const result = await request.query(`
-    SELECT id, name, price, is_available, is_active
+    SELECT id, name, price, is_available, is_active, track_stock
     FROM dbo.menu_items
     WHERE lodge_id = @lodgeId AND id IN (${idParams})
   `);
@@ -115,6 +116,7 @@ async function resolveOrderLines(pool, lodgeId, requestedItems) {
       const unitPrice = Number(row.price);
       lines.push({
         menuItemId: row.id,
+        trackStock: !!row.track_stock,
         menuItemPortionId: null,
         itemName: row.name,
         portionLabel: null,
@@ -143,6 +145,7 @@ async function resolveOrderLines(pool, lodgeId, requestedItems) {
     const unitPrice = Number(portion.price);
     lines.push({
       menuItemId: row.id,
+      trackStock: !!row.track_stock,
       menuItemPortionId: portion.id,
       // Composed here so the kitchen ticket, the bill and the reports all read
       // the size without any of them knowing portions exist.
@@ -216,7 +219,9 @@ async function createOrder(lodgeId, { source, roomId, bookingId, tableId, guestN
     const orderId = orderResult.recordset[0].id;
 
     for (const line of lines) {
+      const stockId = await takeStock(transaction, lodgeId, line, orderId, createdBy);
       await new sql.Request(transaction)
+        .input('stockId', sql.BigInt, stockId)
         .input('orderId', sql.BigInt, orderId)
         .input('menuItemId', sql.BigInt, line.menuItemId)
         .input('menuItemPortionId', sql.BigInt, line.menuItemPortionId ?? null)
@@ -228,10 +233,10 @@ async function createOrder(lodgeId, { source, roomId, bookingId, tableId, guestN
         .query(`
           INSERT INTO dbo.food_order_items
             (order_id, menu_item_id, menu_item_portion_id, item_name, portion_label,
-             unit_price, quantity, line_total)
+             unit_price, quantity, line_total, stock_id)
           VALUES
             (@orderId, @menuItemId, @menuItemPortionId, @itemName, @portionLabel,
-             @unitPrice, @quantity, @lineTotal)
+             @unitPrice, @quantity, @lineTotal, @stockId)
         `);
     }
 
@@ -299,12 +304,23 @@ async function replaceOrderItems(lodgeId, orderId, items, { note, createdBy = nu
       throw new ApiError('Add at least one item to the order.', 400);
     }
 
+    // Put back first, so an edit can keep the last bottle it is already holding.
+    // ponytail: an unchanged line logs a return and a sale on every edit; diff the lines if the history gets noisy.
+    await restoreStock(transaction, lodgeId, orderId, { onlyUnready: true, userId: createdBy });
+    await new sql.Request(transaction)
+      .input('orderId', sql.BigInt, orderId)
+      .query(`
+        UPDATE dbo.stock_movements SET order_item_id = NULL
+        WHERE order_item_id IN (SELECT id FROM dbo.food_order_items WHERE order_id = @orderId AND ready_at IS NULL)
+      `);
     await new sql.Request(transaction)
       .input('orderId', sql.BigInt, orderId)
       .query('DELETE FROM dbo.food_order_items WHERE order_id = @orderId AND ready_at IS NULL');
 
     for (const line of lines) {
+      const stockId = await takeStock(transaction, lodgeId, line, orderId, createdBy);
       await new sql.Request(transaction)
+        .input('stockId', sql.BigInt, stockId)
         .input('orderId', sql.BigInt, orderId)
         .input('menuItemId', sql.BigInt, line.menuItemId)
         .input('menuItemPortionId', sql.BigInt, line.menuItemPortionId ?? null)
@@ -316,10 +332,10 @@ async function replaceOrderItems(lodgeId, orderId, items, { note, createdBy = nu
         .query(`
           INSERT INTO dbo.food_order_items
             (order_id, menu_item_id, menu_item_portion_id, item_name, portion_label,
-             unit_price, quantity, line_total)
+             unit_price, quantity, line_total, stock_id)
           VALUES
             (@orderId, @menuItemId, @menuItemPortionId, @itemName, @portionLabel,
-             @unitPrice, @quantity, @lineTotal)
+             @unitPrice, @quantity, @lineTotal, @stockId)
         `);
     }
 
@@ -357,6 +373,7 @@ function mapOrderItem(row) {
     lineTotal: Number(row.line_total),
     readyAt: row.ready_at ?? null,
     deliveredAt: row.delivered_at ?? null,
+    fromStock: row.stock_id != null,
     // Menu section the dish belongs to, so a ticket can be read by course.
     category: row.category_name ?? null,
     categorySort: row.category_sort ?? 0,
@@ -532,7 +549,7 @@ async function listOrders(lodgeId, { status, date, from, to, live, awaitingBill 
   const orderIdParams = orderIds.map((_, index) => `@o${index}`).join(', ');
 
   const itemsResult = await itemsRequest.query(`
-    SELECT fi.id, fi.order_id, fi.menu_item_id, fi.menu_item_portion_id, fi.item_name, fi.unit_price, fi.quantity, fi.line_total, fi.ready_at, fi.delivered_at,
+    SELECT fi.id, fi.order_id, fi.menu_item_id, fi.menu_item_portion_id, fi.item_name, fi.unit_price, fi.quantity, fi.line_total, fi.ready_at, fi.delivered_at, fi.stock_id,
            (SELECT c.name FROM dbo.menu_items mi JOIN dbo.menu_categories c ON c.id = mi.category_id WHERE mi.id = fi.menu_item_id) AS category_name,
            (SELECT c.sort_order FROM dbo.menu_items mi JOIN dbo.menu_categories c ON c.id = mi.category_id WHERE mi.id = fi.menu_item_id) AS category_sort
     FROM dbo.food_order_items fi
@@ -588,7 +605,7 @@ async function getOrder(lodgeId, orderId) {
     .request()
     .input('orderId', sql.BigInt, orderId)
     .query(`
-      SELECT fi.id, fi.menu_item_id, fi.menu_item_portion_id, fi.item_name, fi.unit_price, fi.quantity, fi.line_total, fi.ready_at, fi.delivered_at,
+      SELECT fi.id, fi.menu_item_id, fi.menu_item_portion_id, fi.item_name, fi.unit_price, fi.quantity, fi.line_total, fi.ready_at, fi.delivered_at, fi.stock_id,
              (SELECT c.name FROM dbo.menu_items mi JOIN dbo.menu_categories c ON c.id = mi.category_id WHERE mi.id = fi.menu_item_id) AS category_name,
            (SELECT c.sort_order FROM dbo.menu_items mi JOIN dbo.menu_categories c ON c.id = mi.category_id WHERE mi.id = fi.menu_item_id) AS category_sort
       FROM dbo.food_order_items fi WHERE fi.order_id = @orderId ORDER BY fi.id ASC
@@ -736,7 +753,7 @@ async function setItemDelivered(lodgeId, orderId, itemId, { createdBy = null } =
 // Partial cancel: drops the chosen dishes off a live, unbilled order. Only
 // dishes the kitchen has not finished can go. If that leaves nothing on the
 // ticket the order itself is cancelled.
-async function cancelOrderItems(lodgeId, orderId, itemIds, { cancelReason, createdBy = null, returning = false } = {}) {
+async function cancelOrderItems(lodgeId, orderId, itemIds, { cancelReason, createdBy = null, returning = false, restock = false } = {}) {
   const pool = await getPool();
   const transaction = new sql.Transaction(pool);
   await transaction.begin();
@@ -771,6 +788,22 @@ async function cancelOrderItems(lodgeId, orderId, itemIds, { cancelReason, creat
       if (item.ready_at && !returning) throw new ApiError('A dish that is already ready can’t be cancelled.', 409);
       if (!item.ready_at && returning) throw new ApiError('Only a dish that has come out can be returned.', 409);
     }
+
+    // A cancelled dish never left the shelf. A returned one may be unfit to sell
+    // again (a melted ice cream), so only the person taking it back can say.
+    if (!returning || restock) {
+      await restoreStock(transaction, lodgeId, orderId, {
+        itemIds, reason: returning ? 'RETURN' : 'CANCEL', userId: createdBy,
+      });
+    }
+
+    const detachRequest = new sql.Request(transaction).input('orderId', sql.BigInt, orderId);
+    itemIds.forEach((id, i) => detachRequest.input(`i${i}`, sql.BigInt, id));
+    await detachRequest.query(`
+      UPDATE dbo.stock_movements SET order_item_id = NULL
+      WHERE order_item_id IN (SELECT id FROM dbo.food_order_items
+        WHERE order_id = @orderId AND id IN (${itemIds.map((_, i) => `@i${i}`).join(', ')}))
+    `);
 
     const del = new sql.Request(transaction).input('orderId', sql.BigInt, orderId);
     itemIds.forEach((id, i) => del.input(`i${i}`, sql.BigInt, id));
@@ -1026,9 +1059,11 @@ async function updateStatus(lodgeId, orderId, nextStatus, { cancelReason, userId
     // Drinks that rode on this order go back into the bar's stock with it.
     if (nextStatus === 'CANCELLED') {
       await require('../bar/bar.service').cancelRestaurantDrinks(transaction, lodgeId, orderId, userId);
+      // So do counted menu items. Covers a rejected QR order too.
+      await restoreStock(transaction, lodgeId, orderId, { userId });
     }
 
-    // Cancelling deliberately gives nothing back. Whatever was ticked off had
+    // Cancelling deliberately gives no recipe ingredients back. Whatever was ticked off had
     // already been cooked, and the onion in it is gone whether or not the guest
     // ever took the plate. Anything genuinely unused goes back through a
     // recount, which is the only person who can actually see the pan.

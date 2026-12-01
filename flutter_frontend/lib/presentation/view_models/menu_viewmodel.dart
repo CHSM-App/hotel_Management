@@ -144,6 +144,22 @@ class MenuViewModel extends StateNotifier<MenuState> {
     }
   }
 
+  Future<bool> adjustStock(int itemId, Map<String, dynamic> body) async {
+    if (state.submitting) return false;
+    state = state.copyWith(submitting: true, clearError: true);
+    try {
+      await usecase.adjustMenuStock(itemId, body);
+      state = state.copyWith(submitting: false);
+      await load();
+      return true;
+    } catch (e) {
+      state = state.copyWith(submitting: false, error: apiErrorMessage(e), errorField: apiErrorField(e));
+      return false;
+    }
+  }
+
+  Future<List<MenuStockMovement>> stockMovements(int itemId, {String? portionLabel}) => usecase.menuStockMovements(itemId, portionLabel: portionLabel);
+
   Future<bool> setItemAvailability(int id, bool isAvailable) async {
     try {
       await usecase.setMenuItemAvailability(id, isAvailable);

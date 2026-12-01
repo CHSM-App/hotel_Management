@@ -49,6 +49,9 @@ abstract class BillingRepository {
 
   Future<List<Invoice>> invoices();
 
+  /// Other-services bills ('services') or guest-laundry bills ('laundry').
+  Future<List<Invoice>> streamInvoices(String stream);
+
   Future<Invoice> voidInvoice(int id, String reason);
 
   Future<WhatsAppShareResult> shareInvoiceWhatsApp(

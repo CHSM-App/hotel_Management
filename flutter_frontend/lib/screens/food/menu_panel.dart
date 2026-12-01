@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../domain/models/menu.dart';
 import '../../presentation/providers/view_model_provider.dart';
 import '../../presentation/view_models/menu_viewmodel.dart';
+import '../../core/constant.dart';
 import '../../widgets/format.dart';
 import '../../widgets/h_scroll_table.dart';
 import '../../widgets/neu.dart';
@@ -746,23 +747,41 @@ class _FoodTypeGroup extends StatelessWidget {
             ),
           ),
           const SizedBox(height: AppTheme.s8),
-          // Responsive: a single column on a phone, a two-up grid once the
-          // screen is wide enough (a tablet, or a folded-out phone) that one
-          // card per row would leave half the width empty.
+          // One column on a phone, then as many as fit (each card at least
+          // 400 wide, at most 3), with each row's cards the same height.
           LayoutBuilder(
             builder: (context, constraints) {
-              final columns = constraints.maxWidth >= 640 ? 2 : 1;
-              final itemWidth = columns == 1
-                  ? constraints.maxWidth
-                  : (constraints.maxWidth - AppTheme.s12) / 2;
-              return Wrap(
-                spacing: AppTheme.s8,
-                runSpacing: AppTheme.s8,
+              const gap = AppTheme.s12;
+              final columns = constraints.maxWidth.isFinite
+                  ? ((constraints.maxWidth + gap) / (400 + gap))
+                        .floor()
+                        .clamp(1, 3)
+                  : 1;
+              return Column(
                 children: [
-                  for (final item in items)
-                    SizedBox(
-                      width: itemWidth,
-                      child: _DishCard(item: item, sections: sections),
+                  for (var i = 0; i < items.length; i += columns)
+                    Padding(
+                      padding: EdgeInsets.only(
+                        bottom: i + columns < items.length ? gap : 0,
+                      ),
+                      child: IntrinsicHeight(
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            for (var j = 0; j < columns; j++) ...[
+                              if (j > 0) const SizedBox(width: gap),
+                              Expanded(
+                                child: i + j < items.length
+                                    ? _DishCard(
+                                        item: items[i + j],
+                                        sections: sections,
+                                      )
+                                    : const SizedBox.shrink(),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
                     ),
                 ],
               );
@@ -1030,13 +1049,13 @@ class _DishTable extends StatelessWidget {
   final List<MenuSection> sections;
   const _DishTable({required this.items, required this.sections});
 
-  static const colMark = 22.0;
-  static const colName = 170.0;
-  static const colDesc = 190.0;
-  static const colPrice = 120.0;
-  static const colStatus = 80.0;
-  static const colActions = 144.0;
-  static const _gap = 10.0;
+  static const colMark = 24.0;
+  static const colName = 260.0;
+  static const colDesc = 250.0;
+  static const colPrice = 230.0;
+  static const colStatus = 120.0;
+  static const colActions = 176.0;
+  static const _gap = 16.0;
   static const _rowWidth =
       colMark +
       _gap +
@@ -1059,9 +1078,9 @@ class _DishTable extends StatelessWidget {
         border: Border.all(color: AppTheme.border),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.04),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
+            color: const Color(0xFF16212E).withValues(alpha: 0.05),
+            blurRadius: 14,
+            offset: const Offset(0, 4),
           ),
         ],
       ),
@@ -1069,7 +1088,7 @@ class _DishTable extends StatelessWidget {
       child: HScrollTable(
         rowsScrollbar: true,
         child: TableSheet(
-          width: _rowWidth + AppTheme.s12 * 2 + 3,
+          width: _rowWidth + AppTheme.s16 * 2,
           child: StickyHeaderTable(
             header: const _DishTableHeader(),
             rows: [
@@ -1077,7 +1096,6 @@ class _DishTable extends StatelessWidget {
                 _DishTableRow(
                   item: items[i],
                   sections: sections,
-                  striped: i.isOdd,
                   isLast: i == items.length - 1,
                 ),
             ],
@@ -1094,24 +1112,19 @@ class _DishTableHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     const style = TextStyle(
-      color: Colors.black,
+      color: AppTheme.muted,
       fontWeight: FontWeight.w700,
       fontSize: 11,
-      letterSpacing: 0.5,
+      letterSpacing: 0.8,
     );
     return Container(
       padding: const EdgeInsets.symmetric(
-        horizontal: AppTheme.s12,
-        vertical: 9,
+        horizontal: AppTheme.s16,
+        vertical: 11,
       ),
-      decoration: BoxDecoration(
-        color: AppTheme.accent.withValues(alpha: 0.07),
-        border: Border(
-          bottom: BorderSide(
-            color: AppTheme.accent.withValues(alpha: 0.18),
-            width: 1.2,
-          ),
-        ),
+      decoration: const BoxDecoration(
+        color: AppTheme.bg,
+        border: Border(bottom: BorderSide(color: AppTheme.border)),
       ),
       child: Row(
         children: [
@@ -1144,18 +1157,16 @@ class _DishTableHeader extends StatelessWidget {
   }
 }
 
-/// One dish's row — every column a fixed width, everything on a single
-/// line; the table scrolls sideways rather than the row wrapping or
-/// growing taller.
+/// One dish's row. Name, description and status stay on one line; the price
+/// cell wraps its size chips (Half / Full / Double) rather than cutting them
+/// off, so a dish with several sizes simply gets a taller row.
 class _DishTableRow extends ConsumerWidget {
   final MenuItem item;
   final List<MenuSection> sections;
-  final bool striped;
   final bool isLast;
   const _DishTableRow({
     required this.item,
     required this.sections,
-    required this.striped,
     required this.isLast,
   });
 
@@ -1163,71 +1174,57 @@ class _DishTableRow extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final vm = ref.read(menuViewModelProvider.notifier);
     final dimmed = !item.isAvailable || !item.isActive;
-    final price = item.portions.isNotEmpty
-        ? item.portions
-              .map((p) => '${p.label} ${formatPrice(p.price)}')
-              .join(' · ')
-        : formatPrice(item.price);
-
     final markColor = _foodTypeColor(item.foodType);
 
     return Container(
       decoration: BoxDecoration(
-        color: striped
-            ? AppTheme.bg.withValues(alpha: 0.7)
-            : Colors.transparent,
         border: Border(
-          left: BorderSide(color: markColor.withValues(alpha: 0.6), width: 3),
           bottom: isLast
               ? BorderSide.none
-              : const BorderSide(color: AppTheme.border, width: 0.6),
+              : const BorderSide(color: AppTheme.border),
         ),
       ),
       child: Material(
         color: Colors.transparent,
         child: InkWell(
+          hoverColor: AppTheme.sidebarBrandWash.withValues(alpha: 0.55),
           onTap: () =>
               showMenuItemFormPage(context, sections: sections, item: item),
           child: Padding(
             padding: const EdgeInsets.symmetric(
-              horizontal: AppTheme.s12,
-              vertical: 4,
+              horizontal: AppTheme.s16,
+              vertical: 12,
             ),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
                 TableCol(
                   width: _DishTable.colMark,
-                  child: Container(
-                    width: 14,
-                    height: 14,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: markColor.withValues(alpha: 0.14),
-                      shape: BoxShape.circle,
-                    ),
-                    child: Container(
-                      width: 5,
-                      height: 5,
-                      decoration: BoxDecoration(
-                        color: markColor,
-                        shape: BoxShape.circle,
-                      ),
-                    ),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: _VegMark(color: markColor),
                   ),
                 ),
                 const SizedBox(width: _DishTable._gap),
                 TableCol(
                   width: _DishTable.colName,
-                  child: Text(
-                    item.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: dimmed ? AppTheme.muted : AppTheme.heading,
-                      fontWeight: FontWeight.w700,
-                      fontSize: 13,
-                    ),
+                  child: Row(
+                    children: [
+                      _DishPhoto(item: item, size: 40),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          item.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: dimmed ? AppTheme.muted : AppTheme.heading,
+                            fontWeight: FontWeight.w600,
+                            fontSize: 14,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
                 const SizedBox(width: _DishTable._gap),
@@ -1241,36 +1238,14 @@ class _DishTableRow extends ConsumerWidget {
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                       color: AppTheme.muted,
-                      fontSize: 11,
+                      fontSize: 12.5,
                     ),
                   ),
                 ),
                 const SizedBox(width: _DishTable._gap),
                 TableCol(
                   width: _DishTable.colPrice,
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 5,
-                        vertical: 1,
-                      ),
-                      decoration: BoxDecoration(
-                        color: AppTheme.accent.withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(
-                        price,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: AppTheme.accent,
-                          fontWeight: FontWeight.w700,
-                          fontSize: 11,
-                        ),
-                      ),
-                    ),
-                  ),
+                  child: _DishPrice(item: item, dimmed: dimmed),
                 ),
                 const SizedBox(width: _DishTable._gap),
                 TableCol(
@@ -1284,38 +1259,17 @@ class _DishTableRow extends ConsumerWidget {
                     mainAxisAlignment: MainAxisAlignment.end,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Material(
-                        color:
-                            (item.isAvailable
-                                    ? AppTheme.danger
-                                    : AppTheme.vacant)
-                                .withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(999),
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(999),
-                          onTap: () => vm.setItemAvailability(
-                            item.id,
-                            !item.isAvailable,
-                          ),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 7,
-                              vertical: 3,
-                            ),
-                            child: Text(
-                              item.isAvailable ? 'Mark out' : 'Back in',
-                              style: TextStyle(
-                                color: item.isAvailable
-                                    ? AppTheme.danger
-                                    : AppTheme.vacant,
-                                fontWeight: FontWeight.w600,
-                                fontSize: 11,
-                              ),
-                            ),
-                          ),
+                      _RowActionPill(
+                        label: item.isAvailable ? 'Mark out' : 'Back in',
+                        color: item.isAvailable
+                            ? AppTheme.danger
+                            : AppTheme.vacant,
+                        onTap: () => vm.setItemAvailability(
+                          item.id,
+                          !item.isAvailable,
                         ),
                       ),
-                      const SizedBox(width: 2),
+                      const SizedBox(width: 4),
                       Theme(
                         data: Theme.of(context).copyWith(
                           materialTapTargetSize:
@@ -1343,6 +1297,263 @@ class _DishTableRow extends ConsumerWidget {
   }
 }
 
+/// The dish's photo. Given a [size] it is a square thumbnail, with a quiet
+/// placeholder tile when there is no photo (so table rows keep their
+/// alignment); without one it is the card's full-width 2:1 banner and is only
+/// built for a dish that has a photo. Tapping a photo opens it large.
+class _DishPhoto extends StatelessWidget {
+  final MenuItem item;
+  final double? size;
+  const _DishPhoto({required this.item, this.size});
+
+  String get _url => '$baseUrl/menu-images/${item.image}';
+
+  @override
+  Widget build(BuildContext context) {
+    final image = item.image;
+    final hasPhoto = image != null && image.isNotEmpty;
+    final dim = size;
+    final placeholder = Container(
+      width: dim,
+      height: dim,
+      color: AppTheme.bg,
+      alignment: Alignment.center,
+      child: Icon(
+        Icons.restaurant_rounded,
+        size: (dim ?? 48) * 0.42,
+        color: AppTheme.muted.withValues(alpha: 0.6),
+      ),
+    );
+    if (!hasPhoto) {
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(AppTheme.rSmall),
+        child: SizedBox(width: dim, height: dim, child: placeholder),
+      );
+    }
+    Widget img = Image.network(
+      _url,
+      width: dim,
+      height: dim,
+      fit: BoxFit.cover,
+      cacheWidth: ((dim ?? 640) * 2).round(),
+      errorBuilder: (_, _, _) => placeholder,
+    );
+    // A dish that is out drains of colour, like the web card.
+    if (!item.isAvailable) {
+      img = Opacity(
+        opacity: 0.7,
+        child: ColorFiltered(
+          colorFilter: const ColorFilter.matrix(<double>[
+            0.2126, 0.7152, 0.0722, 0, 0, //
+            0.2126, 0.7152, 0.0722, 0, 0,
+            0.2126, 0.7152, 0.0722, 0, 0,
+            0, 0, 0, 1, 0,
+          ]),
+          child: img,
+        ),
+      );
+    }
+    final shown = dim == null
+        ? AspectRatio(aspectRatio: 2, child: img)
+        : ClipRRect(
+            borderRadius: BorderRadius.circular(AppTheme.rSmall),
+            child: img,
+          );
+    return MouseRegion(
+      cursor: SystemMouseCursors.zoomIn,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => _showDishPhoto(context, item.name, _url),
+        child: shown,
+      ),
+    );
+  }
+}
+
+/// The photo large, in a pop-up: pinch or scroll to zoom, tap outside or the
+/// close button to dismiss.
+Future<void> _showDishPhoto(BuildContext context, String name, String url) {
+  return showDialog<void>(
+    context: context,
+    barrierColor: Colors.black.withValues(alpha: 0.72),
+    builder: (ctx) => Dialog(
+      backgroundColor: Colors.transparent,
+      insetPadding: const EdgeInsets.all(AppTheme.s16),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 900),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Close',
+                  onPressed: () => Navigator.pop(ctx),
+                  icon: const Icon(Icons.close_rounded, color: Colors.white),
+                ),
+              ],
+            ),
+            Flexible(
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(AppTheme.rMedium),
+                child: InteractiveViewer(
+                  maxScale: 4,
+                  child: Image.network(
+                    url,
+                    fit: BoxFit.contain,
+                    loadingBuilder: (_, child, progress) => progress == null
+                        ? child
+                        : const SizedBox(
+                            height: 240,
+                            child: Center(
+                              child: CircularProgressIndicator(
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                    errorBuilder: (_, _, _) => Container(
+                      height: 240,
+                      color: AppTheme.card,
+                      alignment: Alignment.center,
+                      child: const Text('Could not load this photo.'),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+/// The Indian packaging convention: an outlined square with a dot, green for
+/// veg and red for non-veg, so the type reads at a glance without a colour bar.
+class _VegMark extends StatelessWidget {
+  final Color color;
+  const _VegMark({required this.color});
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: 16,
+    height: 16,
+    alignment: Alignment.center,
+    decoration: BoxDecoration(
+      border: Border.all(color: color, width: 1.4),
+      borderRadius: BorderRadius.circular(3),
+    ),
+    child: Container(
+      width: 7,
+      height: 7,
+      decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+    ),
+  );
+}
+
+/// One price in bold, or each size as a quiet chip — "Half  ₹80" — wrapped
+/// rather than truncated.
+class _DishPrice extends StatelessWidget {
+  final MenuItem item;
+  final bool dimmed;
+  const _DishPrice({required this.item, required this.dimmed});
+
+  @override
+  Widget build(BuildContext context) {
+    final ink = dimmed ? AppTheme.muted : AppTheme.heading;
+    if (item.portions.isEmpty) {
+      return Text(
+        formatPrice(item.price),
+        style: TextStyle(color: ink, fontWeight: FontWeight.w700, fontSize: 14),
+      );
+    }
+    return Wrap(
+      spacing: 6,
+      runSpacing: 6,
+      children: [
+        for (final p in item.portions)
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            decoration: BoxDecoration(
+              color: AppTheme.bg,
+              border: Border.all(color: AppTheme.border),
+              borderRadius: BorderRadius.circular(6),
+            ),
+            child: Text.rich(
+              TextSpan(
+                children: [
+                  TextSpan(
+                    text: '${p.label}  ',
+                    style: const TextStyle(
+                      color: AppTheme.muted,
+                      fontSize: 11.5,
+                    ),
+                  ),
+                  TextSpan(
+                    text: formatPrice(p.price),
+                    style: TextStyle(
+                      color: ink,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 12.5,
+                    ),
+                  ),
+                ],
+              ),
+              maxLines: 1,
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// A quiet outlined pill for the row's one-tap action.
+class _RowActionPill extends StatelessWidget {
+  final String label;
+  final Color color;
+  final VoidCallback onTap;
+  const _RowActionPill({
+    required this.label,
+    required this.color,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) => Material(
+    color: color.withValues(alpha: 0.08),
+    shape: StadiumBorder(
+      side: BorderSide(color: color.withValues(alpha: 0.25)),
+    ),
+    child: InkWell(
+      customBorder: const StadiumBorder(),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+        child: Text(
+          label,
+          style: TextStyle(
+            color: color,
+            fontWeight: FontWeight.w600,
+            fontSize: 12,
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
 /// "Available" in a quiet green chip when there's nothing wrong, or the
 /// specific Out/Hidden marks when there is — one glance tells which.
 class _DishStatusChips extends StatelessWidget {
@@ -1351,13 +1562,17 @@ class _DishStatusChips extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (item.isAvailable && item.isActive) {
-      return const _SmallBadge('Available', AppTheme.vacant);
+    if (item.isAvailable && item.isActive && !item.trackStock) {
+      return const Align(
+        alignment: Alignment.centerLeft,
+        child: _SmallBadge('Available', AppTheme.vacant),
+      );
     }
     return Wrap(
       spacing: 4,
       runSpacing: 4,
       children: [
+        if (item.trackStock) _SmallBadge(item.stockSummary, item.stockSummary == 'Sold out' ? AppTheme.danger : AppTheme.accent),
         if (!item.isAvailable) const _SmallBadge('Out', AppTheme.danger),
         if (!item.isActive) const _SmallBadge('Hidden', AppTheme.muted),
       ],
@@ -1365,8 +1580,7 @@ class _DishStatusChips extends StatelessWidget {
   }
 }
 
-/// A tighter [_Badge] for the spreadsheet row's Status column, where a
-/// full-size pill would crowd the fixed-width cell.
+/// A status pill: a dot and the label in the status colour on its own tint.
 class _SmallBadge extends StatelessWidget {
   final String label;
   final Color color;
@@ -1375,21 +1589,34 @@ class _SmallBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
       decoration: BoxDecoration(
-        color: color,
+        color: color.withValues(alpha: 0.1),
         borderRadius: BorderRadius.circular(999),
       ),
-      child: Text(
-        label,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: const TextStyle(
-          color: Colors.white,
-          fontSize: 7,
-          fontWeight: FontWeight.w600,
-          height: 1.2,
-        ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 6,
+            height: 6,
+            decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+          ),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: color,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                height: 1.2,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -1424,6 +1651,9 @@ Future<void> _confirmDeleteItem(
   await ref.read(menuViewModelProvider.notifier).deleteItem(item.id);
 }
 
+/// A dish as a compact horizontal card: the photo (or a placeholder, so every
+/// card has the same shape) on the left, the details on the right, price and
+/// the one-tap action along the bottom. Every card in a row is the same height.
 class _DishCard extends ConsumerWidget {
   final MenuItem item;
   final List<MenuSection> sections;
@@ -1432,102 +1662,147 @@ class _DishCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final vm = ref.read(menuViewModelProvider.notifier);
+    final out = !item.isAvailable;
+    final dimmed = out || !item.isActive;
+    void edit() =>
+        showMenuItemFormPage(context, sections: sections, item: item);
 
-    final dimmed = !item.isAvailable || !item.isActive;
-
-    return NeuCard(
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppTheme.s12,
-        vertical: AppTheme.s8,
+    return Container(
+      decoration: BoxDecoration(
+        color: out ? const Color(0xFFFBF3F2) : AppTheme.card,
+        borderRadius: BorderRadius.circular(AppTheme.rMedium),
+        border: Border.all(
+          color: out ? AppTheme.danger.withValues(alpha: 0.3) : AppTheme.border,
+        ),
+        boxShadow: out
+            ? null
+            : [
+                BoxShadow(
+                  color: const Color(0xFF16212E).withValues(alpha: 0.05),
+                  blurRadius: 14,
+                  offset: const Offset(0, 4),
+                ),
+              ],
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              _FoodTypeMark(type: item.foodType),
-              const SizedBox(width: AppTheme.s8),
-              Expanded(
-                child: Row(
-                  children: [
-                    Flexible(
-                      child: Text(
-                        item.name,
-                        style: TextStyle(
-                          color: dimmed ? AppTheme.muted : AppTheme.heading,
-                          fontWeight: FontWeight.w700,
-                          fontSize: 14,
-                        ),
-                        overflow: TextOverflow.ellipsis,
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(AppTheme.rMedium),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: edit,
+          hoverColor: AppTheme.sidebarBrandWash.withValues(alpha: 0.45),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppTheme.s12,
+              AppTheme.s12,
+              AppTheme.s4,
+              AppTheme.s12,
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Align(
+                  alignment: Alignment.topLeft,
+                  child: _DishPhoto(item: item, size: 92),
+                ),
+                const SizedBox(width: AppTheme.s12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          _VegMark(color: _foodTypeColor(item.foodType)),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Row(
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    item.name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: dimmed
+                                          ? AppTheme.muted
+                                          : AppTheme.heading,
+                                      fontWeight: FontWeight.w600,
+                                      fontSize: 14.5,
+                                    ),
+                                  ),
+                                ),
+                                if (out) ...[
+                                  const SizedBox(width: 6),
+                                  const _SmallBadge('Out', AppTheme.danger),
+                                ],
+                                if (!item.isActive) ...[
+                                  const SizedBox(width: 6),
+                                  const _SmallBadge('Hidden', AppTheme.muted),
+                                ],
+                              ],
+                            ),
+                          ),
+                          NeuRowMenu(
+                            onEdit: edit,
+                            onDelete: () =>
+                                _confirmDeleteItem(context, ref, item),
+                          ),
+                        ],
                       ),
-                    ),
-                    if (!item.isAvailable) ...[
-                      const SizedBox(width: 6),
-                      const _Badge('Out', AppTheme.danger),
+                      if ((item.description ?? '').isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 2, right: 8),
+                          child: Text(
+                            item.description!,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: AppTheme.muted,
+                              fontSize: 12.5,
+                              height: 1.4,
+                            ),
+                          ),
+                        ),
+                      if (item.trackStock)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 2),
+                          child: Text(
+                            'Stock: ${item.stockSummary}',
+                            style: TextStyle(
+                              color: item.stockSummary == 'Sold out'
+                                  ? AppTheme.danger
+                                  : AppTheme.muted,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ),
+                      const Spacer(),
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8, right: 8),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            Expanded(
+                              child: _DishPrice(item: item, dimmed: dimmed),
+                            ),
+                            const SizedBox(width: 8),
+                            _RowActionPill(
+                              label: out ? 'Back in' : 'Mark out',
+                              color: out ? AppTheme.vacant : AppTheme.danger,
+                              onTap: () =>
+                                  vm.setItemAvailability(item.id, out),
+                            ),
+                          ],
+                        ),
+                      ),
                     ],
-                    if (!item.isActive) ...[
-                      const SizedBox(width: 6),
-                      const _Badge('Hidden', AppTheme.muted),
-                    ],
-                  ],
+                  ),
                 ),
-              ),
-              // Mark out/Back in rides the same line as the kebab menu — both
-              // are actions on this one dish, and stacking them one above the
-              // other just made the card taller for no reason.
-              const SizedBox(width: 4),
-              _ChipButton(
-                icon: item.isAvailable
-                    ? Icons.block_rounded
-                    : Icons.restart_alt_rounded,
-                label: item.isAvailable ? 'Mark out' : 'Back in',
-                color: item.isAvailable ? AppTheme.danger : AppTheme.vacant,
-                onTap: () => vm.setItemAvailability(item.id, !item.isAvailable),
-              ),
-              NeuRowMenu(
-                onEdit: () => showMenuItemFormPage(
-                  context,
-                  sections: sections,
-                  item: item,
-                ),
-                onDelete: () => _confirmDeleteItem(context, ref, item),
-              ),
-            ],
-          ),
-          if ((item.description ?? '').isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: 2, left: 20),
-              child: Text(
-                item.description!,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-            ),
-          Padding(
-            padding: const EdgeInsets.only(top: 4, left: 20),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-              decoration: BoxDecoration(
-                color: AppTheme.accent.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Text(
-                item.portions.isNotEmpty
-                    ? item.portions
-                          .map((p) => '${p.label} ${formatPrice(p.price)}')
-                          .join(' · ')
-                    : formatPrice(item.price),
-                style: const TextStyle(
-                  color: AppTheme.accent,
-                  fontWeight: FontWeight.w700,
-                  fontSize: 12,
-                ),
-              ),
+              ],
             ),
           ),
-        ],
+        ),
       ),
     );
   }
@@ -1535,36 +1810,6 @@ class _DishCard extends ConsumerWidget {
 
 Color _foodTypeColor(String? type) =>
     type == 'NON_VEG' ? AppTheme.danger : AppTheme.vacant;
-
-class _FoodTypeMark extends StatelessWidget {
-  final String? type;
-  const _FoodTypeMark({this.type});
-
-  @override
-  Widget build(BuildContext context) {
-    final isVeg = type != 'NON_VEG';
-    return Container(
-      width: 12,
-      height: 12,
-      decoration: BoxDecoration(
-        border: Border.all(
-          color: isVeg ? AppTheme.vacant : AppTheme.danger,
-          width: 1.5,
-        ),
-        borderRadius: BorderRadius.circular(2),
-      ),
-      alignment: Alignment.center,
-      child: Container(
-        width: 6,
-        height: 6,
-        decoration: BoxDecoration(
-          color: isVeg ? AppTheme.vacant : AppTheme.danger,
-          shape: BoxShape.circle,
-        ),
-      ),
-    );
-  }
-}
 
 class _Badge extends StatelessWidget {
   final String label;

@@ -39,6 +39,19 @@ const createMenuItemSchema = z.object({
   // Only an edit can mean it: "take the photo off this dish", as distinct from
   // an edit that simply doesn't mention the photo and leaves it where it is.
   removeImage: formBoolean,
+  // No default: an older app that never sends it must not switch counting off.
+  trackStock: z.preprocess(
+    (value) => (typeof value === 'string' ? value === 'true' || value === '1' : value),
+    z.boolean().optional()
+  ),
+});
+
+const stockAdjustSchema = z.object({
+  portionLabel: z.string().trim().max(60).optional().default(''),
+  mode: z.enum(['ADD', 'SET'], { error: 'Choose add or set.' }),
+  quantity: z.coerce.number().int('Whole numbers only.').min(0, 'Quantity can’t be negative.').max(100000),
+  lowQty: z.coerce.number().int('Whole numbers only.').min(0).max(100000).optional(),
+  note: z.string().trim().max(200).optional(),
 });
 
 // A dish's sizes in the order they should appear. An empty list is the way
@@ -115,6 +128,7 @@ module.exports = {
   createMenuItemSchema,
   updateMenuItemSchema: createMenuItemSchema,
   itemPortionsSchema,
+  stockAdjustSchema,
   availabilitySchema,
   statusSchema,
   foodSettingsSchema,

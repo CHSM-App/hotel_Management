@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../presentation/providers/usecase_provider.dart';
 import '../../presentation/providers/view_model_provider.dart';
 import '../../presentation/view_models/reports_viewmodel.dart' show startOfMonthIso, todayIso;
+import '../billing/billing_screen.dart';
 import '../bookings/receipt_download.dart';
 import '../reports/services_report_pdf.dart';
 import '../../widgets/pill_tabs.dart';
@@ -107,11 +108,23 @@ class _ServicesScreenState extends ConsumerState<ServicesScreen> {
             alignment: Alignment.centerLeft,
             child: ConstrainedBox(
               constraints: BoxConstraints(maxWidth: double.infinity),
-              child: _SubTabs(selected: _view, onSelect: (v) => setState(() => _view = v)),
+              child: _SubTabs(
+                selected: _view,
+                // Reading bills needs the same permission the server asks for.
+                showBills: ref.read(authViewModelProvider).me?.user.canAny(const ['billing.manage', 'reports.view']) ?? false,
+                onSelect: (v) => setState(() => _view = v),
+              ),
             ),
           ),
         ),
-        Expanded(child: _view == 'catalogue' ? const ServicesCataloguePanel() : const ServiceUsagePanel()),
+        Expanded(
+          child: switch (_view) {
+            'catalogue' => const ServicesCataloguePanel(),
+            // The billing screen's own list, search and date filters.
+            'bills' => const BillingScreen(issuedOnly: true, billStream: 'services'),
+            _ => const ServiceUsagePanel(),
+          },
+        ),
       ],
     );
   }
@@ -150,7 +163,9 @@ class _SubTabs extends StatelessWidget {
   final String selected;
   final ValueChanged<String> onSelect;
 
-  const _SubTabs({required this.selected, required this.onSelect});
+  final bool showBills;
+
+  const _SubTabs({required this.selected, required this.onSelect, required this.showBills});
 
   @override
   Widget build(BuildContext context) {
@@ -158,9 +173,10 @@ class _SubTabs extends StatelessWidget {
       inset: AppTheme.gutter(context),
       selected: selected,
       onSelect: onSelect,
-      tabs: const [
-        PillTab('usage', 'Service use', Icons.room_service_rounded),
-        PillTab('catalogue', 'Services & prices', Icons.sell_rounded),
+      tabs: [
+        const PillTab('usage', 'Service use', Icons.room_service_rounded),
+        if (showBills) const PillTab('bills', 'Bills', Icons.receipt_long_rounded),
+        const PillTab('catalogue', 'Services & prices', Icons.sell_rounded),
       ],
     );
   }

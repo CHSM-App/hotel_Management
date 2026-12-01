@@ -113,6 +113,15 @@ function buildCancellationSample(booking, lodge) {
   ];
 }
 
+// Meta's hotel_cancel_booking. The template prints its own "Cancellation
+// Reason:" label, so the reason goes without SMSala's bold one.
+function cancellationParams(booking, lodge) {
+  const [customer_name, hotel_name, room_number, checkin_date, checkout_date, , refund_details, booking_id, contact_number] =
+    buildCancellationSample(booking, lodge);
+  const cancellation_reason = clean(booking.cancelReason);
+  return { customer_name, hotel_name, booking_id, room_number, checkin_date, checkout_date, cancellation_reason, refund_details, contact_number };
+}
+
 async function loadLodge(lodgeId) {
   const pool = await getPool();
   const result = await pool
@@ -138,7 +147,8 @@ async function notifyBookingCancelled(lodgeId, booking, { manual = false } = {})
       booking.guestPhone,
       whatsapp.CANCELLATION_TEMPLATE_ID,
       sample.join(','),
-      'booking_cancellation'
+      'booking_cancellation',
+      { name: 'hotel_cancel_booking', params: cancellationParams(booking, lodge) }
     );
     logger.info({ bookingId: booking.id, lodgeId, campaignId }, 'Cancellation notice sent on WhatsApp');
     return { status: 'sent', campaignId };
@@ -151,6 +161,7 @@ async function notifyBookingCancelled(lodgeId, booking, { manual = false } = {})
 module.exports = {
   notifyBookingCancelled,
   buildCancellationSample,
+  cancellationParams,
   refundModeAmount,
   clean,
 };

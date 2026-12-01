@@ -49,49 +49,51 @@ class BillsReportPdf {
   static Future<Uint8List> build(List<BillRegisterLine> lines, String from, String to, {String? lodgeName}) async {
     final stats = billStats(lines);
     String money(num v) => ReportPdfStyle.amount(v);
-    final doc = pw.Document();
-    doc.addPage(
-      pw.MultiPage(
-        maxPages: 2000,
-        pageFormat: PdfPageFormat.a4.landscape.copyWith(
-          marginLeft: ReportPdfStyle.margin,
-          marginRight: ReportPdfStyle.margin,
-          marginTop: ReportPdfStyle.margin,
-          marginBottom: ReportPdfStyle.margin,
+    return ReportPdfStyle.save(() {
+      final doc = pw.Document();
+      doc.addPage(
+        pw.MultiPage(
+          maxPages: 2000,
+          pageFormat: PdfPageFormat.a4.landscape.copyWith(
+            marginLeft: ReportPdfStyle.margin,
+            marginRight: ReportPdfStyle.margin,
+            marginTop: ReportPdfStyle.margin,
+            marginBottom: ReportPdfStyle.margin,
+          ),
+          build: (_) => [
+            ReportPdfStyle.masthead(
+              name: (lodgeName ?? '').isEmpty ? 'Bills' : lodgeName!,
+              title: 'Bills report',
+              subtitle: ReportPdfStyle.periodLabel(from, to),
+              generatedAt: DateTime.now(),
+            ),
+            ReportPdfStyle.tiles([
+              ('Bills', '${stats.count}'),
+              ('Total billed', money(stats.total)),
+              ('On credit', money(stats.credit)),
+              ('Void (not counted)', '${stats.voided}'),
+            ], width: ReportPdfStyle.contentWidthLandscape, perRow: 4),
+            pw.SizedBox(height: 12),
+            ReportPdfStyle.table(
+              columns: [
+                for (var i = 0; i < _headings.length; i++)
+                  ReportPdfColumn(_headings[i], flex: i == 3 ? 2 : 1, align: i >= 7 ? pw.TextAlign.right : pw.TextAlign.left),
+              ],
+              fontSize: 7,
+              rows: [
+                for (final l in _newestFirst(lines))
+                  [
+                    l.number, ReportPdfStyle.ascii(l.date), l.source, ReportPdfStyle.ascii(l.party), l.room, l.document,
+                    l.isVoid ? 'Void' : 'Issued', money(l.amount), money(l.credit),
+                  ],
+              ],
+              totals: ['Total', '', '', '', '', '', '', money(stats.total), money(stats.credit)],
+            ),
+          ],
         ),
-        build: (_) => [
-          ReportPdfStyle.masthead(
-            name: (lodgeName ?? '').isEmpty ? 'Bills' : lodgeName!,
-            title: 'Bills report',
-            subtitle: ReportPdfStyle.periodLabel(from, to),
-            generatedAt: DateTime.now(),
-          ),
-          ReportPdfStyle.tiles([
-            ('Bills', '${stats.count}'),
-            ('Total billed', money(stats.total)),
-            ('On credit', money(stats.credit)),
-            ('Void (not counted)', '${stats.voided}'),
-          ], width: ReportPdfStyle.contentWidthLandscape, perRow: 4),
-          pw.SizedBox(height: 12),
-          ReportPdfStyle.table(
-            columns: [
-              for (var i = 0; i < _headings.length; i++)
-                ReportPdfColumn(_headings[i], flex: i == 3 ? 2 : 1, align: i >= 7 ? pw.TextAlign.right : pw.TextAlign.left),
-            ],
-            fontSize: 7,
-            rows: [
-              for (final l in _newestFirst(lines))
-                [
-                  l.number, ReportPdfStyle.ascii(l.date), l.source, ReportPdfStyle.ascii(l.party), l.room, l.document,
-                  l.isVoid ? 'Void' : 'Issued', money(l.amount), money(l.credit),
-                ],
-            ],
-            totals: ['Total', '', '', '', '', '', '', money(stats.total), money(stats.credit)],
-          ),
-        ],
-      ),
-    );
-    return doc.save();
+      );
+      return doc;
+    });
   }
 }
 

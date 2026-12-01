@@ -1,4 +1,5 @@
 import { triggerDownload } from './bookingReportFile';
+import { withUnicodeText } from '../../lib/pdfUnicodeText';
 
 // Column order follows the Form C screen on indianfrro.gov.in so the sheet can be read
 // straight across into it. Check against the live form before relying on the order.
@@ -55,7 +56,7 @@ const PDF_SECTIONS = [
 
 export async function downloadFormCPdf(rows, lodge) {
   const { jsPDF } = await import('jspdf');
-  const pdf = new jsPDF({ unit: 'pt', format: 'a4' });
+  const pdf = withUnicodeText(new jsPDF({ unit: 'pt', format: 'a4' }));
   const get = Object.fromEntries(COLUMNS);
   const M = 36;
   const W = 595 - M * 2;

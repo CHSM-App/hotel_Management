@@ -7,8 +7,8 @@ import '../../widgets/neu.dart';
 import '../theme.dart';
 
 /// Bill numbering — GET/PATCH /billing/series, the same screen
-/// BillNumberingPanel.jsx is: two series, each counting up on its own,
-/// neither ever reusing a number already printed.
+/// BillNumberingPanel.jsx is: each series counting up on its own, none ever
+/// reusing a number already printed.
 class NumberingScreen extends ConsumerStatefulWidget {
   const NumberingScreen({super.key});
 
@@ -86,9 +86,9 @@ class _NumberingScreenState extends ConsumerState<NumberingScreen> {
                     ),
                     const SizedBox(height: 2),
                     const Text(
-                      'Bills and advance receipts are numbered separately, each '
-                      'counting up on its own. Numbers already printed are never '
-                      'changed — this only sets where the next one continues from.',
+                      'Each kind of bill below, and advance receipts, counts up '
+                      'on its own. Numbers already printed are never changed — this '
+                      'only sets where the next one continues from.',
                       style: TextStyle(
                         color: AppTheme.muted,
                         fontSize: 12,
@@ -128,6 +128,25 @@ class _NumberingScreenState extends ConsumerState<NumberingScreen> {
                 ),
                 const SizedBox(height: AppTheme.s12),
               ],
+              // Sent only for a property with Other services.
+              for (final (key, api, title, icon, note) in const [
+                ('service', 'SERVICE', 'Other services bills', Icons.room_service_rounded,
+                    'Services billed on their own. Added to a room bill, they take that bill\'s number.'),
+                ('laundry', 'LAUNDRY', 'Laundry bills', Icons.local_laundry_service_rounded,
+                    'Laundry billed on its own. Added to a room bill, it takes that bill\'s number.'),
+              ])
+                if (series[key] != null) ...[
+                  _SeriesCard(
+                    key: ValueKey('$key-${series[key]!.nextNumber}'),
+                    icon: icon,
+                    title: title,
+                    note: note,
+                    series: series[key]!,
+                    onSaved: (updated) => setState(() => _series = {..._series!, key: updated}),
+                    save: (next) => ref.read(billingUsecaseProvider).updateBillingSeries(api, next),
+                  ),
+                  const SizedBox(height: AppTheme.s12),
+                ],
               _SeriesCard(
                 key: ValueKey('advance-${series['advance']!.nextNumber}'),
                 icon: Icons.payments_rounded,

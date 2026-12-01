@@ -124,113 +124,115 @@ class IncomeReportPdf {
     final generatedAt = DateTime.now();
     final runningHead = '${ReportPdfStyle.ascii(name)} - income report';
 
-    final doc = pw.Document();
-    doc.addPage(
-      pw.MultiPage(
-        maxPages: 2000,
-        pageFormat: PdfPageFormat.a4.copyWith(
-          marginLeft: ReportPdfStyle.margin,
-          marginRight: ReportPdfStyle.margin,
-          marginTop: ReportPdfStyle.margin,
-          marginBottom: ReportPdfStyle.margin + 16,
-        ),
-        header: (context) => context.pageNumber == 1
-            ? pw.SizedBox()
-            : pw.Padding(
-                padding: const pw.EdgeInsets.only(bottom: 10),
-                child: pw.Text(runningHead, style: pw.TextStyle(fontSize: 7.5, color: ReportPdfStyle.muted)),
-              ),
-        footer: (context) => pw.Column(
-          crossAxisAlignment: pw.CrossAxisAlignment.stretch,
-          children: [
-            pw.Container(height: 0.5, color: ReportPdfStyle.rule),
-            pw.SizedBox(height: 4),
-            pw.Row(
-              children: [
-                pw.Expanded(
-                  child: pw.Text(
-                    ReportPdfStyle.ascii('$name . Income report . All amounts in Rs.'),
-                    style: pw.TextStyle(fontSize: 7, color: ReportPdfStyle.muted),
-                  ),
+    return ReportPdfStyle.save(() {
+      final doc = pw.Document();
+      doc.addPage(
+        pw.MultiPage(
+          maxPages: 2000,
+          pageFormat: PdfPageFormat.a4.copyWith(
+            marginLeft: ReportPdfStyle.margin,
+            marginRight: ReportPdfStyle.margin,
+            marginTop: ReportPdfStyle.margin,
+            marginBottom: ReportPdfStyle.margin + 16,
+          ),
+          header: (context) => context.pageNumber == 1
+              ? pw.SizedBox()
+              : pw.Padding(
+                  padding: const pw.EdgeInsets.only(bottom: 10),
+                  child: ReportPdfStyle.text(runningHead, style: pw.TextStyle(fontSize: 7.5, color: ReportPdfStyle.muted)),
                 ),
-                pw.Text('Page ${context.pageNumber} of ${context.pagesCount}',
-                    style: pw.TextStyle(fontSize: 7, color: ReportPdfStyle.muted)),
-              ],
+          footer: (context) => pw.Column(
+            crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+            children: [
+              pw.Container(height: 0.5, color: ReportPdfStyle.rule),
+              pw.SizedBox(height: 4),
+              pw.Row(
+                children: [
+                  pw.Expanded(
+                    child: ReportPdfStyle.text(
+                      ReportPdfStyle.ascii('$name . Income report . All amounts in Rs.'),
+                      style: pw.TextStyle(fontSize: 7, color: ReportPdfStyle.muted),
+                    ),
+                  ),
+                  pw.Text('Page ${context.pageNumber} of ${context.pagesCount}',
+                      style: pw.TextStyle(fontSize: 7, color: ReportPdfStyle.muted)),
+                ],
+              ),
+            ],
+          ),
+          build: (context) => [
+            ReportPdfStyle.masthead(
+              name: name,
+              title: 'Income report',
+              subtitle: 'All income on file',
+              generatedAt: generatedAt,
             ),
-          ],
-        ),
-        build: (context) => [
-          ReportPdfStyle.masthead(
-            name: name,
-            title: 'Income report',
-            subtitle: 'All income on file',
-            generatedAt: generatedAt,
-          ),
-          ReportPdfStyle.tiles([
-            ('Entries logged', ReportPdfStyle.count(totals.count)),
-            ('Total income', ReportPdfStyle.amount(totals.total)),
-            ('Received so far', ReportPdfStyle.amount(totals.received)),
-            ('Outstanding', ReportPdfStyle.amount(totals.outstanding)),
-          ], width: ReportPdfStyle.contentWidthPortrait, perRow: 4),
-          pw.SizedBox(height: 14),
-          ReportPdfStyle.heading('By status'),
-          ReportPdfStyle.table(
-            columns: const [
-              ReportPdfColumn('Status', flex: 2.4),
-              ReportPdfColumn('Amount', flex: 1.4, align: pw.TextAlign.right),
-            ],
-            rows: [
-              for (final status in _kIncomeStatuses)
-                [_incomeStatusLabel(status), ReportPdfStyle.amount(totals.byStatus[status] ?? 0)],
-            ],
-          ),
-          pw.SizedBox(height: 14),
-          ReportPdfStyle.heading('Top categories'),
-          ReportPdfStyle.table(
-            columns: const [
-              ReportPdfColumn('Category', flex: 3),
-              ReportPdfColumn('Entries', flex: 1, align: pw.TextAlign.right),
-              ReportPdfColumn('Amount', flex: 1.4, align: pw.TextAlign.right),
-            ],
-            rows: [
-              for (final g in groupIncomeByCategory(income).take(10))
-                [g.label, ReportPdfStyle.count(g.count), ReportPdfStyle.amount(g.total)],
-            ],
-          ),
-          pw.NewPage(),
-          ReportPdfStyle.heading('Register - ${totals.count} ${totals.count == 1 ? 'entry' : 'entries'}'),
-          if (income.isEmpty)
-            pw.Text('No income logged.', style: pw.TextStyle(fontSize: 8, color: ReportPdfStyle.muted))
-          else
+            ReportPdfStyle.tiles([
+              ('Entries logged', ReportPdfStyle.count(totals.count)),
+              ('Total income', ReportPdfStyle.amount(totals.total)),
+              ('Received so far', ReportPdfStyle.amount(totals.received)),
+              ('Outstanding', ReportPdfStyle.amount(totals.outstanding)),
+            ], width: ReportPdfStyle.contentWidthPortrait, perRow: 4),
+            pw.SizedBox(height: 14),
+            ReportPdfStyle.heading('By status'),
             ReportPdfStyle.table(
               columns: const [
-                ReportPdfColumn('Date', flex: 1.1),
-                ReportPdfColumn('Title', flex: 2.4),
-                ReportPdfColumn('Category', flex: 1.6),
-                ReportPdfColumn('Payer', flex: 1.8),
-                ReportPdfColumn('Received via', flex: 1.2),
-                ReportPdfColumn('Status', flex: 1.1),
-                ReportPdfColumn('Amount', flex: 1.3, align: pw.TextAlign.right),
+                ReportPdfColumn('Status', flex: 2.4),
+                ReportPdfColumn('Amount', flex: 1.4, align: pw.TextAlign.right),
               ],
-              fontSize: 7.5,
               rows: [
-                for (final e in income)
-                  [
-                    ReportPdfStyle.dateOnly(e.incomeDate),
-                    e.title,
-                    e.categoryName.isEmpty ? '—' : e.categoryName,
-                    e.payerName?.isNotEmpty == true ? e.payerName! : '—',
-                    kPaymentMethodLabel[e.paymentMethod] ?? e.paymentMethod,
-                    _incomeStatusLabel(e.paymentStatus),
-                    ReportPdfStyle.amount(e.amount),
-                  ],
+                for (final status in _kIncomeStatuses)
+                  [_incomeStatusLabel(status), ReportPdfStyle.amount(totals.byStatus[status] ?? 0)],
               ],
-              totals: ['Total', '', '', '', '', '', ReportPdfStyle.amount(totals.total)],
             ),
-        ],
-      ),
-    );
+            pw.SizedBox(height: 14),
+            ReportPdfStyle.heading('Top categories'),
+            ReportPdfStyle.table(
+              columns: const [
+                ReportPdfColumn('Category', flex: 3),
+                ReportPdfColumn('Entries', flex: 1, align: pw.TextAlign.right),
+                ReportPdfColumn('Amount', flex: 1.4, align: pw.TextAlign.right),
+              ],
+              rows: [
+                for (final g in groupIncomeByCategory(income).take(10))
+                  [g.label, ReportPdfStyle.count(g.count), ReportPdfStyle.amount(g.total)],
+              ],
+            ),
+            pw.NewPage(),
+            ReportPdfStyle.heading('Register - ${totals.count} ${totals.count == 1 ? 'entry' : 'entries'}'),
+            if (income.isEmpty)
+              pw.Text('No income logged.', style: pw.TextStyle(fontSize: 8, color: ReportPdfStyle.muted))
+            else
+              ReportPdfStyle.table(
+                columns: const [
+                  ReportPdfColumn('Date', flex: 1.1),
+                  ReportPdfColumn('Title', flex: 2.4),
+                  ReportPdfColumn('Category', flex: 1.6),
+                  ReportPdfColumn('Payer', flex: 1.8),
+                  ReportPdfColumn('Received via', flex: 1.2),
+                  ReportPdfColumn('Status', flex: 1.1),
+                  ReportPdfColumn('Amount', flex: 1.3, align: pw.TextAlign.right),
+                ],
+                fontSize: 7.5,
+                rows: [
+                  for (final e in income)
+                    [
+                      ReportPdfStyle.dateOnly(e.incomeDate),
+                      e.title,
+                      e.categoryName.isEmpty ? '—' : e.categoryName,
+                      e.payerName?.isNotEmpty == true ? e.payerName! : '—',
+                      kPaymentMethodLabel[e.paymentMethod] ?? e.paymentMethod,
+                      _incomeStatusLabel(e.paymentStatus),
+                      ReportPdfStyle.amount(e.amount),
+                    ],
+                ],
+                totals: ['Total', '', '', '', '', '', ReportPdfStyle.amount(totals.total)],
+              ),
+          ],
+        ),
+      );
 
-    return doc.save();
+      return doc;
+    });
   }
 }

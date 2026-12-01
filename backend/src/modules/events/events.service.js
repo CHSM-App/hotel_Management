@@ -897,10 +897,12 @@ async function updateEventBooking(lodgeId, id, input) {
     // A booking from before rate cards stored only its venue total, so its
     // per-day amount is recovered by dividing the day count back out.
     rateId: input.rateId,
-    rate: input.rateId == null ? current.rate : null,
+    rate: input.rateId == null && (input.venueId ?? current.venueId) === current.venueId ? current.rate : null,
     venueCharge:
       input.venueCharge ??
-      (input.rateId != null ? undefined : current.rate ? current.rate.amount : round2(current.venueCharge / numberOfDays(current))),
+      (input.rateId != null || (input.venueId ?? current.venueId) !== current.venueId
+        ? undefined
+        : current.rate ? current.rate.amount : round2(current.venueCharge / numberOfDays(current))),
     perPlateRate: input.perPlateRate ?? current.perPlateRate,
     addons: input.addons !== undefined ? input.addons : current.addons.map(savedLine),
     discountAmount: input.discountAmount ?? current.discountAmount,
@@ -966,6 +968,8 @@ async function updateEventBooking(lodgeId, id, input) {
             organiser_phone = COALESCE(@organiserPhone, organiser_phone),
             organiser_alt_phone = CASE WHEN @altGiven = 1 THEN @organiserAltPhone ELSE organiser_alt_phone END,
             start_at = @startAt, end_at = @endAt,
+            -- A new start time earns a new day-before reminder.
+            reminder_sent_at = CASE WHEN start_at = @startAt THEN reminder_sent_at ELSE NULL END,
             slot = COALESCE(@slot, slot),
             expected_pax = @expectedPax, guaranteed_pax = @guaranteedPax, final_pax = @finalPax,
             venue_charge = @venueCharge, rate_type = @rateType, rate_label = @rateLabel,

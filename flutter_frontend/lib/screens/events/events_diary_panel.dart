@@ -8,6 +8,7 @@ import '../../presentation/providers/usecase_provider.dart';
 import '../../presentation/providers/view_model_provider.dart';
 import '../../widgets/format.dart';
 import '../../widgets/neu.dart';
+import '../rooms/quotation_screen.dart';
 import '../theme.dart';
 import 'event_detail_screen.dart';
 import 'event_form_screen.dart';
@@ -1264,6 +1265,18 @@ class _EventsDiaryPanelState extends ConsumerState<EventsDiaryPanel> {
           ],
         ),
         Positioned(
+          right: AppTheme.s16 + 56 + AppTheme.s12,
+          bottom: AppTheme.s16 + 8,
+          child: FloatingActionButton.small(
+            heroTag: 'diary-quotation',
+            tooltip: 'Quotation',
+            backgroundColor: AppTheme.card,
+            foregroundColor: AppTheme.sidebarBrand,
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const QuotationScreen(kind: 'EVENT'))),
+            child: const Icon(Icons.request_quote_outlined),
+          ),
+        ),
+        Positioned(
           right: AppTheme.s16,
           bottom: AppTheme.s16,
           child: FloatingActionButton(
@@ -1353,8 +1366,8 @@ class _EventsDiaryPanelState extends ConsumerState<EventsDiaryPanel> {
     );
 
     // Same flat-fill vocabulary as TapeChart's own [_Tile]: one solid colour,
-    // an initial when there's room, no gradient or shadow doing the work
-    // colour and shape already do.
+    // no gradient or shadow, and no letter inside: the colour is the status and
+    // tapping opens the function.
     return _DiaryTile(
       tile: _tile,
       rowHeight: _rowHeight,
@@ -1390,16 +1403,6 @@ class _EventsDiaryPanelState extends ConsumerState<EventsDiaryPanel> {
         ),
         alignment: Alignment.center,
         padding: const EdgeInsets.symmetric(horizontal: 2),
-        child: isRunStart
-            ? Text(
-                ev.title.isEmpty ? '' : ev.title[0].toUpperCase(),
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                ),
-              )
-            : null,
       ),
     );
   }

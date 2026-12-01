@@ -4,6 +4,7 @@
 // and download, so the two never disagree), download-Excel, download-PDF.
 
 import { PAYMENT_METHOD_LABEL } from './paymentMethods';
+import { withUnicodeText } from '../../lib/pdfUnicodeText';
 
 const PAYMENT_STATUS_LABEL = { PAID: 'Paid', PARTIAL: 'Partially paid', PENDING: 'Pending' };
 
@@ -305,7 +306,7 @@ const REGISTER_COLUMNS = [
 
 export async function buildExpensesReportPdf(expenses) {
   const { jsPDF } = await import('jspdf');
-  const pdf = new jsPDF({ unit: 'pt', format: 'a4', orientation: 'portrait' });
+  const pdf = withUnicodeText(new jsPDF({ unit: 'pt', format: 'a4', orientation: 'portrait' }));
   const pageHeight = pdf.internal.pageSize.getHeight();
   const totals = computeTotals(expenses);
   const layout = createLayout(pdf, 'Expense report');

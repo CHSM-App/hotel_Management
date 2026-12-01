@@ -16,6 +16,8 @@ import { readCache, writeCache } from '../../lib/dataCache';
 import { useUrlState } from '../../lib/urlState';
 import { formatPrice } from './priceFormat';
 import StayDetails from './StayDetails';
+import FormC from './FormC';
+import { StarIcon } from '../../components/StaySummaryIcons';
 import AdvanceReceiptModal from './AdvanceReceiptModal';
 import PaymentLines from './PaymentLines';
 import IconButton from '../../components/IconButton';
@@ -666,7 +668,6 @@ export default function Bookings({
   onShowRegister,
   modalOnly = false,
   openBookingId = null,
-  initialAction = null,
   onModalClose,
   // An enquiry the desk just clicked "Confirm booking" on, from Enquiries.jsx
   // via OwnerDashboard.jsx's lifted-state handoff — see openFromEnquiry
@@ -2952,6 +2953,7 @@ export default function Bookings({
   };
 
   // Booking detail modal
+  const [showFormC, setShowFormC] = useState(false);
   const [selectedBookingId, setSelectedBookingId] = useState(null);
   const [bookingDetail, setBookingDetail] = useState(null);
   // The advance-receipt modal, and every receipt already written against the
@@ -3213,6 +3215,7 @@ export default function Bookings({
     setActionError('');
     setIdProofError('');
     setShowAdvanceReceipt(false);
+    setShowFormC(false);
     setAdvanceReceipts([]);
     setJustBooked(null);
   };
@@ -3296,6 +3299,16 @@ export default function Bookings({
       return '';
     });
   };
+
+  // Form C rows on file, so a passport guest with none can be flagged. Keyed by
+  // booking so one stay's count is never read against another.
+  const [formCCount, setFormCCount] = useState(null);
+  useEffect(() => {
+    if (!selectedBookingId || showFormC) return;
+    apiGet(`/formc/bookings/${selectedBookingId}`, { token })
+      .then((d) => setFormCCount({ id: selectedBookingId, count: d.guests.length }))
+      .catch(() => setFormCCount(null));
+  }, [selectedBookingId, showFormC, token]);
 
   const [idProofError, setIdProofError] = useState('');
   // Shown inline in a small modal (see below) rather than a new tab — a
@@ -3613,32 +3626,6 @@ export default function Bookings({
     });
   };
 
-  // `initialAction` lets a caller that already showed the stay (the guest
-  // register's own detail card) land straight on the step the desk chose —
-  // each runs exactly what the matching button in this modal's footer runs.
-  const initialActionDone = useRef(false);
-  /* eslint-disable react-hooks/set-state-in-effect -- runs the chosen footer step once the stay has loaded */
-  useEffect(() => {
-    if (!initialAction || initialActionDone.current || !bookingDetail) return;
-    initialActionDone.current = true;
-    if (initialAction === 'cancel') openCancelSettle();
-    else if (initialAction === 'advance') setShowAdvanceReceipt(true);
-    else if (initialAction === 'edit') openEditBooking();
-    else if (initialAction === 'checkout') openCheckOutAll();
-    else if (initialAction === 'checkin') {
-      if (!canCheckInNow) {
-        setActionError(
-          `This stay is reserved for ${formatDateLong(bookingDetail.checkInDate)} — check-in opens on that date.`
-        );
-        return;
-      }
-      setActionError('');
-      setCheckInRoomId(null);
-      setShowCheckInForm(true);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bookingDetail]);
-  /* eslint-enable react-hooks/set-state-in-effect */
 
   const handleCancel = async () => {
     const advance = Number(bookingDetail?.advanceAmount) || 0;
@@ -5175,7 +5162,22 @@ export default function Bookings({
                   </div>
                 )}
 
-                {!validRange && <p className="bookings-panel__hint">Choose a valid date range first.</p>}
+                {!validRange && (
+                  <div className="field">
+                    <label htmlFor="roomIdWaiting">
+                      {bookingForm.multiRoom ? 'Room' : 'Available rooms'}
+                      <Req />
+                    </label>
+                    <select id="roomIdWaiting" disabled value="">
+                      <option value="">Select a check-out date to see available rooms</option>
+                    </select>
+                    <p className="bookings-panel__hint">
+                      {bookingForm.checkInDate && bookingForm.checkOutDate
+                        ? 'Check-out has to be after check-in.'
+                        : 'Rooms are listed once the check-in and check-out dates are chosen.'}
+                    </p>
+                  </div>
+                )}
                 {validRange && availableRoomsError && (
                   <div ref={roomsErrorRef} className="form-banner form-banner--error">{availableRoomsError}</div>
                 )}
@@ -5713,7 +5715,7 @@ export default function Bookings({
               </details>
 
               {!editing && !pastMode && (
-                <details className="form-section form-section--collapsible formc-section" id="foreignGuests" open={Object.keys(foreign).length > 0}>
+                <details className="form-section form-section--collapsible formc-section" id="foreignGuests" open>
                   <summary>
                     Foreign guests (Form C)
                     {Object.keys(foreign).length > 0 && (
@@ -5893,44 +5895,53 @@ export default function Bookings({
           className="glass-backdrop bookings-panel__backdrop"
           onClick={showCheckInForm || cancelSettle ? undefined : closeDetail}
         >
-          <div className="glass-panel bookings-panel__modal" onClick={(e) => e.stopPropagation()}>
+          <div
+            className="glass-panel bookings-panel__modal stay-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Stay details"
+            onClick={(e) => e.stopPropagation()}
+          >
             {detailError && <div className="form-banner form-banner--error">{detailError}</div>}
+
+            {detailError && (
+              <button type="button" className="btn-secondary btn-close-red" onClick={closeDetail}>
+                Close
+              </button>
+            )}
 
             {!detailError && !bookingDetail && <PageLoader inline label="Loading" />}
 
             {!detailError && bookingDetail && (
               <>
-                <div className="bookings-panel__detail-header">
-                  <h3>{bookingDetail.guestName}</h3>
-                  <span
-                    className={`badge ${bookingDetail.status === 'CHECKED_IN' ? 'badge--on' : 'badge--off'}`}
-                  >
-                    {STATUS_LABEL[bookingDetail.status]}
+                <div className="stay-modal__head">
+                  <span className="stay-modal__avatar" aria-hidden="true">
+                    {(bookingDetail.guestName || '?').charAt(0).toUpperCase()}
                   </span>
-                  {/* This modal is tall enough to scroll well past its own
-                      footer, so the way out exists at both ends. */}
-                  <button
-                    type="button"
-                    className="bookings-panel__close"
-                    onClick={closeDetail}
-                    aria-label="Close"
-                    title="Close"
-                  >
+                  <div className="stay-modal__identity">
+                    <div className="stay-modal__name">
+                      <h3 id="stayModalTitle">{bookingDetail.guestName}</h3>
+                      <span className={`sdm-status sdm-status--${String(bookingDetail.status).toLowerCase()}`}>
+                        {STATUS_LABEL[bookingDetail.status]}
+                      </span>
+                    </div>
+                    <p>
+                      {bookingDetail.bookingNumber ? `Booking ${bookingDetail.bookingNumber}` : 'Stay details'}
+                      {bookingDetail.guestPhone && (
+                        <>
+                          {' · '}
+                          <a href={`tel:${bookingDetail.guestPhone}`}>{bookingDetail.guestPhone}</a>
+                        </>
+                      )}
+                    </p>
+                  </div>
+                  <button type="button" className="bookings-panel__close" onClick={closeDetail} aria-label="Close" title="Close">
                     ×
                   </button>
                 </div>
-                {bookingDetail.bookingNumber && (
-                  <p className="bookings-panel__hint">Booking ID {bookingDetail.bookingNumber}</p>
-                )}
 
-                {/* The same five sections the booking was taken through, in the
-                    same order — read-only, because reading a record and
-                    changing one are different jobs and only one of them should
-                    be one keystroke away. Edit opens these very sections as
-                    fields, in place of these rather than under them — two
-                    copies of the same booking in one modal is a scroll looking
-                    for the live one. */}
-                {!showCheckInForm && (
+                <div className="stay-modal__body">
+                {!showCheckInForm && !cancelSettle && (
                   <StayDetails
                     booking={bookingDetail}
                     renderRoomActions={(room) => (
@@ -5978,45 +5989,86 @@ export default function Bookings({
                     onViewGuestIdProof={handleViewGuestIdProof}
                     onClearFoodLockout={handleClearFoodLockout}
                     clearingLockout={clearingLockout}
-                  />
-                )}
-
-                {!showCheckInForm && bookingDetail.foodOrders?.length > 0 && (
-                  <RoomFoodSection
-                    orders={bookingDetail.foodOrders}
-                    canAdd={!bookingDetail.invoice && bookingDetail.status !== 'CANCELLED'}
-                    adding={addingFood}
-                    error={foodError}
-                    onAdd={addFoodToRoomBill}
-                  />
-                )}
-
-                {!showCheckInForm && bookingDetail.serviceUsages?.length > 0 && (
-                  <RoomServicesSection usages={bookingDetail.serviceUsages} />
+                    alerts={(() => {
+                      const passports = [bookingDetail, ...(bookingDetail.guests ?? [])].filter(
+                        (g) => g.idProofType === 'PASSPORT'
+                      ).length;
+                      const missing =
+                        formCCount?.id === selectedBookingId && bookingDetail.status !== 'CANCELLED'
+                          ? passports - formCCount.count
+                          : 0;
+                      const revision = bookingDetail.invoiceRevision;
+                      return (
+                        <>
+                          {missing > 0 && (
+                            <div className="sdm-alert" role="status">
+                              <span>
+                                {missing} guest{missing > 1 ? 's' : ''} with a passport ID {missing > 1 ? 'have' : 'has'} no
+                                Form C yet. Foreign guests must be reported to FRRO within 24 hours of check-in.
+                              </span>
+                              <button type="button" className="btn-accent" onClick={() => setShowFormC(true)}>
+                                Fill Form C
+                              </button>
+                            </div>
+                          )}
+                          {bookingDetail.status === 'BOOKED' && !canCheckInNow && (
+                            <div className="sdm-alert sdm-alert--info">
+                              Reserved for {formatDateLong(bookingDetail.checkInDate)} — check-in opens on that date.
+                            </div>
+                          )}
+                          {revision && (
+                            <div className="sdm-alert sdm-alert--info">
+                              Invoice updated.
+                              {revision.extra > 0 && ` ₹${revision.extra} more was collected.`}
+                              {revision.refund > 0 && ` ₹${revision.refund} is to be refunded to the guest.`}
+                            </div>
+                          )}
+                          {bookingDetail.status === 'CHECKED_OUT' && !canEditBooking && (
+                            <div className="sdm-alert sdm-alert--info">This stay has been billed — extras are locked.</div>
+                          )}
+                        </>
+                      );
+                    })()}
+                  >
+                    {bookingDetail.foodOrders?.length > 0 && (
+                      <RoomFoodSection
+                        orders={bookingDetail.foodOrders}
+                        canAdd={!bookingDetail.invoice && bookingDetail.status !== 'CANCELLED'}
+                        adding={addingFood}
+                        error={foodError}
+                        onAdd={addFoodToRoomBill}
+                      />
+                    )}
+                    {bookingDetail.serviceUsages?.length > 0 && (
+                      <RoomServicesSection usages={bookingDetail.serviceUsages} />
+                    )}
+                  </StayDetails>
                 )}
 
                 {idProofPreviewUrl && (
                   <div className="glass-backdrop bookings-panel__backdrop" onClick={closeIdProofPreview}>
                     <div
-                      className="glass-panel modal-form__panel"
+                      className="glass-panel idp"
                       role="dialog"
                       aria-modal="true"
                       aria-label="ID proof"
                       onClick={(e) => e.stopPropagation()}
                     >
-                      <div className="modal-form">
-                        <div className="modal-form__head">
-                          <div className="modal-form__head-row">
-                            <h3>ID proof</h3>
-                            <a className="btn-secondary id-proof-preview__btn" style={{ marginLeft: "auto" }} href={idProofPreviewUrl} download="id-proof">
-                              Download
-                            </a>
-                            <button type="button" className="btn-secondary btn-close-red id-proof-preview__btn" onClick={closeIdProofPreview}>
-                              Close
-                            </button>
-                          </div>
+                      <div className="idp__head">
+                        <span className="idp__avatar" aria-hidden="true">ID</span>
+                        <div className="idp__identity">
+                          <h3>ID proof</h3>
+                          {bookingDetail?.guestName && <p>{bookingDetail.guestName}</p>}
                         </div>
-                        <iframe className="id-proof-preview__frame" src={idProofPreviewUrl} title="ID proof" />
+                        <a className="idp__btn" href={idProofPreviewUrl} download="id-proof">
+                          Download
+                        </a>
+                        <button type="button" className="idp__close" onClick={closeIdProofPreview} aria-label="Close" title="Close">
+                          ×
+                        </button>
+                      </div>
+                      <div className="idp__body">
+                        <iframe className="idp__frame" src={idProofPreviewUrl} title="ID proof" />
                       </div>
                     </div>
                   </div>
@@ -6033,12 +6085,6 @@ export default function Bookings({
                     Not offered once the stay is billed or cancelled: the final
                     invoice already accounts for every advance, and a cancelled
                     booking has no stay to hold money against. */}
-                {bookingDetail.status === 'BOOKED' && !showCheckInForm && !canCheckInNow && (
-                  <p className="bookings-panel__hint">
-                    Reserved for {formatDateLong(bookingDetail.checkInDate)} — check-in opens on that date.
-                  </p>
-                )}
-
                 {hasRoomAwaiting && showCheckInForm && (
                   <form onSubmit={handleCheckIn} className="form-section">
                     <CheckInRoomStatus
@@ -6550,8 +6596,10 @@ export default function Bookings({
                   </div>
                 )}
 
+                </div>
+
                 {!showCheckInForm && !cancelSettle && (
-                  <div className="bookings-panel__actions bookings-panel__actions--footer">
+                  <div className="bookings-panel__actions bookings-panel__actions--footer stay-modal__foot">
                     {bookingDetail.status === 'BOOKED' && (
                       <button
                         type="button"
@@ -6613,16 +6661,10 @@ export default function Bookings({
                       </button>
                     )}
 
-                    {bookingDetail.invoiceRevision && (
-                      <span className="bookings-panel__hint">
-                        Invoice updated.
-                        {bookingDetail.invoiceRevision.extra > 0 && ` ₹${bookingDetail.invoiceRevision.extra} more was collected.`}
-                        {bookingDetail.invoiceRevision.refund > 0 && ` ₹${bookingDetail.invoiceRevision.refund} is to be refunded to the guest.`}
-                      </span>
-                    )}
-
-                    {bookingDetail.status === 'CHECKED_OUT' && !canEditBooking && (
-                      <span className="bookings-panel__hint">This stay has been billed — extras are locked.</span>
+                    {bookingDetail.status !== 'CANCELLED' && (
+                      <button type="button" className="btn-secondary" onClick={() => setShowFormC(true)} disabled={actionSubmitting}>
+                        Form C
+                      </button>
                     )}
 
                     {canEditBooking && bookingDetail.status !== 'CANCELLED' && (
@@ -6635,6 +6677,10 @@ export default function Bookings({
                         Edit booking
                       </button>
                     )}
+
+                    <button type="button" className="btn-secondary btn-close-red" onClick={closeDetail}>
+                      Close
+                    </button>
 
                     {hasRoomAwaiting && (
                       <button
@@ -6688,9 +6734,6 @@ export default function Bookings({
                       </button>
                     )}
 
-                    <button type="button" className="btn-secondary btn-close-red" onClick={closeDetail}>
-                      Close
-                    </button>
                   </div>
                 )}
               </>
@@ -6720,6 +6763,8 @@ export default function Bookings({
           }}
         />
       )}
+
+      {showFormC && bookingDetail && <FormC booking={bookingDetail} onClose={() => setShowFormC(false)} />}
 
       {/* Said the moment the booking exists, rather than leaving the desk to
           infer it from the chart redrawing. It carries the one thing that has
@@ -6919,9 +6964,12 @@ let lastPickedGuestPhone = '';
 
 // kind: 'name' (default) or 'phone'. Both search the guest book and offer the same suggestions; the phone
 // box only starts after three digits and keeps its own digits-only behaviour.
-function GuestNameField({ id, value, token, onChange, onPick, kind = 'name' }) {
+function GuestNameField({ id, value, token, onChange, onPick, kind = 'name', isTaken = null }) {
   const isPhone = kind === 'phone';
-  const [matches, setMatches] = useState([]);
+  const [found, setMatches] = useState([]);
+  // One customer can't sit on two rows of the same booking, so anyone already
+  // chosen elsewhere is not offered.
+  const matches = isTaken ? found.filter((g) => !isTaken(g)) : found;
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
   // Set when a suggestion is taken, so the fetch that the same keystroke would
@@ -7019,7 +7067,7 @@ function GuestNameField({ id, value, token, onChange, onPick, kind = 'name' }) {
         onKeyDown={onKeyDown}
         onFocus={() => setOpen(matches.length > 0)}
       />
-      {open && (
+      {open && matches.length > 0 && (
         <ul className="guest-typeahead__list" id={`${id}-suggestions`} role="listbox">
           {matches.map((guest, i) => (
             <li key={guest.bookingId} role="option" aria-selected={i === active} id={`${id}-suggestion-${i}`}>
@@ -7185,6 +7233,37 @@ function PartyEditor({
     document.getElementById(id)?.focus();
   });
 
+  // Each adult row's React key. A row that has been moved by Make primary carries
+  // its key in _rowKey; any other row keeps the key it always had. A repeat (only
+  // possible after a row is removed following a swap) is made unique.
+  const seenKeys = new Set();
+  const rowKeys = adults.map((a, i) => {
+    let key = a._rowKey ?? a.id ?? `new-${i}`;
+    if (seenKeys.has(key)) key = `${key}-dup${i}`;
+    seenKeys.add(key);
+    return key;
+  });
+  const canSwitchPrimary = !bookingId && adults.length > 1;
+  const makePrimary = (index) => {
+    const keys = ['id', 'name', 'phone', 'idProofType', 'idProofNumber', 'idProofFile', 'fromBookingId', 'hasDocument'];
+    const copy = (p, rowKey) => ({ ...Object.fromEntries(keys.map((k) => [k, p[k]])), _rowKey: rowKey });
+    const first = copy(adults[0], rowKeys[0]);
+    const chosen = copy(adults[index], rowKeys[index]);
+    // Row 0 takes the chosen guest *and* their key, so the row component moves up
+    // with its lookup state instead of staying behind with someone else's.
+    onUpdate('adults', 0, chosen);
+    onUpdate('adults', index, first);
+  };
+
+  // A suggestion is the same customer as another row when the mobile matches, or,
+  // for a guest with no mobile, the name does.
+  const takenElsewhere = (rowIndex) => (guest) =>
+    adults.some((a, i) => {
+      if (i === rowIndex) return false;
+      if (guest.phone && a.phone) return a.phone === guest.phone;
+      return !!a.name && a.name.trim().toLowerCase() === (guest.name || '').trim().toLowerCase();
+    });
+
   const addRow = (kind, blank) => {
     const nextIndex = (kind === 'adults' ? adults : children).length;
     focusAfterAdd.current = `${idPrefix}${kind === 'adults' ? 'Adult' : 'Child'}Name-${nextIndex}`;
@@ -7285,8 +7364,24 @@ function PartyEditor({
               hasDocument: guest.hasIdProofDocument,
             });
           return (
-            <Fragment key={adult.id ?? `new-${index}`}>
+            <Fragment key={rowKeys[index]}>
             <div className="bookings-panel__party-row">
+              <div className="party-tag-cell">
+                {isPrimary ? (
+                  <span className="party-tag party-tag--primary">Primary</span>
+                ) : canSwitchPrimary ? (
+                  <button
+                    type="button"
+                    className="party-tag party-tag--btn"
+                    onClick={() => makePrimary(index)}
+                    title="Make this adult the primary guest"
+                  >
+                    Make primary
+                  </button>
+                ) : (
+                  <span className="party-tag">Adult</span>
+                )}
+              </div>
               <div className="field">
                 {/* Every adult on the booking needs a name — the extra rows are
                     added by the desk, so an empty one is an unfinished row
@@ -7295,17 +7390,18 @@ function PartyEditor({
                   {isPrimary ? 'Name (primary guest)' : 'Name'}
                   <Req />
                 </label>
-                {isPrimary && guestLookupToken ? (
+                {guestLookupToken ? (
                   <GuestNameField
                     id={`${idPrefix}AdultName-${index}`}
                     value={adult.name}
                     token={guestLookupToken}
+                    isTaken={takenElsewhere(index)}
                     onChange={(name) =>
                       // Typing over a name that was picked drops the carried
                       // document with it — what's on file belongs to the guest
                       // who was chosen, not to whoever is being typed now.
                       onUpdate('adults', index, {
-                        name,
+                        name: isPrimary ? name : capitalizeName(name),
                         fromBookingId: null,
                         hasDocument: false,
                         // The number came off the guest who was picked, same as
@@ -7313,6 +7409,8 @@ function PartyEditor({
                         // to drop both, or the new guest inherits the old one's
                         // ID.
                         idProofNumber: '',
+                        // Other adults keep a number typed by hand; only a picked guest's is dropped.
+                        ...(isPrimary || adult.fromBookingId ? {} : { idProofNumber: adult.idProofNumber }),
                       })
                     }
                     onPick={(guest) =>
@@ -7342,13 +7440,14 @@ function PartyEditor({
                   Mobile{isPrimary ? '' : ' (optional)'}
                   {isPrimary && <Req />}
                 </label>
-                {isPrimary && guestLookupToken ? (
+                {guestLookupToken ? (
                   <GuestNameField
                     kind="phone"
                     id={`${idPrefix}AdultPhone-${index}`}
                     value={adult.phone}
                     token={guestLookupToken}
-                    onChange={(phone) => onUpdate('adults', index, { phone })}
+                    isTaken={takenElsewhere(index)}
+                    onChange={(phone) => onUpdate('adults', index, { phone: isPrimary ? phone : typedMobile(phone) })}
                     onPick={pickGuest}
                   />
                 ) : (
@@ -7455,7 +7554,7 @@ function PartyEditor({
           className="booking-form__add-inline booking-form__add-below"
           onClick={() => addRow('adults', emptyGuest)}
         >
-          + Add adult details (optional)
+          + Add adult
         </button>
 
         {/* Beside the button rather than on a line of its own. The tick on the
@@ -7483,6 +7582,9 @@ function PartyEditor({
               className="bookings-panel__party-row bookings-panel__party-row--child"
               key={child.id ?? `new-${index}`}
             >
+              <div className="party-tag-cell">
+                <span className="party-tag party-tag--child">Child</span>
+              </div>
               <div className="field">
                 <label htmlFor={`${idPrefix}ChildName-${index}`}>Name (optional)</label>
                 <input
@@ -7542,7 +7644,7 @@ function PartyEditor({
         className="booking-form__add-inline booking-form__add-below"
         onClick={() => addRow('children', emptyChild)}
       >
-        + Add child details (optional)
+        + Add child
       </button>
       <p className="bookings-panel__hint">
         {/* The bracket over the two fields says one of them is enough; this
@@ -7728,6 +7830,9 @@ function RoomServicesSection({ usages }) {
   return (
     <section className="room-food">
       <div className="room-food__title">
+        <span className="room-food__icon" aria-hidden="true">
+          <StarIcon />
+        </span>
         <div>
           <h4>Services used</h4>
           <p>

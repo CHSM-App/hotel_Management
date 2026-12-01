@@ -178,7 +178,7 @@ async function changePassword(userId, currentPassword, newPassword, otp) {
     .request()
     .input('userId', sql.BigInt, userId)
     .input('passwordHash', sql.NVarChar, passwordHash)
-    .query('UPDATE dbo.users SET password_hash = @passwordHash WHERE id = @userId');
+    .query('UPDATE dbo.users SET password_hash = @passwordHash WHERE id = @userId; DELETE FROM dbo.refresh_tokens WHERE user_id = @userId');
 }
 
 // The owner correcting their own property's contact/location details from the

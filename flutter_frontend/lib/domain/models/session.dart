@@ -2,18 +2,23 @@ import 'json.dart';
 
 /// What POST /auth/login hands back.
 ///
-/// One token, silently renewed by TokenInterceptor before it expires.
+/// An 8-hour token and, for the installed app, the long-lived one that
+/// TokenInterceptor trades for a new token when it expires.
 class Session {
   final String token;
   final String role;
   final String? name;
   final int? lodgeId;
 
+  /// Null in a browser, which is signed out after 8 hours like the web app.
+  final String? refreshToken;
+
   const Session({
     required this.token,
     required this.role,
     this.name,
     this.lodgeId,
+    this.refreshToken,
   });
 
   factory Session.fromJson(Map<String, dynamic> json) => Session(
@@ -23,6 +28,7 @@ class Session {
     // lodges.id is a BIGINT, so this arrives as "1" rather than 1. Casting it
     // to num threw on a login that had already succeeded — see json.dart.
     lodgeId: asIntOrNull(json['lodgeId']),
+    refreshToken: asStringOrNull(json['refreshToken']),
   );
 }
 

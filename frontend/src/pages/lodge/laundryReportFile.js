@@ -1,4 +1,5 @@
 import { triggerDownload } from './bookingReportFile';
+import { withUnicodeText } from '../../lib/pdfUnicodeText';
 
 // The Laundry report as a workbook: one sheet per block on the screen. Counts
 // are numbers so they can be summed; the guest sheet is left out for a property
@@ -249,7 +250,7 @@ function createLayout(pdf, runningHead) {
 
 export async function buildLaundryReportPdf(report, { guestLaundry }) {
   const { jsPDF } = await import('jspdf');
-  const pdf = new jsPDF({ unit: 'pt', format: 'a4', orientation: 'portrait' });
+  const pdf = withUnicodeText(new jsPDF({ unit: 'pt', format: 'a4', orientation: 'portrait' }));
   const pageHeight = pdf.internal.pageSize.getHeight();
   const period = reportPeriodLabel(report.fromDate, report.toDate);
   const name = report.lodgeName || 'Laundry report';

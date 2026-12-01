@@ -70,6 +70,8 @@ class BillingUsecase {
   /// Bills already issued.
   Future<List<Invoice>> invoices() => repository.invoices();
 
+  Future<List<Invoice>> streamInvoices(String stream) => repository.streamInvoices(stream);
+
   /// Cancel one that should not have been issued.
   Future<Invoice> voidInvoice(int id, String reason) =>
       repository.voidInvoice(id, reason);

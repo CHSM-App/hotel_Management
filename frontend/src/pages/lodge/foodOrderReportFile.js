@@ -4,6 +4,8 @@
 // payload the Food orders tab already has on screen, so what downloads is
 // exactly what was displayed.
 
+import { withUnicodeText } from '../../lib/pdfUnicodeText';
+
 export const ORDER_STATUS_LABEL = {
   PENDING: 'Pending',
   QUEUED: 'Queued',
@@ -370,7 +372,7 @@ function createLayout(pdf, runningHead) {
 
 export async function buildFoodOrdersReportPdf(report) {
   const { jsPDF } = await import('jspdf');
-  const pdf = new jsPDF({ unit: 'pt', format: 'a4', orientation: 'portrait' });
+  const pdf = withUnicodeText(new jsPDF({ unit: 'pt', format: 'a4', orientation: 'portrait' }));
   const pageHeight = pdf.internal.pageSize.getHeight();
   const { summary } = report;
   const period = reportPeriodLabel(report.fromDate, report.toDate);

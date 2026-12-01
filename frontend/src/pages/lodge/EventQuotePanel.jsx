@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { apiGet, apiPost, ApiError } from '../../lib/api';
 import { getSession } from '../../lib/auth';
 import { formatPrice } from './priceFormat';
+import { chargeLabel, rateSummary, venueDefaults } from './venueRates';
 import GuestFields from './QuoteGuestFields';
 import { QuoteSection, QuoteColumns, QuoteActions } from './QuoteBits';
 import { useQuotationSend } from './useQuotationSend';
@@ -32,6 +33,7 @@ export default function EventQuotePanel({ onSaved }) {
   const [pax, setPax] = useState('');
   const [plate, setPlate] = useState('');
   const [venueCharge, setVenueCharge] = useState('');
+  const [rateId, setRateId] = useState('');
   const [discount, setDiscount] = useState('');
   const [note, setNote] = useState('');
   const [addonIds, setAddonIds] = useState([]);
@@ -54,6 +56,7 @@ export default function EventQuotePanel({ onSaved }) {
     venueId && date && Number(pax) > 0
       ? {
           venueId: Number(venueId),
+          ...(rateId !== '' ? { rateId: Number(rateId) } : {}),
           expectedPax: Number(pax),
           guaranteedPax: Number(pax),
           startAt: toIso(date, from),
@@ -110,6 +113,8 @@ export default function EventQuotePanel({ onSaved }) {
   // A quote for choices that have since been cleared is not shown.
   const shown = body ? quote : null;
   const p = shown?.pricing;
+  const rates = venues.find((v) => String(v.id) === venueId)?.rates || [];
+  const rateType = rates.find((r) => String(r.id) === rateId)?.rateType;
 
   const main = (
     <>
@@ -117,7 +122,16 @@ export default function EventQuotePanel({ onSaved }) {
         <div className="sim-fields">
           <div className="field">
             <label htmlFor="eq-venue">Venue</label>
-            <select id="eq-venue" value={venueId} onChange={(e) => setVenueId(e.target.value)}>
+            <select
+              id="eq-venue"
+              value={venueId}
+              onChange={(e) => {
+                setVenueId(e.target.value);
+                const next = venueDefaults(venues.find((x) => String(x.id) === e.target.value));
+                setRateId(next.rateId);
+                setVenueCharge(next.venueCharge);
+              }}
+            >
               <option value="">Choose a venue</option>
               {venues
                 .filter((v) => v.isActive)
@@ -145,7 +159,7 @@ export default function EventQuotePanel({ onSaved }) {
         {to <= from && <small className="field__hint">Ends the next day, after midnight.</small>}
       </QuoteSection>
 
-      <QuoteSection title="Guests & pricing" hint="Leave the venue charge empty to use the venue’s own rate.">
+      <QuoteSection title="Guests & pricing" hint="The venue charge fills in from the venue; change it if you agreed another.">
         <div className="sim-fields">
           <div className="field">
             <label htmlFor="eq-pax">Guests</label>
@@ -155,9 +169,28 @@ export default function EventQuotePanel({ onSaved }) {
             <label htmlFor="eq-plate">Catering per plate (₹)</label>
             <input id="eq-plate" type="number" min="0" placeholder="Optional" value={plate} onChange={(e) => setPlate(e.target.value)} />
           </div>
+          {rates.length > 0 && (
+            <div className="field">
+              <label htmlFor="eq-rate">Rate</label>
+              <select
+                id="eq-rate"
+                value={rateId}
+                onChange={(e) => {
+                  setRateId(e.target.value);
+                  setVenueCharge(String(rates.find((r) => String(r.id) === e.target.value)?.amount ?? ''));
+                }}
+              >
+                {rates.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.label} · {rateSummary(r)}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
           <div className="field">
-            <label htmlFor="eq-charge">Venue charge (₹)</label>
-            <input id="eq-charge" type="number" min="0" placeholder="Optional" value={venueCharge} onChange={(e) => setVenueCharge(e.target.value)} />
+            <label htmlFor="eq-charge">{rateType ? `${chargeLabel(rateType)} (₹)` : 'Venue charge (₹)'}</label>
+            <input id="eq-charge" type="number" min="0" placeholder="Venue’s own rate" value={venueCharge} onChange={(e) => setVenueCharge(e.target.value)} />
           </div>
           <div className="field">
             <label htmlFor="eq-disc">Concession (₹)</label>
@@ -237,6 +270,7 @@ export default function EventQuotePanel({ onSaved }) {
         )}
       </QuoteSection>
 
+      {shown?.overBlock && <div className="form-banner form-banner--error">{shown.overBlock}</div>}
       {error && <div className="form-banner form-banner--error">{error}</div>}
       <QuoteActions
         saving={saving}

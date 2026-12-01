@@ -3,22 +3,21 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../presentation/providers/view_model_provider.dart';
 import '../../presentation/view_models/orders_viewmodel.dart';
+import '../../widgets/neu.dart';
+import '../../widgets/pill_tabs.dart';
+import '../bar/bar_history_panel.dart';
+import '../bar/bar_orders_panel.dart';
+import '../bar/bar_take_order_screen.dart';
 import '../billing/billing_screen.dart';
 import '../rooms/quotation_screen.dart';
-import '../../widgets/pill_tabs.dart';
 import '../theme.dart';
+import 'counter_order_screen.dart';
 import 'orders_screen.dart';
 
-/// One sidebar entry for the restaurant — orders and billing merged under a
-/// single flat tab strip, the same merge FoodSection.jsx makes of
-/// OrdersPanel.jsx and `<Billing stream="restaurant" />`
-/// (propertyProfile.js's 'food' row is now titled "Food orders & Billing").
-///
-/// The strip mirrors FoodSection.jsx's own `strip` exactly: Kitchen queue and
-/// History show for a login holding orders.manage/orders.take. A login with
-/// only billing.manage (an accountant) never reaches the orders tabs: it
-/// gets Billing (the full restaurant Billing screen, Food to bill/Bills
-/// included) instead.
+/// "Orders & Billing" for the restaurant and the bar in one place, mirroring
+/// OrdersBilling.jsx: one tab row (Open orders / History / Bills / Quotation),
+/// an All | Restaurant | Bar filter, and one Take order button. A side exists
+/// only if the property has it and the login may work it.
 class FoodBillingScreen extends ConsumerStatefulWidget {
   const FoodBillingScreen({super.key});
 
@@ -27,131 +26,198 @@ class FoodBillingScreen extends ConsumerStatefulWidget {
 }
 
 class _FoodBillingScreenState extends ConsumerState<FoodBillingScreen> {
-  bool _showBills = false;
-  bool _showQuotation = false;
+  String _tab = 'open';
+  String _side = 'all';
 
   @override
   Widget build(BuildContext context) {
     final me = ref.watch(authViewModelProvider).me;
-    final permissions = me?.user.permissions ?? const [];
-    final canOrders =
-        permissions.contains('orders.manage') ||
-        permissions.contains('orders.take');
-    final canBill = permissions.contains('billing.manage');
-    // Same permission that gates taking an order — the old floating Quotation
-    // button on this screen used it too.
-    final canQuote = permissions.contains('orders.take');
-    // Same gate as the backend's GET /billing/invoices.
-    final canSeeBills = canBill || permissions.contains('reports.view');
+    final user = me?.user;
+    bool can(String p) => user?.can(p) ?? false;
+
+    final canWork = can('orders.manage');
+    final canOrders = canWork || can('orders.take');
+    final canBill = can('billing.manage');
+    final hasRest = (me?.lodge.servesFood ?? false) && (canOrders || canBill);
+    final barBill = can('bar.bill');
+    final hasBar = (me?.lodge.hasBar ?? false) && (can('bar.take') || barBill);
+    if (!hasRest && !hasBar) {
+      return const NeuNotice(icon: Icons.lock_outline_rounded, message: 'This login cannot take or bill orders here.');
+    }
+
+    final both = hasRest && hasBar;
+    final side = both ? _side : (hasRest ? 'restaurant' : 'bar');
+    final showRest = hasRest && side != 'bar';
+    final showBar = hasBar && side != 'restaurant';
+
+    // Which tabs each side has. An accountant's "Open orders" is Food to bill.
+    final rest = {
+      'open',
+      if (canOrders) 'history',
+      // Same gate as the backend's GET /billing/invoices.
+      if (canBill || can('reports.view')) 'bills',
+      if (can('orders.take')) 'quotation',
+    };
+    final bar = {'open', 'history', if (barBill) 'bills', 'quotation'};
+    bool has(String t) => (showRest && rest.contains(t)) || (showBar && bar.contains(t));
 
     final ordersState = ref.watch(ordersViewModelProvider);
-    final ordersVm = ref.read(ordersViewModelProvider.notifier);
-
-    final segments = <_Segment>[
-      if (canOrders) ...[
-        _Segment(
-          // Same label OrdersPanel.jsx's tab keeps even for a captain, whose
-          // "queue" is really just their own still-open orders.
-          label: ordersState.needsAccepting > 0
-              ? 'Kitchen (${ordersState.needsAccepting} new)'
-              : 'Kitchen queue',
-          selected: !_showBills && !_showQuotation && ordersState.tab == OrdersTab.queue,
-          onTap: () {
-            setState(() {
-              _showBills = false;
-              _showQuotation = false;
-            });
-            ordersVm.setTab(OrdersTab.queue);
-          },
-        ),
-        _Segment(
-          label: 'History',
-          selected: !_showBills && !_showQuotation && ordersState.tab == OrdersTab.history,
-          onTap: () {
-            setState(() {
-              _showBills = false;
-              _showQuotation = false;
-            });
-            ordersVm.setTab(OrdersTab.history);
-          },
-        ),
-        if (canSeeBills)
-          _Segment(
-            label: 'Bills',
-            selected: _showBills && !_showQuotation,
-            onTap: () => setState(() {
-              _showBills = true;
-              _showQuotation = false;
-            }),
-          ),
-        if (canQuote)
-          _Segment(
-            label: 'Quotation',
-            selected: _showQuotation,
-            onTap: () => setState(() => _showQuotation = true),
-          ),
-      ] else if (canBill)
-        _Segment(label: 'Billing', selected: true, onTap: () {}),
+    final openLabel = showBar ? 'Open orders' : (canWork ? 'Kitchen queue' : canOrders ? 'Open orders' : 'Food to bill');
+    final newCount = showRest && canOrders ? ordersState.needsAccepting : 0;
+    final tabs = <PillTab>[
+      PillTab('open', openLabel, Icons.soup_kitchen_rounded, count: newCount > 0 ? newCount : null, countColor: AppTheme.danger),
+      if (has('history')) const PillTab('history', 'History', Icons.history_rounded),
+      if (has('bills')) const PillTab('bills', 'Bills', Icons.receipt_long_rounded),
+      if (has('quotation')) const PillTab('quotation', 'Quotation', Icons.request_quote_outlined),
     ];
+    final tab = has(_tab) ? _tab : 'open';
+
+    // The kitchen queue and its history share one view model; keep it on the tab showing.
+    final wanted = tab == 'history' ? OrdersTab.history : OrdersTab.queue;
+    if (showRest && canOrders && (tab == 'open' || tab == 'history') && ordersState.tab != wanted) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) ref.read(ordersViewModelProvider.notifier).setTab(wanted);
+      });
+    }
+
+    final takeRest = hasRest && can('orders.take');
+    final takeBar = hasBar && can('bar.take');
+    final canTake = tab == 'open' && ((showRest && takeRest) || (showBar && takeBar));
+
+    // Both on screen: one scrolling page, so neither side scrolls on its own.
+    final stacked = showRest && showBar && rest.contains(tab) && bar.contains(tab);
+    final Widget? r = !showRest || !rest.contains(tab)
+        ? null
+        : switch (tab) {
+            'quotation' => QuotationsBody(key: const ValueKey('q-food'), kind: 'FOOD', embedded: stacked),
+            'bills' => BillingScreen(key: const ValueKey('rest-bills'), restaurantOnly: true, issuedOnly: true, embedded: stacked),
+            _ => canOrders
+                ? OrdersScreen(hideTabs: true, hideTake: true, embedded: stacked)
+                : BillingScreen(key: const ValueKey('rest-to-bill'), restaurantOnly: true, embedded: stacked),
+          };
+    final Widget? b = !showBar || !bar.contains(tab)
+        ? null
+        : switch (tab) {
+            'quotation' => QuotationsBody(key: const ValueKey('q-bar'), kind: 'BAR', embedded: stacked),
+            'bills' => BarHistoryPanel(key: const ValueKey('bar-bills'), bills: true, embedded: stacked),
+            'history' => BarHistoryPanel(key: const ValueKey('bar-history'), bills: false, embedded: stacked),
+            _ => BarOrdersPanel(hideTake: true, embedded: stacked),
+          };
+
+    final strip = PillTabs(
+      inset: AppTheme.gutter(context),
+      tabs: tabs,
+      selected: tab,
+      onSelect: (k) => setState(() => _tab = k),
+    );
+    final filter = !both
+        ? null
+        : Padding(
+            padding: EdgeInsets.symmetric(horizontal: AppTheme.gutter(context)),
+            child: SegmentedButton<String>(
+              showSelectedIcon: false,
+              style: SegmentedButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                selectedBackgroundColor: AppTheme.accent,
+                selectedForegroundColor: Colors.white,
+              ),
+              segments: const [
+                ButtonSegment(value: 'all', label: Text('All')),
+                ButtonSegment(value: 'restaurant', label: Text('Restaurant')),
+                ButtonSegment(value: 'bar', label: Text('Bar')),
+              ],
+              selected: {_side},
+              onSelectionChanged: (v) => setState(() => _side = v.first),
+            ),
+          );
 
     return Column(
       children: [
-        if (segments.length > 1)
-          Padding(
-            padding: PillTabs.stripPadding(context, top: AppTheme.s8),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: double.infinity),
-                child: _TabStrip(segments: segments),
-              ),
-            ),
+        Padding(
+          padding: PillTabs.stripPadding(context, top: AppTheme.s8, bottom: 0),
+          child: LayoutBuilder(
+            builder: (context, c) => filter != null && c.maxWidth >= 800
+                ? Row(children: [Expanded(child: Align(alignment: Alignment.centerLeft, child: strip)), filter])
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      strip,
+                      if (filter != null) Padding(padding: const EdgeInsets.only(top: AppTheme.s8), child: filter),
+                    ],
+                  ),
           ),
+        ),
         Expanded(
-          child: canOrders
-              ? (_showQuotation && canQuote
-                    ? const QuotationsBody(kind: 'FOOD')
-                    : _showBills && canSeeBills
-                    ? const BillingScreen(restaurantOnly: true, issuedOnly: true)
-                    : const OrdersScreen(hideTabs: true))
-              : const BillingScreen(restaurantOnly: true),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              if (stacked) _Stacked(restaurant: r!, bar: b!) else r ?? b ?? const SizedBox.shrink(),
+              if (canTake)
+                Positioned(
+                  right: AppTheme.s16,
+                  bottom: AppTheme.s16,
+                  child: FloatingActionButton.extended(
+                    heroTag: 'take-order',
+                    backgroundColor: AppTheme.sidebarBrand,
+                    foregroundColor: Colors.white,
+                    icon: const Icon(Icons.add_rounded),
+                    label: const Text('Take order', style: TextStyle(fontWeight: FontWeight.w600)),
+                    onPressed: () => _take(takeRest: takeRest, takeBar: takeBar),
+                  ),
+                ),
+            ],
+          ),
         ),
       ],
     );
   }
-}
 
-class _Segment {
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  const _Segment({required this.label, required this.selected, required this.onTap});
-}
-
-class _TabStrip extends StatelessWidget {
-  final List<_Segment> segments;
-
-  const _TabStrip({required this.segments});
-
-  static IconData _iconFor(String label) {
-    if (label.startsWith('Kitchen')) return Icons.soup_kitchen_rounded;
-    if (label == 'History') return Icons.history_rounded;
-    if (label == 'Quotation') return Icons.request_quote_outlined;
-    return Icons.receipt_long_rounded;
+  /// Both sides: the one form with its Restaurant | Bar switch. One side only:
+  /// that side's own form.
+  Future<void> _take({required bool takeRest, required bool takeBar}) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => takeRest && takeBar
+            ? BarTakeOrderScreen(initialSide: _side == 'bar' ? 'bar' : 'restaurant')
+            : takeBar
+            ? const BarTakeOrderScreen()
+            : const CounterOrderScreen(),
+      ),
+    );
+    if (!mounted) return;
+    if (takeRest) {
+      final vm = ref.read(ordersViewModelProvider.notifier);
+      ref.read(ordersViewModelProvider).myOrdersMode ? vm.loadHistory() : vm.loadQueue();
+    }
+    if (takeBar) ref.read(barViewModelProvider.notifier).loadOrders(silent: true);
   }
+}
+
+/// "All": the restaurant first, then the bar below it, as one page (like web).
+class _Stacked extends StatelessWidget {
+  final Widget restaurant;
+  final Widget bar;
+
+  const _Stacked({required this.restaurant, required this.bar});
+
+  Widget _heading(BuildContext context, String label) => Padding(
+    padding: EdgeInsets.fromLTRB(AppTheme.gutter(context), AppTheme.s12, AppTheme.gutter(context), 0),
+    child: Text(label, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16, color: AppTheme.heading)),
+  );
 
   @override
-  Widget build(BuildContext context) {
-    final selected = segments.indexWhere((s) => s.selected).clamp(0, segments.length - 1);
-    return PillTabs(
-      inset: AppTheme.gutter(context),
-      selected: '$selected',
-      onSelect: (k) => segments[int.parse(k)].onTap(),
-      tabs: [
-        for (var i = 0; i < segments.length; i++)
-          PillTab('$i', segments[i].label, _iconFor(segments[i].label)),
+  Widget build(BuildContext context) => SingleChildScrollView(
+    // Room to scroll the last card clear of the Take order button.
+    padding: const EdgeInsets.only(bottom: 96),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _heading(context, 'Restaurant'),
+        restaurant,
+        const Divider(height: 32),
+        _heading(context, 'Bar'),
+        bar,
       ],
-    );
-  }
+    ),
+  );
 }

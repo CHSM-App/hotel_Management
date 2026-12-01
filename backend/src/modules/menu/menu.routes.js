@@ -15,6 +15,8 @@ const {
   updateItemStatusHandler,
   deleteItemHandler,
   updateItemPortionsHandler,
+  adjustItemStockHandler,
+  listStockMovementsHandler,
   getFoodSettingsHandler,
   updateFoodSettingsHandler,
 } = require('./menu.controller');
@@ -70,5 +72,8 @@ router.delete('/items/:id', authenticate, requirePermission('food.manage'), dele
 // Sizes are menu structure, so they stay on food.manage — the kitchen's one
 // write is still the availability toggle and nothing else.
 router.put('/items/:id/portions', authenticate, requirePermission('food.manage'), updateItemPortionsHandler);
+
+router.post('/items/:id/stock', authenticate, requirePermission('food.manage'), adjustItemStockHandler);
+router.get('/stock/movements', authenticate, requirePermission('food.manage'), listStockMovementsHandler);
 
 module.exports = router;

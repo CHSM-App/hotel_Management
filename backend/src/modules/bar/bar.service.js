@@ -164,9 +164,15 @@ async function moveStock(tx, lodgeId, productId, changeMl, reason, { orderId = n
     );
   if (!r.recordset.length) {
     const ex = await new sql.Request(tx).input('lodgeId', sql.BigInt, lodgeId).input('p', sql.BigInt, productId)
-      .query('SELECT name FROM dbo.bar_products WHERE id = @p AND lodge_id = @lodgeId');
+      .query('SELECT name, stock_ml FROM dbo.bar_products WHERE id = @p AND lodge_id = @lodgeId');
     if (!ex.recordset.length) throw new ApiError('Product not found.', 404);
-    throw new ApiError(`Insufficient stock for ${ex.recordset[0].name}.`, 400);
+    // Stock never goes below zero. The client shows this in a pop-up, so it names
+    // the product and the numbers rather than just refusing.
+    const { name, stock_ml: left } = ex.recordset[0];
+    throw new ApiError(
+      `Not enough stock of ${name}: ${Math.max(left, 0)} ml left, but ${Math.abs(changeMl)} ml is needed.`,
+      400
+    );
   }
   const balance = r.recordset[0].balance;
   await new sql.Request(tx)

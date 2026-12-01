@@ -26,6 +26,18 @@ const SERIES = [
     note: 'Restaurant bills run their own numbers, starting at 1, apart from room bills.',
   },
   {
+    key: 'service',
+    api: 'SERVICE',
+    title: 'Other services bills',
+    note: 'Services billed on their own. Added to a room bill, they take that bill’s number.',
+  },
+  {
+    key: 'laundry',
+    api: 'LAUNDRY',
+    title: 'Laundry bills',
+    note: 'Laundry billed on its own. Added to a room bill, it takes that bill’s number.',
+  },
+  {
     key: 'advance',
     api: 'ADVANCE',
     title: 'Advance receipts',
@@ -171,13 +183,14 @@ export default function BillNumberingPanel() {
       <header className="numbering__head">
         <h2 className="numbering__title">Bill numbering</h2>
         <p className="numbering__subtitle">
-          Bills and advance receipts are numbered separately, each counting up on its own. Numbers
-          already printed are never changed — this only sets where the next one continues from.
+          Each kind of bill below, and advance receipts, counts up on its own. Numbers already
+          printed are never changed — this only sets where the next one continues from.
         </p>
       </header>
 
       <div className="numbering__grid">
-        {SERIES.map((series) => (
+        {/* The server sends only the series this property has. */}
+        {SERIES.filter((series) => data[series.key]).map((series) => (
           <SeriesCard
             // Remounts the card when the saved number changes, so the input
             // resets to what the server actually stored rather than keeping a

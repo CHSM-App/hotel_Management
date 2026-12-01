@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/printing/receipt_logo.dart';
 import '../../core/printing/thermal_printer.dart';
+import '../../domain/models/lodge_service.dart';
 import '../../domain/models/printer_config.dart';
 import '../../domain/models/receipt_doc.dart';
 import '../../presentation/providers/view_model_provider.dart';
@@ -54,6 +55,43 @@ Future<String?> runThermalPrint(
   } on ThermalPrintException catch (e) {
     return e.message;
   }
+}
+
+/// Prints [usage]'s token and says how it went. Also the reprint.
+Future<void> printServiceToken(BuildContext context, WidgetRef ref, ServiceUsage usage) async {
+  final messenger = ScaffoldMessenger.of(context);
+  final lodge = ref.read(authViewModelProvider).me?.lodge;
+  final result = await runThermalPrint(
+    context,
+    ref,
+    ReceiptDocs.serviceToken(usage, lodgeName: lodge?.name ?? '', lodge: lodge),
+  );
+  if (result != null) messenger.showSnackBar(SnackBar(content: Text(result)));
+}
+
+/// After a service is taken: its token number, with an optional **Print
+/// token**. Resolves when the dialog is dismissed. The service is already
+/// saved, so a print that fails costs nothing — the row can reprint it.
+Future<void> offerServiceToken(BuildContext context, WidgetRef ref, ServiceUsage usage) {
+  return showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (ctx) => AlertDialog(
+      title: Text('Service started · Token #${usage.tokenNumber}'),
+      content: Text('${usage.serviceName}${(usage.guestName ?? '').isEmpty ? '' : ' for ${usage.guestName}'}'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Done')),
+        FilledButton.icon(
+          icon: const Icon(Icons.print_rounded, size: 18),
+          label: const Text('Print token'),
+          onPressed: () async {
+            await printServiceToken(ctx, ref, usage);
+            if (ctx.mounted) Navigator.pop(ctx);
+          },
+        ),
+      ],
+    ),
+  );
 }
 
 /// After an order is taken: "Order sent" with an optional **Print KOT** for

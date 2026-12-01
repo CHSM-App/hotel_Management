@@ -8,9 +8,9 @@
   /* Headroom for the raised chips' own shadow, so it isn't clipped at the
      strip's edges the way a flat underline never needed room for. */
   padding: 5px 2px 11px;
-  /* Scrolls sideways rather than wrapping: ten sections on two or three lines
-     would push the list itself off a phone screen. */
-  overflow-x: auto;
+  /* Desktop: wrap onto a tidy second row instead of hiding chips behind an
+     invisible scrollbar. Phones switch to a snap-scrolling single row below. */
+  flex-wrap: wrap;
   scrollbar-width: none;
 }
 
@@ -27,11 +27,11 @@
   align-items: center;
   gap: 7px;
   flex: 0 0 auto;
-  padding: 8px 14px;
-  border: 1px solid transparent;
+  padding: 8px 8px 8px 16px;
+  border: 1px solid var(--border);
   border-radius: 999px;
   background: var(--surface);
-  box-shadow: var(--shadow-raised);
+  box-shadow: 0 1px 2px rgba(22, 33, 46, 0.05);
   font-size: 13.5px;
   font-weight: 600;
   line-height: 1;
@@ -42,8 +42,9 @@
 }
 
 .tabstrip__tab:hover {
-  box-shadow: var(--shadow-raised-hover);
-  color: var(--ink);
+  border-color: var(--brand-wash-edge);
+  background: var(--brand-wash);
+  color: var(--brand-ink);
 }
 
 .tabstrip__tab:focus-visible {
@@ -58,10 +59,10 @@
    so the live tab reads at a glance even mid-scroll. */
 .tabstrip__tab--on,
 .tabstrip__tab--on:hover {
-  background: var(--brand-wash);
-  border-color: var(--brand-wash-edge);
-  box-shadow: var(--shadow-pressed);
-  color: var(--brand-ink);
+  background: var(--brand);
+  border-color: var(--brand);
+  box-shadow: 0 2px 6px rgba(10, 58, 107, 0.28);
+  color: #fff;
 }
 
 .tabstrip__tab--dim {
@@ -73,9 +74,12 @@
 }
 
 .tabstrip__count {
-  padding: 1px 7px;
+  min-width: 22px;
+  padding: 3px 7px;
   border-radius: 999px;
-  background: var(--neu-sunken);
+  text-align: center;
+  line-height: 1;
+  background: var(--brand-wash);
   font-size: 11.5px;
   font-weight: 700;
   color: var(--text-muted);
@@ -85,8 +89,8 @@
 /* On the tinted chip the sunken grey has nothing to read against — it was
    tuned for a white one — so the badge flips to a white well of its own. */
 .tabstrip__tab--on .tabstrip__count {
-  background: var(--surface);
-  color: var(--brand-ink);
+  background: rgba(255, 255, 255, 0.2);
+  color: #fff;
 }
 
 .tabstrip__flag {
@@ -98,9 +102,20 @@
 }
 
 @media (max-width: 640px) {
+  /* Phones: one swipeable row, chips snap to the edge, slightly smaller. */
   .tabstrip {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scroll-snap-type: x proximity;
+    -webkit-overflow-scrolling: touch;
     margin-left: -2px;
     margin-right: -2px;
+  }
+
+  .tabstrip__tab {
+    scroll-snap-align: start;
+    padding: 7px 7px 7px 13px;
+    font-size: 13px;
   }
 }
 

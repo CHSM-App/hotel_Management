@@ -7,11 +7,17 @@ class MenuPortion {
   final num price;
   final bool isAvailable;
 
+  /// Pieces left, or null when this dish isn't stock-tracked.
+  final int? stockQty;
+  final int? lowStockQty;
+
   const MenuPortion({
     required this.id,
     this.label = '',
     this.price = 0,
     this.isAvailable = true,
+    this.stockQty,
+    this.lowStockQty,
   });
 
   factory MenuPortion.fromJson(Map<String, dynamic> json) => MenuPortion(
@@ -19,6 +25,8 @@ class MenuPortion {
     label: asStringOrNull(json['label']) ?? '',
     price: asNumOrNull(json['price']) ?? 0,
     isAvailable: asBool(json['isAvailable']),
+    stockQty: asIntOrNull(json['stockQty']),
+    lowStockQty: asIntOrNull(json['lowStockQty']),
   );
 }
 
@@ -46,6 +54,12 @@ class MenuItem {
   final String? image;
   final List<MenuPortion> portions;
 
+  /// Sold by the piece and counted (cold drinks, ice creams). The count is on
+  /// each size, or on the dish itself when it has none.
+  final bool trackStock;
+  final int? stockQty;
+  final int? lowStockQty;
+
   const MenuItem({
     required this.id,
     this.categoryId = 0,
@@ -58,6 +72,9 @@ class MenuItem {
     this.sortOrder = 0,
     this.image,
     this.portions = const [],
+    this.trackStock = false,
+    this.stockQty,
+    this.lowStockQty,
   });
 
   factory MenuItem.fromJson(Map<String, dynamic> json) => MenuItem(
@@ -71,6 +88,9 @@ class MenuItem {
     isActive: asBool(json['isActive']),
     sortOrder: asInt(json['sortOrder']),
     image: asStringOrNull(json['image']),
+    trackStock: asBool(json['trackStock']),
+    stockQty: asIntOrNull(json['stockQty']),
+    lowStockQty: asIntOrNull(json['lowStockQty']),
     portions: (json['portions'] as List? ?? const [])
         .map((e) => MenuPortion.fromJson(e as Map<String, dynamic>))
         .toList(),
@@ -83,8 +103,55 @@ class MenuItem {
   /// What to order at, given a chosen size.
   num priceFor(MenuPortion? portion) => portion?.price ?? price;
 
+  /// What a card says about a counted dish; empty when it isn't counted.
+  String get stockSummary {
+    if (!trackStock) return '';
+    if (!hasPortions) {
+      return (stockQty ?? 0) == 0 ? 'Sold out' : '$stockQty left';
+    }
+    if (portions.every((p) => (p.stockQty ?? 0) == 0)) return 'Sold out';
+    return portions.map((p) => '${p.label}: ${p.stockQty ?? 0}').join(' · ');
+  }
+
   /// Whether this can be put on a ticket at all.
   bool get orderable => isActive && isAvailable;
+}
+
+/// One line of a counted dish's stock history.
+class MenuStockMovement {
+  final int id;
+  final String portionLabel;
+  final int change;
+  final int balanceAfter;
+  final String reason;
+  final String? note;
+  final String? createdAt;
+  final int? orderNumber;
+  final String? userName;
+
+  const MenuStockMovement({
+    required this.id,
+    this.portionLabel = '',
+    this.change = 0,
+    this.balanceAfter = 0,
+    this.reason = '',
+    this.note,
+    this.createdAt,
+    this.orderNumber,
+    this.userName,
+  });
+
+  factory MenuStockMovement.fromJson(Map<String, dynamic> json) => MenuStockMovement(
+    id: asInt(json['id']),
+    portionLabel: asStringOrNull(json['portionLabel']) ?? '',
+    change: asInt(json['change']),
+    balanceAfter: asInt(json['balanceAfter']),
+    reason: asStringOrNull(json['reason']) ?? '',
+    note: asStringOrNull(json['note']),
+    createdAt: asStringOrNull(json['createdAt']),
+    orderNumber: asIntOrNull(json['orderNumber']),
+    userName: asStringOrNull(json['userName']),
+  );
 }
 
 /// A section of the menu.

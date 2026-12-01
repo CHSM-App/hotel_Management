@@ -90,6 +90,14 @@ function buildCancellationSample(event, lodge) {
   ];
 }
 
+// Meta's event_cancel prints its own reason label, so none is added here.
+function eventCancelParams(event, lodge) {
+  const [customer_name, business_name, venue_name, event_date, , refund_details, contact_number] =
+    buildCancellationSample(event, lodge);
+  const cancellation_reason = clean(event.cancelReason);
+  return { customer_name, business_name, venue_name, event_date, cancellation_reason, refund_details, contact_number };
+}
+
 async function loadLodge(lodgeId) {
   const pool = await getPool();
   const result = await pool
@@ -113,7 +121,8 @@ async function notifyEventCancelled(lodgeId, event) {
       event.organiserPhone,
       whatsapp.EVENT_CANCELLATION_TEMPLATE_ID,
       sample.join(','),
-      'event_cancellation'
+      'event_cancellation',
+      { name: 'event_cancel', params: eventCancelParams(event, lodge) }
     );
     logger.info({ eventId: event.id, lodgeId, campaignId }, 'Event cancellation notice sent on WhatsApp');
     return { status: 'sent', campaignId };
@@ -126,6 +135,7 @@ async function notifyEventCancelled(lodgeId, event) {
 module.exports = {
   notifyEventCancelled,
   buildCancellationSample,
+  eventCancelParams,
   refundModeAmount,
   eventDate,
   clean,

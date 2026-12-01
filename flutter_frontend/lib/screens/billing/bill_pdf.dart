@@ -13,6 +13,7 @@ import '../../domain/models/invoice.dart';
 import '../../widgets/format.dart' show formatHeadCount;
 import '../bookings/receipt_download.dart';
 import '../bookings/receipt_share.dart';
+import '../reports/report_pdf_style.dart';
 
 /// The bill, as the property's own memo.
 ///
@@ -88,69 +89,71 @@ class BillPdf {
     /// about the right size, and only the words catch that.
     bool compress = true,
   }) async {
-    final doc = pw.Document(compress: compress);
     final logo = await _fetchLogo(invoice.lodgeLogoUrl);
+    return ReportPdfStyle.save(() {
+      final doc = pw.Document(compress: compress);
 
-    doc.addPage(
-      pw.Page(
-        // A5 rather than A6. The memo carries a masthead, four ruled strips, a
-        // stay block, up to nine money rows and a footer with two signatures —
-        // at A6 the rules collide. A5 is the size the printed pad actually is.
-        pageFormat: PdfPageFormat.a5.copyWith(
-          marginTop: 18,
-          marginBottom: 18,
-          marginLeft: 18,
-          marginRight: 18,
-        ),
-        build: (context) {
-          final memo = _memo(invoice, lodgeName, logo);
-          if (!invoice.isProvisional) return memo;
-          // Written with no network, so the invoice number is not the server's
-          // yet. Said across the page and again at the foot, so it cannot be
-          // mistaken for the tax invoice it will be replaced by.
-          return pw.Stack(
-            children: [
-              memo,
-              pw.Positioned.fill(
-                child: pw.Center(
-                  child: pw.Transform.rotate(
-                    angle: -0.6,
-                    child: pw.Opacity(
-                      opacity: 0.16,
-                      child: pw.Text(
-                        'PROVISIONAL',
-                        style: pw.TextStyle(
-                          fontSize: 64,
-                          fontWeight: pw.FontWeight.bold,
-                          color: PdfColors.red800,
+      doc.addPage(
+        pw.Page(
+          // A5 rather than A6. The memo carries a masthead, four ruled strips, a
+          // stay block, up to nine money rows and a footer with two signatures —
+          // at A6 the rules collide. A5 is the size the printed pad actually is.
+          pageFormat: PdfPageFormat.a5.copyWith(
+            marginTop: 18,
+            marginBottom: 18,
+            marginLeft: 18,
+            marginRight: 18,
+          ),
+          build: (context) {
+            final memo = _memo(invoice, lodgeName, logo);
+            if (!invoice.isProvisional) return memo;
+            // Written with no network, so the invoice number is not the server's
+            // yet. Said across the page and again at the foot, so it cannot be
+            // mistaken for the tax invoice it will be replaced by.
+            return pw.Stack(
+              children: [
+                memo,
+                pw.Positioned.fill(
+                  child: pw.Center(
+                    child: pw.Transform.rotate(
+                      angle: -0.6,
+                      child: pw.Opacity(
+                        opacity: 0.16,
+                        child: ReportPdfStyle.text(
+                          'PROVISIONAL',
+                          style: pw.TextStyle(
+                            fontSize: 64,
+                            fontWeight: pw.FontWeight.bold,
+                            color: PdfColors.red800,
+                          ),
                         ),
                       ),
                     ),
                   ),
                 ),
-              ),
-              pw.Positioned(
-                left: 0,
-                right: 0,
-                bottom: 0,
-                child: pw.Text(
-                  'PROVISIONAL BILL - not a tax invoice. The official invoice is '
-                  'issued when this is recorded with the server.',
-                  textAlign: pw.TextAlign.center,
-                  style: pw.TextStyle(
-                    fontSize: 7,
-                    fontWeight: pw.FontWeight.bold,
-                    color: PdfColors.red800,
+                pw.Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  child: ReportPdfStyle.text(
+                    'PROVISIONAL BILL - not a tax invoice. The official invoice is '
+                    'issued when this is recorded with the server.',
+                    textAlign: pw.TextAlign.center,
+                    style: pw.TextStyle(
+                      fontSize: 7,
+                      fontWeight: pw.FontWeight.bold,
+                      color: PdfColors.red800,
+                    ),
                   ),
                 ),
-              ),
-            ],
-          );
-        },
-      ),
-    );
+              ],
+            );
+          },
+        ),
+      );
 
-    return doc.save();
+      return doc;
+    });
   }
 
   /// The property's logo, as bytes ready for [pw.MemoryImage] — null when the
@@ -217,7 +220,7 @@ class BillPdf {
                 crossAxisAlignment: pw.CrossAxisAlignment.stretch,
                 children: [
                   pw.Center(
-                    child: pw.Text(
+                    child: ReportPdfStyle.text(
                       ascii(
                         kDocumentLabels[inv.documentType]?.toUpperCase() ??
                             'BILL',
@@ -230,7 +233,7 @@ class BillPdf {
                   ),
                   pw.SizedBox(height: 2),
                   pw.Center(
-                    child: pw.Text(
+                    child: ReportPdfStyle.text(
                       ascii(name),
                       style: pw.TextStyle(
                         fontSize: 15,
@@ -266,7 +269,7 @@ class BillPdf {
                               .split(RegExp('[,/]'))
                               .map((p) => p.trim())
                               .where((p) => p.isNotEmpty))
-                        pw.Text(
+                        ReportPdfStyle.text(
                           ascii('Mob. $p'),
                           style: pw.TextStyle(
                             fontSize: 7,
@@ -280,7 +283,7 @@ class BillPdf {
           ),
           if (inv.lodgeAddress != null)
             pw.Center(
-              child: pw.Text(
+              child: ReportPdfStyle.text(
                 ascii(inv.lodgeAddress!),
                 style: pw.TextStyle(
                   fontSize: 8,
@@ -292,7 +295,7 @@ class BillPdf {
           // bill that omits it is defective whether or not it was in doubt.
           if (isGst && inv.gstin != null)
             pw.Center(
-              child: pw.Text(
+              child: ReportPdfStyle.text(
                 ascii('GSTIN No. ${inv.gstin}'),
                 style: pw.TextStyle(
                   fontSize: 8,
@@ -608,7 +611,7 @@ class BillPdf {
                       bottom: pw.BorderSide(width: 0.4, color: _dotColor),
                     ),
                   ),
-                  child: pw.Text(
+                  child: ReportPdfStyle.text(
                     ascii(_inWords(inv.totalAmount)),
                     style: pw.TextStyle(
                       fontSize: 8,
@@ -623,11 +626,11 @@ class BillPdf {
 
           _rule(),
           // ── Footer ──────────────────────────────────────────────────────
-          pw.Text(
+          ReportPdfStyle.text(
             ascii('Subject to ${inv.lodgeCity ?? 'local'} Jurisdiction.'),
             style: const pw.TextStyle(fontSize: 6),
           ),
-          pw.Text(
+          ReportPdfStyle.text(
             ascii(
               'Declaration : I/We declare that this invoice shows that actual '
               'price of the services described and that all particulars are true '
@@ -635,7 +638,7 @@ class BillPdf {
             ),
             style: const pw.TextStyle(fontSize: 6),
           ),
-          pw.Text(
+          ReportPdfStyle.text(
             ascii(
               inv.checkinMode != 'HOUR_24'
                   ? 'Checkout by ${_clockLabel(inv.checkOutTime) ?? '11:00 AM'} on the departure date.'
@@ -647,7 +650,7 @@ class BillPdf {
           if (inv.isVoid) ...[
             pw.SizedBox(height: 4),
             pw.Center(
-              child: pw.Text(
+              child: ReportPdfStyle.text(
                 ascii(
                   'VOID${inv.voidReason == null ? '' : ' — ${inv.voidReason}'}',
                 ),
@@ -667,7 +670,7 @@ class BillPdf {
               _sign("Guest's Sign."),
               pw.Expanded(
                 child: pw.Center(
-                  child: pw.Text(
+                  child: ReportPdfStyle.text(
                     ascii('THANK YOU!'),
                     style: pw.TextStyle(
                       fontSize: 11,
@@ -889,7 +892,7 @@ class BillPdf {
           blankRow(
             pw.Padding(
               padding: const pw.EdgeInsets.only(left: 2, top: 3),
-              child: pw.Text(
+              child: ReportPdfStyle.text(
                 ascii(
                   'Room ${block.room} · ${block.base.nights} '
                   '${block.base.nights == 1 ? 'day' : 'days'}',
@@ -948,7 +951,7 @@ class BillPdf {
                   top: 1.5,
                   bottom: 1.5,
                 ),
-                child: pw.Text(
+                child: ReportPdfStyle.text(
                   ascii(line.label),
                   style: const pw.TextStyle(fontSize: 7),
                 ),
@@ -969,7 +972,7 @@ class BillPdf {
             children: [
               pw.Padding(
                 padding: const pw.EdgeInsets.only(left: 6, top: 1.5, bottom: 2),
-                child: pw.Text(
+                child: ReportPdfStyle.text(
                   ascii('Room ${block.room} total'),
                   style: pw.TextStyle(
                     fontSize: 7,
@@ -993,7 +996,7 @@ class BillPdf {
         blankRow(
           pw.Padding(
             padding: const pw.EdgeInsets.only(left: 2, top: 2),
-            child: pw.Text(
+            child: ReportPdfStyle.text(
               ascii('Rates above include GST'),
               style: const pw.TextStyle(
                 fontSize: 6.5,
@@ -1017,7 +1020,7 @@ class BillPdf {
           children: [
             pw.Padding(
               padding: const pw.EdgeInsets.only(left: 3, top: 1.5, bottom: 1.5),
-              child: pw.Text(
+              child: ReportPdfStyle.text(
                 ascii(c.label),
                 style: const pw.TextStyle(fontSize: 7),
               ),
@@ -1043,7 +1046,7 @@ class BillPdf {
           children: [
             pw.Padding(
               padding: const pw.EdgeInsets.only(left: 3, top: 1.5, bottom: 1.5),
-              child: pw.Text(
+              child: ReportPdfStyle.text(
                 ascii('Late checkout'),
                 style: const pw.TextStyle(fontSize: 7),
               ),
@@ -1108,7 +1111,7 @@ class BillPdf {
                         child: pw.Row(
                           children: [
                             pw.Expanded(
-                              child: pw.Text(
+                              child: ReportPdfStyle.text(
                                 ascii(e.label),
                                 style: pw.TextStyle(
                                   fontSize: 7,
@@ -1116,7 +1119,7 @@ class BillPdf {
                                 ),
                               ),
                             ),
-                            pw.Text(
+                            ReportPdfStyle.text(
                               ascii(_amt(e.amount)),
                               style: pw.TextStyle(
                                 fontSize: 7,
@@ -1141,7 +1144,7 @@ class BillPdf {
         pw.Row(
           children: [
             pw.Expanded(
-              child: pw.Text(
+              child: ReportPdfStyle.text(
                 ascii('Misc Charges'),
                 style: pw.TextStyle(
                   fontSize: 7,
@@ -1150,7 +1153,7 @@ class BillPdf {
               ),
             ),
             if (isGst)
-              pw.Text(
+              ReportPdfStyle.text(
                 ascii('SAC $_sacFood'),
                 style: const pw.TextStyle(
                   fontSize: 6,
@@ -1167,14 +1170,14 @@ class BillPdf {
                 child: pw.Column(
                   crossAxisAlignment: pw.CrossAxisAlignment.start,
                   children: [
-                    pw.Text(
+                    ReportPdfStyle.text(
                       ascii(item.name),
                       style: pw.TextStyle(
                         fontSize: 7,
                         fontWeight: pw.FontWeight.bold,
                       ),
                     ),
-                    pw.Text(
+                    ReportPdfStyle.text(
                       ascii('${_qty(item.quantity)} x ${_amt(item.unitPrice)}'),
                       style: const pw.TextStyle(
                         fontSize: 6,
@@ -1184,7 +1187,7 @@ class BillPdf {
                   ],
                 ),
               ),
-              pw.Text(
+              ReportPdfStyle.text(
                 ascii(_amt(item.lineTotal)),
                 style: pw.TextStyle(
                   fontSize: 7,
@@ -1199,12 +1202,12 @@ class BillPdf {
             pw.Row(
               children: [
                 pw.Expanded(
-                  child: pw.Text(
+                  child: ReportPdfStyle.text(
                     ascii(c.label),
                     style: pw.TextStyle(fontSize: 7, fontWeight: pw.FontWeight.bold),
                   ),
                 ),
-                pw.Text(
+                ReportPdfStyle.text(
                   ascii(_amt(c.amount)),
                   style: pw.TextStyle(fontSize: 7, fontWeight: pw.FontWeight.bold),
                 ),
@@ -1219,7 +1222,7 @@ class BillPdf {
     child: pw.Column(
       crossAxisAlignment: pw.CrossAxisAlignment.stretch,
       children: [
-        pw.Text(
+        ReportPdfStyle.text(
           ascii('Other services'),
           style: pw.TextStyle(fontSize: 7, fontWeight: pw.FontWeight.bold),
         ),
@@ -1231,14 +1234,14 @@ class BillPdf {
                 child: pw.Column(
                   crossAxisAlignment: pw.CrossAxisAlignment.start,
                   children: [
-                    pw.Text(
+                    ReportPdfStyle.text(
                       ascii(item.name),
                       style: pw.TextStyle(
                         fontSize: 7,
                         fontWeight: pw.FontWeight.bold,
                       ),
                     ),
-                    pw.Text(
+                    ReportPdfStyle.text(
                       ascii(
                         '${_qty(item.quantity)} x ${_amt(item.unitPrice)}'
                         '${isGst && item.gstRatePercent > 0 ? ' · GST ${item.gstRatePercent}%' : ''}',
@@ -1251,7 +1254,7 @@ class BillPdf {
                   ],
                 ),
               ),
-              pw.Text(
+              ReportPdfStyle.text(
                 ascii(_amt(item.lineTotal)),
                 style: pw.TextStyle(
                   fontSize: 7,
@@ -1284,7 +1287,7 @@ class BillPdf {
     ),
   );
 
-  static pw.Widget _label(String text) => pw.Text(
+  static pw.Widget _label(String text) => ReportPdfStyle.text(
     ascii(text),
     style: const pw.TextStyle(fontSize: 7, color: PdfColors.grey700),
   );
@@ -1313,7 +1316,7 @@ class BillPdf {
             bottom: pw.BorderSide(width: 0.4, color: _dotColor),
           ),
         ),
-        child: pw.Text(
+        child: ReportPdfStyle.text(
           ascii(value),
           style: pw.TextStyle(
             fontSize: fine ? 6.5 : 8,
@@ -1328,7 +1331,7 @@ class BillPdf {
     pw.TextAlign align = pw.TextAlign.left,
   }) => pw.Container(
     padding: const pw.EdgeInsets.symmetric(horizontal: 3, vertical: 2),
-    child: pw.Text(
+    child: ReportPdfStyle.text(
       ascii(text),
       textAlign: align,
       style: pw.TextStyle(
@@ -1367,7 +1370,7 @@ class BillPdf {
   /// (a room heading, "Rates above include GST", Place of Supply).
   static pw.Widget _rsCell(num? value, {bool strong = false}) => pw.Container(
     padding: const pw.EdgeInsets.only(left: 3, right: 3, top: 1.5, bottom: 1.5),
-    child: pw.Text(
+    child: ReportPdfStyle.text(
       value == null ? '' : ascii(_split(value).$1),
       textAlign: pw.TextAlign.right,
       style: pw.TextStyle(
@@ -1379,7 +1382,7 @@ class BillPdf {
 
   static pw.Widget _psCell(num? value, {bool strong = false}) => pw.Container(
     padding: const pw.EdgeInsets.only(left: 3, right: 3, top: 1.5, bottom: 1.5),
-    child: pw.Text(
+    child: ReportPdfStyle.text(
       value == null ? '' : ascii(_split(value).$2),
       textAlign: pw.TextAlign.right,
       style: pw.TextStyle(
@@ -1415,7 +1418,7 @@ class BillPdf {
         child: pw.Column(
           crossAxisAlignment: pw.CrossAxisAlignment.end,
           children: [
-            pw.Text(
+            ReportPdfStyle.text(
               ascii(label),
               textAlign: pw.TextAlign.right,
               style: pw.TextStyle(
@@ -1424,7 +1427,7 @@ class BillPdf {
               ),
             ),
             if (sub != null)
-              pw.Text(
+              ReportPdfStyle.text(
                 ascii(sub),
                 style: const pw.TextStyle(
                   fontSize: 6,
@@ -1450,7 +1453,7 @@ class BillPdf {
       children: [
         pw.Container(height: 0.5, color: _lineColor),
         pw.SizedBox(height: 1),
-        pw.Text(ascii(caption), style: const pw.TextStyle(fontSize: 6)),
+        ReportPdfStyle.text(ascii(caption), style: const pw.TextStyle(fontSize: 6)),
       ],
     ),
   );

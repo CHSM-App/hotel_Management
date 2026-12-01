@@ -554,6 +554,11 @@
   }
 }
 
+.order-item__add:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
 .order-item__add:active {
   transform: scale(0.92);
 }

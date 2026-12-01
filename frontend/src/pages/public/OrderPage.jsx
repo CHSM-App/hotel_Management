@@ -255,7 +255,7 @@ function OrderSheet({
                       <button
                         type="button"
                         onClick={() => setQty(line.id, line.portionId, line.quantity + 1)}
-                        disabled={placing || line.quantity >= 99}
+                        disabled={placing || line.quantity >= line.max}
                         aria-label={`One more ${line.name}`}
                       >
                         <StepIcon kind="plus" />
@@ -714,14 +714,20 @@ export default function OrderPage({ mode }) {
     [isTable, slug, token],
   );
 
+  // Bumped when an order is refused, so sold-out counts are re-read.
+  const [menuRead, setMenuRead] = useState(0);
+
   useEffect(() => {
     apiGet(contextPath)
       .then((data) => {
         setContext(data);
         setError('');
       })
-      .catch((err) => setError(err instanceof ApiError ? err.message : 'Could not load the menu.'));
-  }, [contextPath]);
+      .catch((err) => {
+        // A failed re-read keeps the menu already on screen.
+        if (!menuRead) setError(err instanceof ApiError ? err.message : 'Could not load the menu.');
+      });
+  }, [contextPath, menuRead]);
 
   // Signing out, whether the guest asked or the PIN stopped working. Reception
   // clears food_pin at check-out, so the second case is the ordinary end of a
@@ -1050,6 +1056,16 @@ export default function OrderPage({ mode }) {
   // A half plate and a full plate of the same dish are two lines, so the key
   // is the pair. A dish without sizes keeps a bare id, which is what every
   // cart written before portions existed already looks like.
+  // How many of one dish or size may be in the cart: 99, or fewer for a counted
+  // item. An order being edited may keep what it is already holding.
+  const maxFor = (itemId, portionId) => {
+    const item = allItems.find((i) => String(i.id) === String(itemId));
+    const unit = portionId ? item?.portions?.find((p) => String(p.id) === String(portionId)) : item;
+    if (unit?.maxQty == null) return 99;
+    const key = portionId ? `${itemId}:${portionId}` : String(itemId);
+    return Math.min(99, unit.maxQty + (editing?.held[key] || 0));
+  };
+
   const lines = Object.entries(cart)
     .map(([key, quantity]) => {
       const [itemId, portionId] = key.split(':');
@@ -1068,6 +1084,7 @@ export default function OrderPage({ mode }) {
         name: portion ? `${item.name} (${portion.label})` : item.name,
         price: portion ? portion.price : item.price,
         quantity,
+        max: maxFor(item.id, portion?.id),
       };
     })
     .filter(Boolean);
@@ -1083,8 +1100,9 @@ export default function OrderPage({ mode }) {
     setCart((c) => {
       const next = { ...c };
       const key = cartKey(itemId, portionId);
-      if (quantity <= 0) delete next[key];
-      else next[key] = Math.min(99, quantity);
+      const allowed = Math.min(maxFor(itemId, portionId), quantity);
+      if (allowed <= 0) delete next[key];
+      else next[key] = allowed;
       return next;
     });
   };
@@ -1195,7 +1213,7 @@ export default function OrderPage({ mode }) {
 
     setCart(next);
     setNote(order.note || '');
-    setEditing({ token: order.token, orderNumber: order.orderNumber, dropped });
+    setEditing({ token: order.token, orderNumber: order.orderNumber, dropped, held: next });
     setPlaceError('');
     setCartOpen(true);
     // Editing is menu work — the steppers down there are what change the order,
@@ -1330,6 +1348,7 @@ export default function OrderPage({ mode }) {
         return;
       }
       reportPlaceError(err instanceof ApiError ? err.message : 'Could not place the order.');
+      if (err instanceof ApiError && err.status === 409) setMenuRead((n) => n + 1);
     } finally {
       setPlacing(false);
     }
@@ -1782,6 +1801,7 @@ export default function OrderPage({ mode }) {
                                           <button
                                             type="button"
                                             onClick={() => setQty(item.id, null, cart[item.id] + 1)}
+                                            disabled={cart[item.id] >= maxFor(item.id, null)}
                                             aria-label={`One more ${item.name}`}
                                           ><StepIcon kind="plus" /></button>
                                         </>
@@ -1793,8 +1813,9 @@ export default function OrderPage({ mode }) {
  whileTap={reduceMotion ? undefined : { scale: 0.94 }}
  transition={{ type: 'spring', stiffness: 520, damping: 28 }}
                                           onClick={() => setQty(item.id, null, 1)}
+                                          disabled={maxFor(item.id, null) === 0}
                                         >
-                                          Add
+                                          {maxFor(item.id, null) === 0 ? 'Sold out' : 'Add'}
                                         </motion.button>
                                       )}
                                     </div>
@@ -1853,6 +1874,7 @@ export default function OrderPage({ mode }) {
                                             <button
                                               type="button"
                                               onClick={() => setQty(item.id, portion.id, qty + 1)}
+                                              disabled={qty >= maxFor(item.id, portion.id)}
                                               aria-label={`One more ${item.name}, ${portion.label}`}
                                             ><StepIcon kind="plus" /></button>
                                           </>
@@ -1864,8 +1886,9 @@ export default function OrderPage({ mode }) {
  whileTap={reduceMotion ? undefined : { scale: 0.94 }}
  transition={{ type: 'spring', stiffness: 520, damping: 28 }}
                                             onClick={() => setQty(item.id, portion.id, 1)}
+                                            disabled={maxFor(item.id, portion.id) === 0}
                                           >
-                                            Add
+                                            {maxFor(item.id, portion.id) === 0 ? 'Sold out' : 'Add'}
                                           </motion.button>
                                         )}
                                       </div>

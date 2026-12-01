@@ -328,8 +328,13 @@ class TablePageBody extends StatelessWidget {
   final EdgeInsetsGeometry? padding;
   final List<Widget> children;
 
+  /// Laid out at full height with no scrolling of its own, for a parent page
+  /// that stacks it with another section (Orders & Billing's "All").
+  final bool embedded;
+
   const TablePageBody({
     super.key,
+    this.embedded = false,
     required this.table,
     this.padding,
     required this.children,
@@ -337,6 +342,12 @@ class TablePageBody extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (embedded) {
+      return Padding(
+        padding: padding ?? EdgeInsets.zero,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
+      );
+    }
     if (!table || children.isEmpty) {
       return ListView(
         padding: padding,

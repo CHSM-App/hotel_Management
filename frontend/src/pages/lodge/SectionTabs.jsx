@@ -42,15 +42,17 @@ export default function SectionTabs({ tabs, activeId, onChange, ariaLabel }) {
             onClick={() => onChange(tab.id)}
           >
             <span className="tabstrip__name">{tab.name}</span>
-            <motion.span
-              key={tab.count}
-              className="tabstrip__count"
-              initial={reduce ? false : { scale: 0.7 }}
-              animate={{ scale: 1 }}
-              transition={{ type: 'spring', stiffness: 420, damping: 16 }}
-            >
-              {tab.count}
-            </motion.span>
+            {tab.count != null && (
+              <motion.span
+                key={tab.count}
+                className="tabstrip__count"
+                initial={reduce ? false : { scale: 0.7 }}
+                animate={{ scale: 1 }}
+                transition={{ type: 'spring', stiffness: 420, damping: 16 }}
+              >
+                {tab.count}
+              </motion.span>
+            )}
             {tab.flagged && <span className="tabstrip__flag" title={tab.flagTitle} />}
             {on && (
               <motion.span

@@ -17,6 +17,26 @@ String barCleanPhone(String raw) {
   return d;
 }
 
+/// True when [message] is the server refusing an order or a removal because
+/// there is not enough stock (bar bottles, or a counted menu item).
+bool isStockShortage(String? message) =>
+    message != null && RegExp(r'not enough stock|insufficient stock|sold out|\bleft\.', caseSensitive: false).hasMatch(message);
+
+/// A pop-up the desk cannot miss, for an order the stock cannot cover.
+Future<void> showStockShortDialog(BuildContext context, String message) {
+  return showDialog<void>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      icon: const Icon(Icons.inventory_2_outlined, color: AppTheme.danger, size: 32),
+      title: const Text('Not enough stock'),
+      content: Text(message),
+      actions: [
+        FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('OK')),
+      ],
+    ),
+  );
+}
+
 void barSnack(BuildContext context, String message) {
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
@@ -68,11 +88,12 @@ class BarQty extends StatefulWidget {
   final int value;
   final ValueChanged<int> onChanged;
   final int min;
+  final int max;
 
   /// Small round buttons and a slim field — for dense lists of orderable lines.
   final bool compact;
 
-  const BarQty({super.key, required this.value, required this.onChanged, this.min = 0, this.compact = false});
+  const BarQty({super.key, required this.value, required this.onChanged, this.min = 0, this.max = 100, this.compact = false});
 
   @override
   State<BarQty> createState() => _BarQtyState();
@@ -93,7 +114,9 @@ class _BarQtyState extends State<BarQty> {
     super.dispose();
   }
 
-  void _set(int v) => widget.onChanged(v.clamp(widget.min, 100));
+  int get _top => widget.max.clamp(widget.min, 100);
+
+  void _set(int v) => widget.onChanged(v.clamp(widget.min, _top));
 
   Widget _round(IconData icon, VoidCallback? onTap) => SizedBox(
     width: 30,
@@ -139,7 +162,7 @@ class _BarQtyState extends State<BarQty> {
         ),
       ),
       const SizedBox(width: 6),
-      _round(Icons.add_rounded, widget.value < 100 ? () => _set(widget.value + 1) : null),
+      _round(Icons.add_rounded, widget.value < _top ? () => _set(widget.value + 1) : null),
     ],
   );
 
@@ -171,7 +194,7 @@ class _BarQtyState extends State<BarQty> {
       IconButton(
         visualDensity: VisualDensity.compact,
         icon: const Icon(Icons.add_circle_outline_rounded),
-        onPressed: widget.value < 100 ? () => _set(widget.value + 1) : null,
+        onPressed: widget.value < _top ? () => _set(widget.value + 1) : null,
       ),
     ],
   );

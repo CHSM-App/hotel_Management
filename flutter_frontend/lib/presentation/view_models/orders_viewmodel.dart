@@ -515,8 +515,9 @@ class OrdersViewModel extends StateNotifier<OrdersState> {
     bool isParcel = false,
     String note = '',
     required List<OrderLineDraft> lines,
+    List<Map<String, int>> drinkItems = const [],
   }) async {
-    if (state.working || lines.isEmpty) return null;
+    if (state.working || (lines.isEmpty && drinkItems.isEmpty)) return null;
     state = state.copyWith(working: true, clearError: true);
     try {
       final order = await usecase.createCounterOrder(
@@ -528,6 +529,7 @@ class OrdersViewModel extends StateNotifier<OrdersState> {
         isParcel: isParcel,
         note: note,
         lines: lines,
+        drinkItems: drinkItems,
       );
       if (!mounted) return order;
       state = state.copyWith(working: false);

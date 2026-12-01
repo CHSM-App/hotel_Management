@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/network/token_provider.dart';
 import '../../core/network/api_error_message.dart';
+import '../../core/storage/token_storage.dart';
 import '../../domain/models/me.dart';
 import '../../domain/usecase/auth_usecase.dart';
 
@@ -46,6 +47,7 @@ class AuthViewModel extends StateNotifier<AuthState> {
             role: session.role,
             name: session.name,
             lodgeId: session.lodgeId,
+            refreshToken: session.refreshToken,
           );
       state = state.copyWith(isLoading: false);
       return true;
@@ -81,6 +83,14 @@ class AuthViewModel extends StateNotifier<AuthState> {
   }
 
   Future<void> signOut() async {
+    // Best effort, and never allowed to hold up signing out: with no network
+    // the phone still forgets the token, and the server's copy lapses unused.
+    try {
+      final refreshToken = await TokenStorage.getValue(TokenStorage.refreshKey);
+      if (refreshToken != null) {
+        await usecase.logout(refreshToken).timeout(const Duration(seconds: 5));
+      }
+    } catch (_) {}
     await ref.read(tokenProvider.notifier).clearSession();
     state = const AuthState();
   }

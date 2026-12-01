@@ -52,117 +52,119 @@ class EventReportPdf {
     final cancelled = s.cancelled;
     final runningHead = '${ReportPdfStyle.ascii(name)} - events & functions report, $period';
 
-    final doc = pw.Document();
-    doc.addPage(
-      pw.MultiPage(
-        maxPages: 2000,
-        pageFormat: PdfPageFormat.a4.landscape.copyWith(
-          marginLeft: ReportPdfStyle.margin,
-          marginRight: ReportPdfStyle.margin,
-          marginTop: ReportPdfStyle.margin,
-          marginBottom: ReportPdfStyle.margin + 16,
-        ),
-        header: (context) => context.pageNumber == 1
-            ? pw.SizedBox()
-            : pw.Padding(
-                padding: const pw.EdgeInsets.only(bottom: 10),
-                child: pw.Text(runningHead, style: pw.TextStyle(fontSize: 7.5, color: ReportPdfStyle.muted)),
-              ),
-        footer: (context) => pw.Column(
-          crossAxisAlignment: pw.CrossAxisAlignment.stretch,
-          children: [
-            pw.Container(height: 0.5, color: ReportPdfStyle.rule),
-            pw.SizedBox(height: 4),
-            pw.Row(
-              children: [
-                pw.Expanded(
-                  child: pw.Text(
-                    ReportPdfStyle.ascii(
-                      '$name . Events & functions report, $period . All amounts in Rs. . '
-                      'Cancelled/expired functions excluded from all money figures.',
-                    ),
-                    style: pw.TextStyle(fontSize: 7, color: ReportPdfStyle.muted),
-                    maxLines: 1,
-                    overflow: pw.TextOverflow.clip,
-                  ),
+    return ReportPdfStyle.save(() {
+      final doc = pw.Document();
+      doc.addPage(
+        pw.MultiPage(
+          maxPages: 2000,
+          pageFormat: PdfPageFormat.a4.landscape.copyWith(
+            marginLeft: ReportPdfStyle.margin,
+            marginRight: ReportPdfStyle.margin,
+            marginTop: ReportPdfStyle.margin,
+            marginBottom: ReportPdfStyle.margin + 16,
+          ),
+          header: (context) => context.pageNumber == 1
+              ? pw.SizedBox()
+              : pw.Padding(
+                  padding: const pw.EdgeInsets.only(bottom: 10),
+                  child: ReportPdfStyle.text(runningHead, style: pw.TextStyle(fontSize: 7.5, color: ReportPdfStyle.muted)),
                 ),
-                pw.Text('Page ${context.pageNumber} of ${context.pagesCount}',
-                    style: pw.TextStyle(fontSize: 7, color: ReportPdfStyle.muted)),
-              ],
+          footer: (context) => pw.Column(
+            crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+            children: [
+              pw.Container(height: 0.5, color: ReportPdfStyle.rule),
+              pw.SizedBox(height: 4),
+              pw.Row(
+                children: [
+                  pw.Expanded(
+                    child: ReportPdfStyle.text(
+                      ReportPdfStyle.ascii(
+                        '$name . Events & functions report, $period . All amounts in Rs. . '
+                        'Cancelled/expired functions excluded from all money figures.',
+                      ),
+                      style: pw.TextStyle(fontSize: 7, color: ReportPdfStyle.muted),
+                      maxLines: 1,
+                      overflow: pw.TextOverflow.clip,
+                    ),
+                  ),
+                  pw.Text('Page ${context.pageNumber} of ${context.pagesCount}',
+                      style: pw.TextStyle(fontSize: 7, color: ReportPdfStyle.muted)),
+                ],
+              ),
+            ],
+          ),
+          build: (context) => [
+            ReportPdfStyle.masthead(
+              name: name,
+              title: 'Events & functions report',
+              subtitle: period,
+              generatedAt: generatedAt,
             ),
+            ReportPdfStyle.note(
+              'Functions are counted by the day they start - a function running past midnight is counted once, on '
+              'the evening it begins. Cancelled and expired functions are listed in the register for the record but '
+              'excluded from every money figure below, except cancellation charges kept, which are shown separately. '
+              'All amounts in rupees.',
+            ),
+            ReportPdfStyle.tiles([
+              ('Functions', '${s.totalEvents}'),
+              ('Confirmed', '${s.statusCount('CONFIRMED')}'),
+              ('Settled', '${s.statusCount('SETTLED')}'),
+              ('Cancelled', '${cancelled.count}'),
+              ('Total value', ReportPdfStyle.amount(totals.totalAmount)),
+              ('Balance due', ReportPdfStyle.amount(totals.balanceDue)),
+            ], width: ReportPdfStyle.contentWidthLandscape, perRow: 6),
+            pw.SizedBox(height: 14),
+
+            ReportPdfStyle.heading('Functions starting in $period', subtitle: 'By status'),
+            ReportPdfStyle.tiles([
+              ('Total functions', '${s.totalEvents}'),
+              for (final status in _kEventStatuses) (kEventStatusLabel[status] ?? status, '${s.statusCount(status)}'),
+            ], width: ReportPdfStyle.contentWidthLandscape, perRow: 6),
+            pw.SizedBox(height: 10),
+
+            ReportPdfStyle.subheading('Value of confirmed / settled functions'),
+            ReportPdfStyle.equation([
+              ('Venue charge', ReportPdfStyle.amount(totals.venueCharge), false),
+              ('Add: catering amount', ReportPdfStyle.amount(totals.cateringAmount), false),
+              ('Add: add-ons', ReportPdfStyle.amount(totals.addonsTotal), false),
+              ('Less: discount', ReportPdfStyle.amount(totals.discountAmount), false),
+              ('Total value', ReportPdfStyle.amount(totals.totalAmount), true),
+            ]),
+            ReportPdfStyle.equation([
+              ('Total value', ReportPdfStyle.amount(totals.totalAmount), false),
+              ('Less: advance held', ReportPdfStyle.amount(totals.advanceAmount), false),
+              ('Balance due', ReportPdfStyle.amount(totals.balanceDue), true),
+            ]),
+            ReportPdfStyle.note(
+              'Enquiry and tentative functions are counted above by status but excluded from these value totals - '
+              'nothing has been confirmed yet to bill against.'
+              '${cancelled.count > 0 ? ' ${cancelled.count} cancelled ${cancelled.count == 1 ? 'function' : 'functions'} held ${ReportPdfStyle.amount(cancelled.advanceHeld)} of advance, excluded from the totals above.' : ''}'
+              '${(cancelled.refunded > 0 || cancelled.chargesKept > 0) ? ' Of that, ${ReportPdfStyle.amount(cancelled.refunded)} was refunded and ${ReportPdfStyle.amount(cancelled.chargesKept)} kept as cancellation charges.' : ''}',
+            ),
+
+            if (s.byEventType.isNotEmpty) ...[
+              ReportPdfStyle.subheading('By function type'),
+              _byTypeTable(s),
+              pw.SizedBox(height: 10),
+            ],
+            pw.NewPage(),
+
+            ReportPdfStyle.heading(
+              'Register - ${report.events.length} ${report.events.length == 1 ? 'function' : 'functions'} starting $period',
+              subtitle: 'Money columns blank on cancelled/expired rows; totals foot the rows above them',
+            ),
+            if (report.events.isEmpty)
+              pw.Text('No functions started during this period.',
+                  style: pw.TextStyle(fontSize: 8, color: ReportPdfStyle.muted))
+            else
+              _registerTable(report),
           ],
         ),
-        build: (context) => [
-          ReportPdfStyle.masthead(
-            name: name,
-            title: 'Events & functions report',
-            subtitle: period,
-            generatedAt: generatedAt,
-          ),
-          ReportPdfStyle.note(
-            'Functions are counted by the day they start - a function running past midnight is counted once, on '
-            'the evening it begins. Cancelled and expired functions are listed in the register for the record but '
-            'excluded from every money figure below, except cancellation charges kept, which are shown separately. '
-            'All amounts in rupees.',
-          ),
-          ReportPdfStyle.tiles([
-            ('Functions', '${s.totalEvents}'),
-            ('Confirmed', '${s.statusCount('CONFIRMED')}'),
-            ('Settled', '${s.statusCount('SETTLED')}'),
-            ('Cancelled', '${cancelled.count}'),
-            ('Total value', ReportPdfStyle.amount(totals.totalAmount)),
-            ('Balance due', ReportPdfStyle.amount(totals.balanceDue)),
-          ], width: ReportPdfStyle.contentWidthLandscape, perRow: 6),
-          pw.SizedBox(height: 14),
+      );
 
-          ReportPdfStyle.heading('Functions starting in $period', subtitle: 'By status'),
-          ReportPdfStyle.tiles([
-            ('Total functions', '${s.totalEvents}'),
-            for (final status in _kEventStatuses) (kEventStatusLabel[status] ?? status, '${s.statusCount(status)}'),
-          ], width: ReportPdfStyle.contentWidthLandscape, perRow: 6),
-          pw.SizedBox(height: 10),
-
-          ReportPdfStyle.subheading('Value of confirmed / settled functions'),
-          ReportPdfStyle.equation([
-            ('Venue charge', ReportPdfStyle.amount(totals.venueCharge), false),
-            ('Add: catering amount', ReportPdfStyle.amount(totals.cateringAmount), false),
-            ('Add: add-ons', ReportPdfStyle.amount(totals.addonsTotal), false),
-            ('Less: discount', ReportPdfStyle.amount(totals.discountAmount), false),
-            ('Total value', ReportPdfStyle.amount(totals.totalAmount), true),
-          ]),
-          ReportPdfStyle.equation([
-            ('Total value', ReportPdfStyle.amount(totals.totalAmount), false),
-            ('Less: advance held', ReportPdfStyle.amount(totals.advanceAmount), false),
-            ('Balance due', ReportPdfStyle.amount(totals.balanceDue), true),
-          ]),
-          ReportPdfStyle.note(
-            'Enquiry and tentative functions are counted above by status but excluded from these value totals - '
-            'nothing has been confirmed yet to bill against.'
-            '${cancelled.count > 0 ? ' ${cancelled.count} cancelled ${cancelled.count == 1 ? 'function' : 'functions'} held ${ReportPdfStyle.amount(cancelled.advanceHeld)} of advance, excluded from the totals above.' : ''}'
-            '${(cancelled.refunded > 0 || cancelled.chargesKept > 0) ? ' Of that, ${ReportPdfStyle.amount(cancelled.refunded)} was refunded and ${ReportPdfStyle.amount(cancelled.chargesKept)} kept as cancellation charges.' : ''}',
-          ),
-
-          if (s.byEventType.isNotEmpty) ...[
-            ReportPdfStyle.subheading('By function type'),
-            _byTypeTable(s),
-            pw.SizedBox(height: 10),
-          ],
-          pw.NewPage(),
-
-          ReportPdfStyle.heading(
-            'Register - ${report.events.length} ${report.events.length == 1 ? 'function' : 'functions'} starting $period',
-            subtitle: 'Money columns blank on cancelled/expired rows; totals foot the rows above them',
-          ),
-          if (report.events.isEmpty)
-            pw.Text('No functions started during this period.',
-                style: pw.TextStyle(fontSize: 8, color: ReportPdfStyle.muted))
-          else
-            _registerTable(report),
-        ],
-      ),
-    );
-
-    return doc.save();
+      return doc;
+    });
   }
 
   static pw.Widget _byTypeTable(EventsReportSummary s) {

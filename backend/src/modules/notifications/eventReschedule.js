@@ -84,6 +84,11 @@ function buildRescheduleSample(event, lodge) {
   ];
 }
 
+function rescheduleParams(sample) {
+  const [customer_name, business_name, venue_name, new_event_date, new_event_time, contact_number] = sample;
+  return { customer_name, business_name, venue_name, new_event_date, new_event_time, contact_number };
+}
+
 async function loadLodge(lodgeId) {
   const pool = await getPool();
   const result = await pool
@@ -107,7 +112,8 @@ async function notifyEventRescheduled(lodgeId, event) {
       event.organiserPhone,
       whatsapp.EVENT_RESCHEDULE_TEMPLATE_ID,
       sample.join(','),
-      'event_reschedule'
+      'event_reschedule',
+      { name: 'event_reschedule', params: rescheduleParams(sample) }
     );
     logger.info({ eventId: event.id, lodgeId, campaignId }, 'Event reschedule notice sent on WhatsApp');
     return { status: 'sent', campaignId };
@@ -120,6 +126,7 @@ async function notifyEventRescheduled(lodgeId, event) {
 module.exports = {
   notifyEventRescheduled,
   buildRescheduleSample,
+  rescheduleParams,
   newDate,
   newTime,
   clean,

@@ -15,6 +15,8 @@ class AuthUsecase {
         Credentials(identifier: identifier.trim(), password: password),
       );
 
+  Future<void> logout(String refreshToken) => repository.logout(refreshToken);
+
   /// No OTP — resets the password for whoever's phone or email is given.
   Future<void> forgotPassword({
     required String identifier,

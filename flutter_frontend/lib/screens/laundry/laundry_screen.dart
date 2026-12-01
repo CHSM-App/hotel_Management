@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../presentation/providers/usecase_provider.dart';
 import '../../presentation/providers/view_model_provider.dart';
 import '../../presentation/view_models/reports_viewmodel.dart' show startOfMonthIso, todayIso;
+import '../billing/billing_screen.dart';
 import '../bookings/receipt_download.dart';
 import '../reports/laundry_report_excel.dart';
 import '../../widgets/pill_tabs.dart';
@@ -68,7 +69,9 @@ class _LaundryScreenState extends ConsumerState<LaundryScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final guestLaundry = ref.watch(authViewModelProvider).me?.lodge.hasOtherServices ?? false;
+    final me = ref.watch(authViewModelProvider).me;
+    final guestLaundry = me?.lodge.hasOtherServices ?? false;
+    final showBills = guestLaundry && (me?.user.canAny(const ['billing.manage', 'reports.view']) ?? false);
 
     if (widget.headerActions != null) {
       final action = (_tab == 'laundry' && guestLaundry)
@@ -84,10 +87,14 @@ class _LaundryScreenState extends ConsumerState<LaundryScreen> {
         if (guestLaundry)
           Padding(
             padding: PillTabs.stripPadding(context, top: AppTheme.s8, bottom: AppTheme.s8),
-            child: _SubTabs(selected: _tab, onSelect: (t) => setState(() => _tab = t)),
+            child: _SubTabs(selected: _tab, showBills: showBills, onSelect: (t) => setState(() => _tab = t)),
           ),
         Expanded(
-          child: _tab == 'laundry' && guestLaundry ? const GuestLaundryTab() : const LinenTab(),
+          child: switch (_tab) {
+            'laundry' when guestLaundry => const GuestLaundryTab(),
+            'bills' when showBills => const BillingScreen(issuedOnly: true, billStream: 'laundry'),
+            _ => const LinenTab(),
+          },
         ),
       ],
     );
@@ -128,9 +135,10 @@ class _HeaderDownloadButton extends StatelessWidget {
 
 class _SubTabs extends StatelessWidget {
   final String selected;
+  final bool showBills;
   final ValueChanged<String> onSelect;
 
-  const _SubTabs({required this.selected, required this.onSelect});
+  const _SubTabs({required this.selected, required this.showBills, required this.onSelect});
 
   @override
   Widget build(BuildContext context) {
@@ -138,9 +146,10 @@ class _SubTabs extends StatelessWidget {
       inset: AppTheme.gutter(context),
       selected: selected,
       onSelect: onSelect,
-      tabs: const [
-        PillTab('linen', 'Hotel Laundry', Icons.local_laundry_service_rounded),
-        PillTab('laundry', 'Guest laundry', Icons.checkroom_rounded),
+      tabs: [
+        const PillTab('linen', 'Hotel Laundry', Icons.local_laundry_service_rounded),
+        const PillTab('laundry', 'Guest laundry', Icons.checkroom_rounded),
+        if (showBills) const PillTab('bills', 'Laundry bills', Icons.receipt_long_rounded),
       ],
     );
   }

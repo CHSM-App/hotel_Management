@@ -1,4 +1,5 @@
 import Quotations from './Quotations';
+import { RATE_TYPES, rateSummary } from './venueRates';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { apiGet, apiPatch, apiPost, apiPostForm, apiPatchForm, apiDelete, API_BASE } from '../../lib/api';
@@ -77,7 +78,7 @@ const NOT_READY = {
   OUT_OF_ORDER: 'Under repair',
 };
 
-function Diary({ venues, onOpen, onNew, onShowList, refreshKey }) {
+function Diary({ venues, onOpen, onNew, onQuotation, onShowList, refreshKey }) {
   const token = getSession()?.token;
   const today = toDateKey(new Date());
   const [windowStart, setWindowStart] = useState(() => addDays(today, -WINDOW_PAST_DAYS));
@@ -501,6 +502,9 @@ function Diary({ venues, onOpen, onNew, onShowList, refreshKey }) {
               <path d="M14 3v5h5" />
             </svg>
             {drafts.length === 0 ? 'No Drafts' : `${drafts.length} Draft${drafts.length === 1 ? '' : 's'}`}
+          </button>
+          <button type="button" className="btn-secondary" onClick={onQuotation}>
+            Quotation
           </button>
           <button type="button" className="btn-accent" onClick={() => onNew(null, null)}>
             + New event
@@ -1491,6 +1495,11 @@ function VenuesTab({ venues, reloadCatalogue }) {
 
   const urlFor = (filename) => `${API_BASE}/venue-images/${filename}`;
 
+  const setRate = (index, patch) => {
+    setForm((d) => ({ ...d, rates: d.rates.map((r, i) => (i === index ? { ...r, ...patch } : r)) }));
+    setFieldErrors((errs) => (errs.rates ? { ...errs, rates: '' } : errs));
+  };
+
   const needle = search.trim().toLowerCase();
   const shown = venues.filter(
     (v) => !needle || v.name.toLowerCase().includes(needle) || (v.isActive ? 'active' : 'inactive').startsWith(needle)
@@ -1499,12 +1508,19 @@ function VenuesTab({ venues, reloadCatalogue }) {
   const openAdd = () => {
     setFormError('');
     setFieldErrors({});
-    setForm({ id: null, name: '', capacityPax: '', baseCharge: '', imageFiles: [] });
+    setForm({ id: null, name: '', capacityPax: '', baseCharge: '', rates: [], imageFiles: [] });
   };
   const openEdit = (v) => {
     setFormError('');
     setFieldErrors({});
-    setForm({ id: v.id, name: v.name, capacityPax: v.capacityPax ?? '', baseCharge: v.baseCharge ?? '', imageFiles: [] });
+    setForm({
+      id: v.id,
+      name: v.name,
+      capacityPax: v.capacityPax ?? '',
+      baseCharge: v.baseCharge ?? '',
+      rates: (v.rates || []).map((r) => ({ ...r, key: r.id, blockHours: r.blockHours ?? '' })),
+      imageFiles: [],
+    });
   };
   // Read from the list rather than copied into the form, so a photo removed
   // while the popup is open is gone from it as soon as the list reloads.
@@ -1518,6 +1534,19 @@ function VenuesTab({ venues, reloadCatalogue }) {
     fd.append('name', String(d.name).trim());
     fd.append('capacityPax', d.capacityPax === '' || d.capacityPax == null ? '' : String(Number(d.capacityPax)));
     fd.append('baseCharge', String(Number(d.baseCharge) || 0));
+    // The whole rate card, as one JSON field next to the photos.
+    fd.append(
+      'rates',
+      JSON.stringify(
+        d.rates.map((r) => ({
+          id: r.id,
+          label: r.label.trim(),
+          rateType: r.rateType,
+          amount: Number(r.amount),
+          blockHours: r.rateType === 'BLOCK' ? Number(r.blockHours) : undefined,
+        }))
+      )
+    );
     (d.imageFiles || []).forEach((file) => fd.append('images', file));
     return fd;
   };
@@ -1529,8 +1558,15 @@ function VenuesTab({ venues, reloadCatalogue }) {
     if (!String(form.name).trim()) errs.name = 'Venue name is required';
     if (!(Number(form.capacityPax) > 0)) errs.capacityPax = 'Capacity is required';
     if (!(Number(form.baseCharge) > 0)) errs.baseCharge = 'Rent is required';
+    // A blank amount would save as a free hire, so it is refused here.
+    const badRate = form.rates.find(
+      (r) => !r.label.trim() || r.amount === '' || Number(r.amount) < 0 || (r.rateType === 'BLOCK' && !(Number(r.blockHours) > 0))
+    );
+    if (badRate) errs.rates = 'Give each rate a name and a price, and each fixed block its hours.';
     setFieldErrors(errs);
+    if (errs.rates) setFormError(errs.rates);
     const first = ['name', 'capacityPax', 'baseCharge'].find((key) => errs[key]);
+    if (!first && errs.rates) return;
     if (first) {
       setFormError('');
       document.getElementById({ name: 'venueName', capacityPax: 'venueCapacity', baseCharge: 'venueCharge' }[first])?.focus();
@@ -1678,7 +1714,9 @@ function VenuesTab({ venues, reloadCatalogue }) {
                       <span className="room-card__rate-unit"> /day</span>
                     </span>
                   </div>
-                  <div className="room-card__category">Venue rent</div>
+                  <div className="room-card__category">
+                    {v.rates?.length ? v.rates.map(rateSummary).join('  ·  ') : 'Venue rent'}
+                  </div>
                   {v.capacityPax ? (
                     <div className="room-card__chips">
                       <span className="room-card__chip room-card__chip--occupancy">Up to {v.capacityPax} guests</span>
@@ -1786,7 +1824,7 @@ function VenuesTab({ venues, reloadCatalogue }) {
               </div>
               <div className="field">
                 <label htmlFor="venueCharge">
-                  Rent per day (₹)
+                  {form.rates.length ? 'Default rent per day (₹)' : 'Rent per day (₹)'}
                   <Req />
                 </label>
                 <input
@@ -1800,6 +1838,58 @@ function VenuesTab({ venues, reloadCatalogue }) {
                 />
                 {fieldErrors.baseCharge && <p className="field__error">{fieldErrors.baseCharge}</p>}
               </div>
+            </div>
+            <div className="field">
+              <label>Rates</label>
+              <small className="field__hint">Per hour, per day, or a fixed block (e.g. 4 hours only). Pick one when booking.</small>
+              {form.rates.map((r, i) => (
+                <div className={`venue-rate${r.rateType === 'BLOCK' ? ' venue-rate--block' : ''}`} key={r.key}>
+                  <input
+                    aria-label="Rate name"
+                    placeholder="Name, e.g. 4 hours only"
+                    maxLength={60}
+                    value={r.label}
+                    onChange={(e) => setRate(i, { label: e.target.value })}
+                  />
+                  <select aria-label="Rate type" value={r.rateType} onChange={(e) => setRate(i, { rateType: e.target.value })}>
+                    {RATE_TYPES.map(([key, label]) => (
+                      <option key={key} value={key}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                  <input className="venue-rate__price" aria-label="Rate price" type="number" min="0" placeholder="Price ₹" value={r.amount} onChange={(e) => setRate(i, { amount: e.target.value })} />
+                  {r.rateType === 'BLOCK' && (
+                    <input
+                      className="venue-rate__hours"
+                      aria-label="Hours in the block"
+                      type="number"
+                      min="0"
+                      step="0.5"
+                      placeholder="Hours"
+                      value={r.blockHours}
+                      onChange={(e) => setRate(i, { blockHours: e.target.value })}
+                    />
+                  )}
+                  <button
+                    type="button"
+                    className="venue-rate__remove"
+                    title="Remove this rate"
+                    aria-label={`Remove rate ${r.label}`}
+                    onClick={() => setForm((d) => ({ ...d, rates: d.rates.filter((_, x) => x !== i) }))}
+                  >
+                    ×
+                  </button>
+                </div>
+              ))}
+              <button
+                type="button"
+                className="venue-rate__add"
+                disabled={form.rates.length >= 20}
+                onClick={() => setForm((d) => ({ ...d, rates: [...d.rates, { key: Date.now(), label: '', rateType: 'HOUR', amount: '', blockHours: '' }] }))}
+              >
+                + Add a rate
+              </button>
             </div>
             <div className="field">
               <label>Photos</label>
@@ -1974,13 +2064,6 @@ export default function Events({
 
   return (
     <div>
-      {tab === 'list' && (
-        <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 8 }}>
-          <button type="button" className="btn-secondary" onClick={() => setQuoting(true)}>
-            Quotation
-          </button>
-        </div>
-      )}
       {!only && (
       <div className="subtabs">
         {TABS.map((t) => (
@@ -2002,6 +2085,7 @@ export default function Events({
           venues={venues}
           onOpen={setOpenId}
           onNew={(date, venueId) => setCreating({ date, venueId })}
+          onQuotation={() => setQuoting(true)}
           onShowList={showListWithStatus}
           refreshKey={refreshKey}
         />

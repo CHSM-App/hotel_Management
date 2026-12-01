@@ -128,62 +128,64 @@ class QuotationPdf {
     final departure = ([...rooms.map((r) => r.toDate)]..sort()).last;
     final runningHead = '${ReportPdfStyle.ascii(name)} - quotation, $date';
 
-    final doc = pw.Document();
-    doc.addPage(
-      pw.MultiPage(
-        pageFormat: PdfPageFormat.a4.copyWith(
-          marginLeft: ReportPdfStyle.margin,
-          marginRight: ReportPdfStyle.margin,
-          marginTop: ReportPdfStyle.margin,
-          marginBottom: ReportPdfStyle.margin + 16,
-        ),
-        header: (context) => context.pageNumber == 1
-            ? pw.SizedBox()
-            : pw.Padding(
-                padding: const pw.EdgeInsets.only(bottom: 10),
-                child: pw.Text(runningHead, style: pw.TextStyle(fontSize: 7.5, color: ReportPdfStyle.muted)),
-              ),
-        footer: (context) => pw.Column(
-          crossAxisAlignment: pw.CrossAxisAlignment.stretch,
-          children: [
-            pw.Container(height: 0.5, color: ReportPdfStyle.rule),
-            pw.SizedBox(height: 4),
-            pw.Row(
-              children: [
-                pw.Expanded(
-                  child: pw.Text(
-                    ReportPdfStyle.ascii('$name . Quotation dated $date'),
-                    style: pw.TextStyle(fontSize: 7, color: ReportPdfStyle.muted),
-                  ),
+    return ReportPdfStyle.save(() {
+      final doc = pw.Document();
+      doc.addPage(
+        pw.MultiPage(
+          pageFormat: PdfPageFormat.a4.copyWith(
+            marginLeft: ReportPdfStyle.margin,
+            marginRight: ReportPdfStyle.margin,
+            marginTop: ReportPdfStyle.margin,
+            marginBottom: ReportPdfStyle.margin + 16,
+          ),
+          header: (context) => context.pageNumber == 1
+              ? pw.SizedBox()
+              : pw.Padding(
+                  padding: const pw.EdgeInsets.only(bottom: 10),
+                  child: ReportPdfStyle.text(runningHead, style: pw.TextStyle(fontSize: 7.5, color: ReportPdfStyle.muted)),
                 ),
-                pw.Text('Page ${context.pageNumber} of ${context.pagesCount}',
-                    style: pw.TextStyle(fontSize: 7, color: ReportPdfStyle.muted)),
-              ],
-            ),
+          footer: (context) => pw.Column(
+            crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+            children: [
+              pw.Container(height: 0.5, color: ReportPdfStyle.rule),
+              pw.SizedBox(height: 4),
+              pw.Row(
+                children: [
+                  pw.Expanded(
+                    child: ReportPdfStyle.text(
+                      ReportPdfStyle.ascii('$name . Quotation dated $date'),
+                      style: pw.TextStyle(fontSize: 7, color: ReportPdfStyle.muted),
+                    ),
+                  ),
+                  ReportPdfStyle.text('Page ${context.pageNumber} of ${context.pagesCount}',
+                      style: pw.TextStyle(fontSize: 7, color: ReportPdfStyle.muted)),
+                ],
+              ),
+            ],
+          ),
+          build: (context) => [
+            letterhead(name, address, contact, logo, date, preparedBy),
+            pw.SizedBox(height: 14),
+            pw.Container(height: 1.2, color: ReportPdfStyle.ink),
+            pw.SizedBox(height: 14),
+
+            if (hasGuest) preparedFor(guestName, guestPhone),
+            _glance(rooms.length, totalNights, arrival, departure),
+            pw.SizedBox(height: 14),
+
+            for (final r in rooms) ..._roomBlock(r),
+
+            pw.SizedBox(height: 10),
+            _termsAndTotals(rooms, total),
+
+            pw.SizedBox(height: 24),
+            _signOff(name),
           ],
         ),
-        build: (context) => [
-          letterhead(name, address, contact, logo, date, preparedBy),
-          pw.SizedBox(height: 14),
-          pw.Container(height: 1.2, color: ReportPdfStyle.ink),
-          pw.SizedBox(height: 14),
+      );
 
-          if (hasGuest) preparedFor(guestName, guestPhone),
-          _glance(rooms.length, totalNights, arrival, departure),
-          pw.SizedBox(height: 14),
-
-          for (final r in rooms) ..._roomBlock(r),
-
-          pw.SizedBox(height: 10),
-          _termsAndTotals(rooms, total),
-
-          pw.SizedBox(height: 24),
-          _signOff(name),
-        ],
-      ),
-    );
-
-    return doc.save();
+      return doc;
+    });
   }
 
   static pw.Widget letterhead(String name, String address, String contact, Uint8List? logo, String date, String? preparedBy) {
@@ -198,10 +200,10 @@ class QuotationPdf {
           child: pw.Column(
             crossAxisAlignment: pw.CrossAxisAlignment.start,
             children: [
-              pw.Text(ReportPdfStyle.ascii(name), style: pw.TextStyle(fontSize: 17, fontWeight: pw.FontWeight.bold, color: ReportPdfStyle.ink)),
+              ReportPdfStyle.text(ReportPdfStyle.ascii(name), style: pw.TextStyle(fontSize: 17, fontWeight: pw.FontWeight.bold, color: ReportPdfStyle.ink)),
               if (address.isNotEmpty || contact.isNotEmpty) ...[
                 pw.SizedBox(height: 3),
-                pw.Text(
+                ReportPdfStyle.text(
                   ReportPdfStyle.ascii([address, contact].where((s) => s.isNotEmpty).join('\n')),
                   style: pw.TextStyle(fontSize: 8, color: ReportPdfStyle.muted),
                 ),
@@ -212,12 +214,12 @@ class QuotationPdf {
         pw.Column(
           crossAxisAlignment: pw.CrossAxisAlignment.end,
           children: [
-            pw.Text('QUOTATION', style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold, color: ReportPdfStyle.ink)),
+            ReportPdfStyle.text('QUOTATION', style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold, color: ReportPdfStyle.ink)),
             pw.SizedBox(height: 4),
-            pw.Text('Date  $date', style: pw.TextStyle(fontSize: 8, color: ReportPdfStyle.muted)),
+            ReportPdfStyle.text('Date  $date', style: pw.TextStyle(fontSize: 8, color: ReportPdfStyle.muted)),
             if (preparedBy != null && preparedBy.isNotEmpty) ...[
               pw.SizedBox(height: 2),
-              pw.Text(ReportPdfStyle.ascii('Prepared by  $preparedBy'), style: pw.TextStyle(fontSize: 8, color: ReportPdfStyle.muted)),
+              ReportPdfStyle.text(ReportPdfStyle.ascii('Prepared by  $preparedBy'), style: pw.TextStyle(fontSize: 8, color: ReportPdfStyle.muted)),
             ],
           ],
         ),
@@ -233,12 +235,12 @@ class QuotationPdf {
       child: pw.Column(
         crossAxisAlignment: pw.CrossAxisAlignment.start,
         children: [
-          pw.Text('PREPARED FOR', style: pw.TextStyle(fontSize: 7, fontWeight: pw.FontWeight.bold, color: ReportPdfStyle.muted)),
+          ReportPdfStyle.text('PREPARED FOR', style: pw.TextStyle(fontSize: 7, fontWeight: pw.FontWeight.bold, color: ReportPdfStyle.muted)),
           pw.SizedBox(height: 3),
           if (name.isNotEmpty)
-            pw.Text(ReportPdfStyle.ascii(name), style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold, color: ReportPdfStyle.ink)),
+            ReportPdfStyle.text(ReportPdfStyle.ascii(name), style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold, color: ReportPdfStyle.ink)),
           if (phone.isNotEmpty)
-            pw.Text(ReportPdfStyle.ascii(phone), style: pw.TextStyle(fontSize: 9, color: ReportPdfStyle.muted)),
+            ReportPdfStyle.text(ReportPdfStyle.ascii(phone), style: pw.TextStyle(fontSize: 9, color: ReportPdfStyle.muted)),
         ],
       ),
     );
@@ -282,16 +284,16 @@ class QuotationPdf {
               child: pw.Column(
                 crossAxisAlignment: pw.CrossAxisAlignment.start,
                 children: [
-                  pw.Text(
+                  ReportPdfStyle.text(
                     ReportPdfStyle.ascii('Room ${r.room.roomNumber} . ${r.room.category.name}'),
                     style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: ReportPdfStyle.ink),
                   ),
                   if (facts.isNotEmpty)
-                    pw.Text(ReportPdfStyle.ascii(facts), style: pw.TextStyle(fontSize: 7, color: ReportPdfStyle.muted)),
+                    ReportPdfStyle.text(ReportPdfStyle.ascii(facts), style: pw.TextStyle(fontSize: 7, color: ReportPdfStyle.muted)),
                 ],
               ),
             ),
-            pw.Text(
+            ReportPdfStyle.text(
               ReportPdfStyle.ascii(
                 '${ReportPdfStyle.dateOnly(r.fromDate)} to ${ReportPdfStyle.dateOnly(r.toDate)} . ${r.result.nightCount} night${r.result.nightCount == 1 ? '' : 's'}',
               ),
@@ -335,15 +337,15 @@ class QuotationPdf {
           child: pw.Column(
             crossAxisAlignment: pw.CrossAxisAlignment.start,
             children: [
-              pw.Text('TERMS AND CONDITIONS', style: pw.TextStyle(fontSize: 7, fontWeight: pw.FontWeight.bold, color: ReportPdfStyle.muted)),
+              ReportPdfStyle.text('TERMS AND CONDITIONS', style: pw.TextStyle(fontSize: 7, fontWeight: pw.FontWeight.bold, color: ReportPdfStyle.muted)),
               pw.SizedBox(height: 4),
               for (final (i, term) in _terms.indexed)
                 pw.Padding(
                   padding: const pw.EdgeInsets.only(bottom: 2),
-                  child: pw.Text('${i + 1}. $term', style: pw.TextStyle(fontSize: 6.5, color: ReportPdfStyle.muted)),
+                  child: ReportPdfStyle.text('${i + 1}. $term', style: pw.TextStyle(fontSize: 6.5, color: ReportPdfStyle.muted)),
                 ),
               pw.SizedBox(height: 8),
-              pw.Text(
+              ReportPdfStyle.text(
                 ReportPdfStyle.ascii('Amount in words: ${rupeesInWords(total)}'),
                 style: pw.TextStyle(fontSize: 7.5, fontWeight: pw.FontWeight.bold, color: ReportPdfStyle.ink),
               ),
@@ -362,24 +364,24 @@ class QuotationPdf {
                   child: pw.Row(
                     children: [
                       pw.Expanded(
-                        child: pw.Text(
+                        child: ReportPdfStyle.text(
                           'Room ${r.room.roomNumber} . ${r.result.nightCount} night${r.result.nightCount == 1 ? '' : 's'}',
                           style: pw.TextStyle(fontSize: 8, color: ReportPdfStyle.muted),
                         ),
                       ),
-                      pw.Text(ReportPdfStyle.amount(r.result.total), style: pw.TextStyle(fontSize: 8, color: ReportPdfStyle.ink)),
+                      ReportPdfStyle.text(ReportPdfStyle.amount(r.result.total), style: pw.TextStyle(fontSize: 8, color: ReportPdfStyle.ink)),
                     ],
                   ),
                 ),
               pw.Container(height: 0.8, color: ReportPdfStyle.ink, margin: const pw.EdgeInsets.symmetric(vertical: 4)),
               pw.Row(
                 children: [
-                  pw.Expanded(child: pw.Text('Total', style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold, color: ReportPdfStyle.ink))),
-                  pw.Text(ReportPdfStyle.amount(total), style: pw.TextStyle(fontSize: 13, fontWeight: pw.FontWeight.bold, color: ReportPdfStyle.ink)),
+                  pw.Expanded(child: ReportPdfStyle.text('Total', style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold, color: ReportPdfStyle.ink))),
+                  ReportPdfStyle.text(ReportPdfStyle.amount(total), style: pw.TextStyle(fontSize: 13, fontWeight: pw.FontWeight.bold, color: ReportPdfStyle.ink)),
                 ],
               ),
               pw.SizedBox(height: 3),
-              pw.Text(
+              ReportPdfStyle.text(
                 '${rooms.length} room${rooms.length == 1 ? '' : 's'} . $totalNights night${totalNights == 1 ? '' : 's'}',
                 style: pw.TextStyle(fontSize: 7, color: ReportPdfStyle.muted),
               ),
@@ -395,7 +397,7 @@ class QuotationPdf {
       crossAxisAlignment: pw.CrossAxisAlignment.end,
       children: [
         pw.Expanded(
-          child: pw.Text(
+          child: ReportPdfStyle.text(
             ReportPdfStyle.ascii('Thank you for considering $name. We look forward to hosting you.'),
             style: pw.TextStyle(fontSize: 8, color: ReportPdfStyle.muted),
           ),
@@ -406,8 +408,8 @@ class QuotationPdf {
             pw.SizedBox(width: 120, height: 30),
             pw.Container(width: 120, height: 0.6, color: ReportPdfStyle.ink),
             pw.SizedBox(height: 3),
-            pw.Text(ReportPdfStyle.ascii('For $name'), style: pw.TextStyle(fontSize: 7.5, fontWeight: pw.FontWeight.bold)),
-            pw.Text('Authorised signatory', style: pw.TextStyle(fontSize: 7, color: ReportPdfStyle.muted)),
+            ReportPdfStyle.text(ReportPdfStyle.ascii('For $name'), style: pw.TextStyle(fontSize: 7.5, fontWeight: pw.FontWeight.bold)),
+            ReportPdfStyle.text('Authorised signatory', style: pw.TextStyle(fontSize: 7, color: ReportPdfStyle.muted)),
           ],
         ),
       ],

@@ -38,7 +38,11 @@ class SavedQuotationsPanel extends ConsumerStatefulWidget {
   /// creating one is a step away from it.
   final VoidCallback? onNew;
 
-  const SavedQuotationsPanel({super.key, this.kind, this.kinds = const ['ROOM'], this.onNew});
+  /// Laid out at full height with no scrolling of its own, for a parent page
+  /// that stacks it with another section (Orders & Billing's "All").
+  final bool embedded;
+
+  const SavedQuotationsPanel({super.key, this.kind, this.kinds = const ['ROOM'], this.onNew, this.embedded = false});
 
   @override
   ConsumerState<SavedQuotationsPanel> createState() => SavedQuotationsPanelState();
@@ -114,7 +118,8 @@ class SavedQuotationsPanelState extends ConsumerState<SavedQuotationsPanel> {
   @override
   Widget build(BuildContext context) {
     final items = _items;
-    final desktop = AppTheme.isDesktop(context);
+    // Stacked, the button sits in the title row: a floating one would belong to neither section.
+    final desktop = widget.embedded || AppTheme.isDesktop(context);
     final newButton = FilledButton.icon(
       style: FilledButton.styleFrom(
         backgroundColor: AppTheme.sidebarBrand,
@@ -131,6 +136,7 @@ class SavedQuotationsPanelState extends ConsumerState<SavedQuotationsPanel> {
     final total = (items ?? const <SavedQuotation>[]).fold<num>(0, (sum, q) => sum + q.total);
 
     return Stack(
+      fit: StackFit.loose,
       children: [
         // Full width: the list uses the whole window, cards flow into columns.
         Align(
@@ -140,8 +146,9 @@ class SavedQuotationsPanelState extends ConsumerState<SavedQuotationsPanel> {
             child: RefreshIndicator(
               onRefresh: load,
               child: ListView(
-                physics: const AlwaysScrollableScrollPhysics(),
-                padding: EdgeInsets.fromLTRB(AppTheme.gutter(context), AppTheme.s16, AppTheme.gutter(context), 96),
+                shrinkWrap: widget.embedded,
+                physics: widget.embedded ? const NeverScrollableScrollPhysics() : const AlwaysScrollableScrollPhysics(),
+                padding: EdgeInsets.fromLTRB(AppTheme.gutter(context), AppTheme.s16, AppTheme.gutter(context), widget.embedded ? AppTheme.s8 : 96),
                 children: [
                   // Title row: what this is, and the one primary action.
                   Row(

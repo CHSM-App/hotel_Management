@@ -3,10 +3,13 @@ const { ApiError } = require('../../middleware/errorHandler');
 
 // The document serials the property prints on its bills.
 //
-// Two series are settable, matching the two documents a guest is handed:
+// The settable series:
 //
 //   FINAL    the bill at checkout — a tax invoice at a GST-registered lodge,
 //            a bill of supply at one that is not
+//   FOOD     restaurant bills
+//   SERVICE  other services billed on their own
+//   LAUNDRY  guest laundry billed on its own
 //   ADVANCE  the receipt for money taken at booking
 //
 // They are deliberately separate runs. An advance taken today and a bill cut
@@ -21,6 +24,13 @@ const { ApiError } = require('../../middleware/errorHandler');
 const FINAL = 'FINAL';
 const ADVANCE = 'ADVANCE';
 const FOOD = 'FOOD';
+const SERVICE = 'SERVICE';
+const LAUNDRY = 'LAUNDRY';
+
+// invoices.number_series for each bill series. Each counts only its own
+// numbers, so the same number can exist once in every run. Its keys other than
+// FINAL are also their invoice_series.series_type.
+const NUMBER_SERIES = { [FINAL]: 'MAIN', [FOOD]: 'FOOD', [SERVICE]: 'SERVICE', [LAUNDRY]: 'LAUNDRY' };
 
 // SQL Server INT. next_number is an INT column, so a serial set near the top of
 // the range would overflow on the next allocation rather than on being saved.
@@ -39,9 +49,8 @@ async function getLodgeBillingSide(pool, lodgeId) {
 
 // Maps the owner-facing name onto the row actually used to allocate.
 async function resolveSeriesType(pool, lodgeId, series) {
-  if (series === ADVANCE) return 'ADVANCE';
-  if (series === FOOD) return 'FOOD';
   if (series === FINAL) return getLodgeBillingSide(pool, lodgeId);
+  if (series === ADVANCE || Object.hasOwn(NUMBER_SERIES, series)) return series;
   throw new ApiError('Unknown document series.', 400);
 }
 
@@ -65,21 +74,11 @@ async function foodPrefix() {
 // zero highest does NOT mean nothing was ever billed. Reporting only the floor
 // would tell a property holding forty bills that it had issued none.
 async function issuedSummary(pool, lodgeId, series) {
-  if (series === FOOD) {
-    // Only numbers shaped <prefix><digits> count; everything else (room bills,
-    // restaurant bills printed before this series existed) is a different run.
-    const r = await pool
-      .request()
-      .input('lodgeId', sql.BigInt, lodgeId)
-      .query(`
-        SELECT COUNT(*) AS issued_count, MAX(TRY_CAST(invoice_number AS INT)) AS highest
-        FROM dbo.invoices
-        WHERE lodge_id = @lodgeId AND number_series = 'FOOD'
-      `);
-    return { count: r.recordset[0].issued_count || 0, highest: r.recordset[0].highest || 0 };
-  }
-  const table = series === ADVANCE ? 'dbo.advance_receipts' : 'dbo.invoices';
-  const column = series === ADVANCE ? 'receipt_number' : 'invoice_number';
+  const advance = series === ADVANCE;
+  // Identifiers and the series filter come from our own constants, never from
+  // caller input.
+  const table = advance ? 'dbo.advance_receipts' : 'dbo.invoices';
+  const column = advance ? 'receipt_number' : 'invoice_number';
 
   const result = await pool
     .request()
@@ -88,7 +87,7 @@ async function issuedSummary(pool, lodgeId, series) {
       SELECT COUNT(*) AS issued_count,
              MAX(TRY_CAST(${column} AS INT)) AS highest
       FROM ${table}
-      WHERE lodge_id = @lodgeId ${series === ADVANCE ? '' : "AND number_series = 'MAIN'"}
+      WHERE lodge_id = @lodgeId ${advance ? '' : `AND number_series = '${NUMBER_SERIES[series]}'`}
     `);
 
   const row = result.recordset[0];
@@ -143,11 +142,21 @@ async function readSeries(pool, lodgeId, series) {
 
 async function listSeries(lodgeId) {
   const pool = await getPool();
-  return {
+  const lodge = await pool
+    .request()
+    .input('lodgeId', sql.BigInt, lodgeId)
+    .query('SELECT has_other_services FROM dbo.lodges WHERE id = @lodgeId');
+  const series = {
     final: await readSeries(pool, lodgeId, FINAL),
     advance: await readSeries(pool, lodgeId, ADVANCE),
     food: await readSeries(pool, lodgeId, FOOD),
   };
+  // Both are billed through the Other services add-on.
+  if (lodge.recordset[0]?.has_other_services) {
+    series.service = await readSeries(pool, lodgeId, SERVICE);
+    series.laundry = await readSeries(pool, lodgeId, LAUNDRY);
+  }
+  return series;
 }
 
 // Sets where the series continues from.
@@ -189,12 +198,12 @@ async function updateSeries(lodgeId, series, nextNumber) {
   const table = series === ADVANCE ? 'dbo.advance_receipts' : 'dbo.invoices';
   const column = series === ADVANCE ? 'receipt_number' : 'invoice_number';
 
-  // Each series counts only its own numbers: the restaurant run (FOOD) and the room/stay/event
-  // run (MAIN) can both hold a bill 5.
+  // Each series counts only its own numbers: the room/stay/event run and the
+  // restaurant, services and laundry runs can all hold a bill 5.
   const floorSql =
     series === ADVANCE
       ? `SELECT MAX(TRY_CAST(${column} AS INT)) FROM ${table} WHERE lodge_id = @lodgeId`
-      : `SELECT MAX(TRY_CAST(${column} AS INT)) FROM ${table} WHERE lodge_id = @lodgeId AND number_series = '${series === FOOD ? 'FOOD' : 'MAIN'}'`;
+      : `SELECT MAX(TRY_CAST(${column} AS INT)) FROM ${table} WHERE lodge_id = @lodgeId AND number_series = '${NUMBER_SERIES[series]}'`;
   const updated = await pool
     .request()
     .input('lodgeId', sql.BigInt, lodgeId)
@@ -222,4 +231,4 @@ async function updateSeries(lodgeId, series, nextNumber) {
   return readSeries(pool, lodgeId, series);
 }
 
-module.exports = { listSeries, updateSeries, foodPrefix, FINAL, ADVANCE, FOOD };
+module.exports = { listSeries, updateSeries, foodPrefix, FINAL, ADVANCE, FOOD, SERVICE, LAUNDRY };

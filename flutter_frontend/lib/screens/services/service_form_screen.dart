@@ -189,13 +189,11 @@ class _ServiceFormScreenState extends ConsumerState<ServiceFormScreen> {
   }
 
   Future<void> _pickPhoto() async {
-    final source = await showPhotoSourceSheet(
+    final picked = await pickPhoto(
       context,
       title: 'Service photo',
       subtitle: 'Take a photo or pick one from your gallery',
     );
-    if (source == null) return;
-    final picked = await ImagePicker().pickImage(source: source, imageQuality: 85, maxWidth: 1600);
     if (picked != null) {
       setState(() {
         _newPhoto = picked;

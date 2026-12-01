@@ -39,6 +39,12 @@ class FoodSetupImpl implements FoodSetupRepository {
   Future<void> updateMenuItem(int id, FormData form) => api.updateMenuItem(id, form);
 
   @override
+  Future<void> adjustMenuStock(int itemId, Map<String, dynamic> body) => api.adjustMenuStock(itemId, body);
+
+  @override
+  Future<List<MenuStockMovement>> menuStockMovements(int itemId, {String? portionLabel}) => api.menuStockMovements(itemId, portionLabel: portionLabel);
+
+  @override
   Future<void> setMenuItemAvailability(int id, bool isAvailable) =>
       api.setMenuItemAvailability(id, isAvailable);
 

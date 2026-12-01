@@ -68,6 +68,17 @@ function buildReceiptSample(receipt, link) {
   ].join(',');
 }
 
+// Meta has separate templates for a stay's advance and a function's. The values
+// are those of the SMSala sample (none can hold a comma, nor can the link).
+function receiptMeta(receipt, link) {
+  const [customer_name, lodgeName, receipt_number, amount_paid, payment_method, receipt_link] =
+    buildReceiptSample(receipt, link).split(',');
+  const params = { customer_name, receipt_number, amount_paid, payment_method, receipt_link };
+  return receipt.event_booking_id
+    ? { name: 'event_adv_bill', params: { ...params, business_name: lodgeName } }
+    : { name: 'hotel_adv_receipt', params: { ...params, hotel_name: lodgeName } };
+}
+
 // The receipt being shared, with only the fields the message needs. Read back
 // rather than trusted from the request, same as a shared bill.
 async function loadReceipt(lodgeId, receiptId) {
@@ -77,7 +88,7 @@ async function loadReceipt(lodgeId, receiptId) {
     .input('lodgeId', sql.BigInt, lodgeId)
     .input('receiptId', sql.BigInt, receiptId)
     .query(`
-      SELECT ar.id, ar.receipt_number, ar.amount_received, ar.payment_method, ar.status,
+      SELECT ar.id, ar.receipt_number, ar.amount_received, ar.payment_method, ar.status, ar.event_booking_id,
              COALESCE(b.guest_name, eb.organiser_name) AS guest_name,
              COALESCE(b.guest_phone, eb.organiser_phone) AS guest_phone,
              l.name AS lodge_name
@@ -151,7 +162,13 @@ async function shareReceiptOnWhatsApp(lodgeId, userId, receiptId, { file, phone 
 
     let sent;
     try {
-      sent = await whatsapp.sendTemplateMessage(target, whatsapp.RECEIPT_TEMPLATE_ID, sample, RECEIPT_CAMPAIGN);
+      sent = await whatsapp.sendTemplateMessage(
+        target,
+        whatsapp.RECEIPT_TEMPLATE_ID,
+        sample,
+        RECEIPT_CAMPAIGN,
+        receiptMeta(receipt, link)
+      );
     } catch (err) {
       await recordShare({
         lodgeId,
@@ -256,7 +273,8 @@ async function sendReceiptAuto(lodgeId, receiptId) {
       target,
       whatsapp.RECEIPT_TEMPLATE_ID,
       buildReceiptSample(receipt, link),
-      RECEIPT_CAMPAIGN
+      RECEIPT_CAMPAIGN,
+      receiptMeta(receipt, link)
     );
     return { status: 'sent', campaignId };
   } catch (err) {
@@ -380,6 +398,7 @@ module.exports = {
   listShares,
   whatsAppAvailable,
   buildReceiptSample,
+  receiptMeta,
   buildReceiptPreviewImage,
   clean,
   amountForTemplate,

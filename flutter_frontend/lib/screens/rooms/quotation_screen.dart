@@ -23,7 +23,11 @@ class QuotationsBody extends ConsumerStatefulWidget {
   /// quote (what the Room Chart opens).
   final String? kind;
 
-  const QuotationsBody({super.key, this.kind});
+  /// Laid out at full height with no scrolling of its own, for a parent page
+  /// that stacks it with another section (Orders & Billing's "All").
+  final bool embedded;
+
+  const QuotationsBody({super.key, this.kind, this.embedded = false});
 
   @override
   ConsumerState<QuotationsBody> createState() => _QuotationsBodyState();
@@ -72,6 +76,7 @@ class _QuotationsBodyState extends ConsumerState<QuotationsBody> {
         key: ValueKey('$_savedGen-${widget.kind ?? 'all'}'),
         kind: widget.kind,
         kinds: kinds,
+        embedded: widget.embedded,
         onNew: () => setState(() => _creating = true),
       );
     }
@@ -92,7 +97,7 @@ class _QuotationsBodyState extends ConsumerState<QuotationsBody> {
       form = _newPanel(kind, _saved);
     }
 
-    return Column(
+    final create = Column(
       children: [
         // Create header: a way back to the list, and what is being made.
         Container(
@@ -141,6 +146,8 @@ class _QuotationsBodyState extends ConsumerState<QuotationsBody> {
         Expanded(child: form),
       ],
     );
+    // The forms scroll themselves, so a stacked page gives them a fixed height.
+    return widget.embedded ? SizedBox(height: MediaQuery.sizeOf(context).height * 0.8, child: create) : create;
   }
 }
 

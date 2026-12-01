@@ -392,9 +392,7 @@ class _IncomeFormScreenState extends ConsumerState<IncomeFormScreen> {
   }
 
   Future<void> _pickReceiptPhoto() async {
-    final source = await showPhotoSourceSheet(context, title: 'Add the receipt', subtitle: 'Take a photo or pick one from your gallery');
-    if (source == null) return;
-    final photo = await ImagePicker().pickImage(source: source, imageQuality: 85, maxWidth: 1600);
+    final photo = await pickPhoto(context, title: 'Add the receipt', subtitle: 'Take a photo or pick one from your gallery');
     if (photo != null) setState(() => _receiptPhoto = photo);
   }
 

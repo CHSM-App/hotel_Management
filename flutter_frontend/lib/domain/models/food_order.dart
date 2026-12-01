@@ -69,7 +69,11 @@ class FoodOrderItem {
     this.deliveredAt,
     this.category,
     this.categorySort = 0,
+    this.fromStock = false,
   });
+
+  /// This line took pieces off a counted dish's stock.
+  final bool fromStock;
 
   bool get isReady => readyAt != null;
   bool get isDelivered => deliveredAt != null;
@@ -84,6 +88,7 @@ class FoodOrderItem {
     portionId: asIntOrNull(json['portionId']),
     readyAt: asStringOrNull(json['readyAt']),
     deliveredAt: asStringOrNull(json['deliveredAt']),
+    fromStock: asBool(json['fromStock']),
     category: asStringOrNull(json['category']),
     categorySort: asIntOrNull(json['categorySort']) ?? 0,
   );

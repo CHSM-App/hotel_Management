@@ -76,6 +76,11 @@ function buildReminderSample(booking, lodge, kind) {
   ];
 }
 
+function reminderParams(sample) {
+  const [customer_name, hotel_name, reminder_message, checkin_date, checkout_date, contact_number] = sample;
+  return { customer_name, hotel_name, reminder_message, checkin_date, checkout_date, contact_number };
+}
+
 // Fires the reminder and reports how it went, never throwing — one
 // booking's failed send must not stop the sweep from reaching the rest.
 async function notifyUpcomingStay(lodgeId, booking, lodge, kind) {
@@ -87,7 +92,8 @@ async function notifyUpcomingStay(lodgeId, booking, lodge, kind) {
       booking.guestPhone,
       whatsapp.REMINDER_TEMPLATE_ID,
       sample.join(','),
-      'stay_reminder'
+      'stay_reminder',
+      { name: 'booking_reminder', params: reminderParams(sample) }
     );
     logger.info({ bookingId: booking.id, lodgeId, kind, campaignId }, 'Stay reminder sent on WhatsApp');
     return { status: 'sent', campaignId };
@@ -100,6 +106,7 @@ async function notifyUpcomingStay(lodgeId, booking, lodge, kind) {
 module.exports = {
   notifyUpcomingStay,
   buildReminderSample,
+  reminderParams,
   DAYS_AWAY_LABEL,
   clean,
 };

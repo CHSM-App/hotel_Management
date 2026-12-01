@@ -14,7 +14,11 @@ import 'bar_common.dart';
 class BarHistoryPanel extends ConsumerStatefulWidget {
   final bool bills;
 
-  const BarHistoryPanel({super.key, required this.bills});
+  /// Laid out at full height with no scrolling of its own, for a parent page
+  /// that stacks it with another section (Orders & Billing's "All").
+  final bool embedded;
+
+  const BarHistoryPanel({super.key, required this.bills, this.embedded = false});
 
   @override
   ConsumerState<BarHistoryPanel> createState() => _BarHistoryPanelState();
@@ -56,6 +60,7 @@ class _BarHistoryPanelState extends ConsumerState<BarHistoryPanel> {
     final bar = ref.watch(barViewModelProvider);
     final rows = widget.bills ? bar.bills.length : bar.history.length;
     final label = barIso(_range.start) == barIso(_range.end) ? formatIsoDate(barIso(_range.start)) : '${formatIsoDate(barIso(_range.start))} – ${formatIsoDate(barIso(_range.end))}';
+    Widget fill(Widget child) => widget.embedded ? child : Expanded(child: RefreshIndicator(onRefresh: _load, child: child));
     return Column(
       children: [
         Padding(
@@ -65,14 +70,14 @@ class _BarHistoryPanelState extends ConsumerState<BarHistoryPanel> {
             child: OutlinedButton.icon(onPressed: _pick, icon: const Icon(Icons.date_range_rounded, size: 18), label: Text(label)),
           ),
         ),
-        Expanded(
-          child: RefreshIndicator(
-            onRefresh: _load,
-            child: bar.isLoading && rows == 0
+        fill(
+            bar.isLoading && rows == 0
                 ? const Center(child: CircularProgressIndicator())
                 : rows == 0
-                ? ListView(children: [NeuNotice(icon: Icons.history_rounded, message: bar.error ?? (widget.bills ? 'No bills in this period.' : 'No orders in this period.'))])
+                ? ListView(shrinkWrap: widget.embedded, physics: widget.embedded ? const NeverScrollableScrollPhysics() : null, children: [NeuNotice(icon: Icons.history_rounded, message: bar.error ?? (widget.bills ? 'No bills in this period.' : 'No orders in this period.'))])
                 : ListView(
+                    shrinkWrap: widget.embedded,
+                    physics: widget.embedded ? const NeverScrollableScrollPhysics() : null,
                     padding: EdgeInsets.all(AppTheme.gutter(context)),
                     children: widget.bills
                         ? [
@@ -132,7 +137,6 @@ class _BarHistoryPanelState extends ConsumerState<BarHistoryPanel> {
                               ),
                           ],
                   ),
-          ),
         ),
       ],
     );

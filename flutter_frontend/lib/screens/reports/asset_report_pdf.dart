@@ -144,113 +144,115 @@ class AssetReportPdf {
     final generatedAt = DateTime.now();
     final runningHead = '${ReportPdfStyle.ascii(name)} - asset report';
 
-    final doc = pw.Document();
-    doc.addPage(
-      pw.MultiPage(
-        maxPages: 2000,
-        pageFormat: PdfPageFormat.a4.copyWith(
-          marginLeft: ReportPdfStyle.margin,
-          marginRight: ReportPdfStyle.margin,
-          marginTop: ReportPdfStyle.margin,
-          marginBottom: ReportPdfStyle.margin + 16,
-        ),
-        header: (context) => context.pageNumber == 1
-            ? pw.SizedBox()
-            : pw.Padding(
-                padding: const pw.EdgeInsets.only(bottom: 10),
-                child: pw.Text(runningHead, style: pw.TextStyle(fontSize: 7.5, color: ReportPdfStyle.muted)),
-              ),
-        footer: (context) => pw.Column(
-          crossAxisAlignment: pw.CrossAxisAlignment.stretch,
-          children: [
-            pw.Container(height: 0.5, color: ReportPdfStyle.rule),
-            pw.SizedBox(height: 4),
-            pw.Row(
-              children: [
-                pw.Expanded(
-                  child: pw.Text(
-                    ReportPdfStyle.ascii('$name . Asset report . All amounts in Rs.'),
-                    style: pw.TextStyle(fontSize: 7, color: ReportPdfStyle.muted),
-                  ),
+    return ReportPdfStyle.save(() {
+      final doc = pw.Document();
+      doc.addPage(
+        pw.MultiPage(
+          maxPages: 2000,
+          pageFormat: PdfPageFormat.a4.copyWith(
+            marginLeft: ReportPdfStyle.margin,
+            marginRight: ReportPdfStyle.margin,
+            marginTop: ReportPdfStyle.margin,
+            marginBottom: ReportPdfStyle.margin + 16,
+          ),
+          header: (context) => context.pageNumber == 1
+              ? pw.SizedBox()
+              : pw.Padding(
+                  padding: const pw.EdgeInsets.only(bottom: 10),
+                  child: ReportPdfStyle.text(runningHead, style: pw.TextStyle(fontSize: 7.5, color: ReportPdfStyle.muted)),
                 ),
-                pw.Text('Page ${context.pageNumber} of ${context.pagesCount}',
-                    style: pw.TextStyle(fontSize: 7, color: ReportPdfStyle.muted)),
-              ],
+          footer: (context) => pw.Column(
+            crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+            children: [
+              pw.Container(height: 0.5, color: ReportPdfStyle.rule),
+              pw.SizedBox(height: 4),
+              pw.Row(
+                children: [
+                  pw.Expanded(
+                    child: ReportPdfStyle.text(
+                      ReportPdfStyle.ascii('$name . Asset report . All amounts in Rs.'),
+                      style: pw.TextStyle(fontSize: 7, color: ReportPdfStyle.muted),
+                    ),
+                  ),
+                  pw.Text('Page ${context.pageNumber} of ${context.pagesCount}',
+                      style: pw.TextStyle(fontSize: 7, color: ReportPdfStyle.muted)),
+                ],
+              ),
+            ],
+          ),
+          build: (context) => [
+            ReportPdfStyle.masthead(
+              name: name,
+              title: 'Asset report',
+              subtitle: 'Full asset register',
+              generatedAt: generatedAt,
             ),
-          ],
-        ),
-        build: (context) => [
-          ReportPdfStyle.masthead(
-            name: name,
-            title: 'Asset report',
-            subtitle: 'Full asset register',
-            generatedAt: generatedAt,
-          ),
-          ReportPdfStyle.tiles([
-            ('Assets on register', ReportPdfStyle.count(totals.assetCount)),
-            ('Purchase value', ReportPdfStyle.amount(totals.purchaseValue)),
-            ('Repair spend', ReportPdfStyle.amount(totals.repairSpend)),
-            ('Open work orders', ReportPdfStyle.count(totals.openWorkOrders)),
-          ], width: ReportPdfStyle.contentWidthPortrait, perRow: 4),
-          pw.SizedBox(height: 14),
-          ReportPdfStyle.heading('By status'),
-          ReportPdfStyle.table(
-            columns: const [
-              ReportPdfColumn('Status', flex: 2.4),
-              ReportPdfColumn('Assets', flex: 1.4, align: pw.TextAlign.right),
-            ],
-            rows: [
-              for (final status in kAssetStatuses)
-                [kAssetStatusLabel[status] ?? status, ReportPdfStyle.count(totals.byStatus[status] ?? 0)],
-            ],
-          ),
-          pw.SizedBox(height: 14),
-          ReportPdfStyle.heading('Top categories by purchase value'),
-          ReportPdfStyle.table(
-            columns: const [
-              ReportPdfColumn('Category', flex: 3),
-              ReportPdfColumn('Assets', flex: 1, align: pw.TextAlign.right),
-              ReportPdfColumn('Value', flex: 1.4, align: pw.TextAlign.right),
-            ],
-            rows: [
-              for (final g in groupAssetsByCategory(assets).take(10))
-                [g.label, ReportPdfStyle.count(g.count), ReportPdfStyle.amount(g.total)],
-            ],
-          ),
-          pw.NewPage(),
-          ReportPdfStyle.heading('Register - ${totals.assetCount} ${totals.assetCount == 1 ? 'asset' : 'assets'}'),
-          if (assets.isEmpty)
-            pw.Text('No assets on the register.', style: pw.TextStyle(fontSize: 8, color: ReportPdfStyle.muted))
-          else
+            ReportPdfStyle.tiles([
+              ('Assets on register', ReportPdfStyle.count(totals.assetCount)),
+              ('Purchase value', ReportPdfStyle.amount(totals.purchaseValue)),
+              ('Repair spend', ReportPdfStyle.amount(totals.repairSpend)),
+              ('Open work orders', ReportPdfStyle.count(totals.openWorkOrders)),
+            ], width: ReportPdfStyle.contentWidthPortrait, perRow: 4),
+            pw.SizedBox(height: 14),
+            ReportPdfStyle.heading('By status'),
             ReportPdfStyle.table(
               columns: const [
-                ReportPdfColumn('Tag', flex: 0.9),
-                ReportPdfColumn('Name', flex: 2.2),
-                ReportPdfColumn('Category', flex: 1.5),
-                ReportPdfColumn('Status', flex: 1.2),
-                ReportPdfColumn('Vendor', flex: 1.8),
-                ReportPdfColumn('Purchase date', flex: 1.1),
-                ReportPdfColumn('Cost', flex: 1.2, align: pw.TextAlign.right),
+                ReportPdfColumn('Status', flex: 2.4),
+                ReportPdfColumn('Assets', flex: 1.4, align: pw.TextAlign.right),
               ],
-              fontSize: 7.5,
               rows: [
-                for (final a in assets)
-                  [
-                    a.assetTag?.isNotEmpty == true ? a.assetTag! : '—',
-                    a.name,
-                    a.categoryName.isEmpty ? '—' : a.categoryName,
-                    kAssetStatusLabel[a.status] ?? a.status,
-                    a.vendorName?.isNotEmpty == true ? a.vendorName! : '—',
-                    ReportPdfStyle.dateOnly(a.purchaseDate),
-                    ReportPdfStyle.amount(a.purchaseCost),
-                  ],
+                for (final status in kAssetStatuses)
+                  [kAssetStatusLabel[status] ?? status, ReportPdfStyle.count(totals.byStatus[status] ?? 0)],
               ],
-              totals: ['Total', '', '', '', '', '', ReportPdfStyle.amount(totals.purchaseValue)],
             ),
-        ],
-      ),
-    );
+            pw.SizedBox(height: 14),
+            ReportPdfStyle.heading('Top categories by purchase value'),
+            ReportPdfStyle.table(
+              columns: const [
+                ReportPdfColumn('Category', flex: 3),
+                ReportPdfColumn('Assets', flex: 1, align: pw.TextAlign.right),
+                ReportPdfColumn('Value', flex: 1.4, align: pw.TextAlign.right),
+              ],
+              rows: [
+                for (final g in groupAssetsByCategory(assets).take(10))
+                  [g.label, ReportPdfStyle.count(g.count), ReportPdfStyle.amount(g.total)],
+              ],
+            ),
+            pw.NewPage(),
+            ReportPdfStyle.heading('Register - ${totals.assetCount} ${totals.assetCount == 1 ? 'asset' : 'assets'}'),
+            if (assets.isEmpty)
+              pw.Text('No assets on the register.', style: pw.TextStyle(fontSize: 8, color: ReportPdfStyle.muted))
+            else
+              ReportPdfStyle.table(
+                columns: const [
+                  ReportPdfColumn('Tag', flex: 0.9),
+                  ReportPdfColumn('Name', flex: 2.2),
+                  ReportPdfColumn('Category', flex: 1.5),
+                  ReportPdfColumn('Status', flex: 1.2),
+                  ReportPdfColumn('Vendor', flex: 1.8),
+                  ReportPdfColumn('Purchase date', flex: 1.1),
+                  ReportPdfColumn('Cost', flex: 1.2, align: pw.TextAlign.right),
+                ],
+                fontSize: 7.5,
+                rows: [
+                  for (final a in assets)
+                    [
+                      a.assetTag?.isNotEmpty == true ? a.assetTag! : '—',
+                      a.name,
+                      a.categoryName.isEmpty ? '—' : a.categoryName,
+                      kAssetStatusLabel[a.status] ?? a.status,
+                      a.vendorName?.isNotEmpty == true ? a.vendorName! : '—',
+                      ReportPdfStyle.dateOnly(a.purchaseDate),
+                      ReportPdfStyle.amount(a.purchaseCost),
+                    ],
+                ],
+                totals: ['Total', '', '', '', '', '', ReportPdfStyle.amount(totals.purchaseValue)],
+              ),
+          ],
+        ),
+      );
 
-    return doc.save();
+      return doc;
+    });
   }
 }

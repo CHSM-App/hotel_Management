@@ -6,6 +6,12 @@ const { UPLOAD_DIR: SERVICE_IMAGE_DIR } = require('../../middleware/serviceImage
 
 const round2 = (n) => Math.round(n * 100) / 100;
 
+// The token counter and the day it belongs to run on India's calendar.
+function todayIsoIST() {
+  const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
+  return new Date(Date.now() + IST_OFFSET_MS).toISOString().slice(0, 10);
+}
+
 // A service photo the property uploaded, or nothing. The filename alone
 // travels — the browser builds the URL against the /service-images static
 // mount, the same way it does for a dish or a room photo.
@@ -107,7 +113,13 @@ async function updateService(lodgeId, id, input) {
 const USAGE_SELECT = `
   SELECT u.id, u.service_id, u.service_name, u.unit_label, u.unit_price, u.gst_rate_percent, u.quantity,
          u.headcount, u.line_total, u.room_id, u.booking_id, u.guest_name, u.guest_phone, u.note, u.status,
-         u.on_room_bill, u.invoice_id, u.started_at, u.completed_at, u.laundry_order_id, r.room_number
+         u.on_room_bill, u.invoice_id, u.started_at, u.completed_at, u.laundry_order_id, u.token_number, r.room_number,
+         -- Whether it can be billed on its own right now: the rule billing uses
+         -- (SERVICE_NOT_ON_STAY_BILL), so the list only offers what will be taken.
+         CAST(CASE WHEN u.status = 'COMPLETED' AND u.invoice_id IS NULL AND (u.on_room_bill = 0 OR EXISTS (
+                SELECT 1 FROM dbo.invoices bi
+                WHERE bi.lodge_id = u.lodge_id AND bi.booking_id = u.booking_id AND bi.status = 'ISSUED'))
+              THEN 1 ELSE 0 END AS BIT) AS billable
   FROM dbo.service_usages u
   LEFT JOIN dbo.rooms r ON r.id = u.room_id
 `;
@@ -132,6 +144,8 @@ function mapUsage(row) {
     status: row.status,
     onRoomBill: !!row.on_room_bill,
     billed: row.invoice_id != null,
+    billable: !!row.billable,
+    tokenNumber: row.token_number ?? null,
     laundryOrderId: row.laundry_order_id ?? null,
     startedAt: row.started_at,
     completedAt: row.completed_at,
@@ -162,8 +176,33 @@ async function listUsages(lodgeId, status = 'all') {
   const result = await pool
     .request()
     .input('lodgeId', sql.BigInt, lodgeId)
-    .query(`SELECT TOP 200 * FROM (${USAGE_SELECT} WHERE u.lodge_id = @lodgeId AND ${where}) x ORDER BY started_at DESC`);
-  return result.recordset.map(mapUsage);
+    // Open ones are picked first: this list is now the only place to bill a
+    // use, so an old unbilled one must not fall off the end of the 200.
+    .query(`SELECT TOP 200 * FROM (${USAGE_SELECT} WHERE u.lodge_id = @lodgeId AND ${where}) x
+            ORDER BY CASE WHEN x.status = 'IN_USE' OR (x.status = 'COMPLETED' AND x.invoice_id IS NULL) THEN 0 ELSE 1 END,
+                     x.started_at DESC`);
+  return newestFirst(result.recordset).map(mapUsage);
+}
+
+const newestFirst = (rows) => [...rows].sort((a, b) => new Date(b.started_at) - new Date(a.started_at));
+
+// Tokens restart at 1 each day and are read aloud at the counter. The same
+// atomic MERGE as food order numbers (orders.service.js) — never MAX()+1.
+async function allocateTokenNumber(transaction, lodgeId, tokenDate) {
+  const result = await new sql.Request(transaction)
+    .input('lodgeId', sql.BigInt, lodgeId)
+    .input('tokenDate', sql.Date, tokenDate)
+    .query(`
+      MERGE dbo.service_token_counters WITH (HOLDLOCK) AS t
+      USING (SELECT @lodgeId AS lodge_id, @tokenDate AS token_date) AS s
+        ON t.lodge_id = s.lodge_id AND t.token_date = s.token_date
+      WHEN MATCHED THEN
+        UPDATE SET next_number = t.next_number + 1
+      WHEN NOT MATCHED THEN
+        INSERT (lodge_id, token_date, next_number) VALUES (s.lodge_id, s.token_date, 2)
+      OUTPUT ISNULL(deleted.next_number, 1) AS token_number;
+    `);
+  return result.recordset[0].token_number;
 }
 
 async function startUsage(lodgeId, userId, input) {
@@ -192,8 +231,16 @@ async function startUsage(lodgeId, userId, input) {
   }
 
   const lineTotal = round2(Number(service.price) * input.quantity * input.headcount);
-  const result = await pool
-    .request()
+  const tokenDate = todayIsoIST();
+  // One transaction, so a failed insert does not use up a token number.
+  const transaction = new sql.Transaction(pool);
+  await transaction.begin();
+  let usageId;
+  try {
+    const tokenNumber = await allocateTokenNumber(transaction, lodgeId, tokenDate);
+    const result = await new sql.Request(transaction)
+    .input('tokenDate', sql.Date, tokenDate)
+    .input('tokenNumber', sql.Int, tokenNumber)
     .input('lodgeId', sql.BigInt, lodgeId)
     .input('serviceId', sql.BigInt, service.id)
     .input('name', sql.NVarChar, service.name)
@@ -212,12 +259,18 @@ async function startUsage(lodgeId, userId, input) {
     .query(`
       INSERT INTO dbo.service_usages
         (lodge_id, service_id, service_name, unit_label, unit_price, gst_rate_percent, quantity, headcount, line_total,
-         room_id, booking_id, guest_name, guest_phone, note, created_by)
+         room_id, booking_id, guest_name, guest_phone, note, created_by, token_date, token_number)
       OUTPUT inserted.id
       VALUES (@lodgeId, @serviceId, @name, @unit, @price, @gst, @qty, @headcount, @total,
-              @roomId, @bookingId, @guestName, @guestPhone, @note, @userId)
+              @roomId, @bookingId, @guestName, @guestPhone, @note, @userId, @tokenDate, @tokenNumber)
     `);
-  return getUsage(lodgeId, result.recordset[0].id);
+    usageId = result.recordset[0].id;
+    await transaction.commit();
+  } catch (err) {
+    await transaction.rollback();
+    throw err;
+  }
+  return getUsage(lodgeId, usageId);
 }
 
 // A desk correction to a use still open — wrong headcount typed, a walk-in

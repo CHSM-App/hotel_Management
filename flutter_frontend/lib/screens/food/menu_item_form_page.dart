@@ -75,6 +75,7 @@ class _MenuItemFormPageState extends ConsumerState<MenuItemFormPage> {
   final List<_PortionRow> _portions = [];
   XFile? _newPhoto;
   bool _removeImage = false;
+  late bool _trackStock = widget.item?.trackStock ?? false;
   String? _error;
   bool _submitAttempted = false;
 
@@ -290,6 +291,20 @@ class _MenuItemFormPageState extends ConsumerState<MenuItemFormPage> {
                         keyboardType: TextInputType.number,
                         dense: true,
                       ),
+                      const SizedBox(height: AppTheme.s8),
+                      Material(
+                        type: MaterialType.transparency,
+                        child: SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text('Track stock'),
+                          subtitle: const Text(
+                            'For cold drinks, ice creams and other things sold by the piece. '
+                            'It can\'t be ordered once none are left. Add stock under Inventory → Menu items.',
+                          ),
+                          value: _trackStock,
+                          onChanged: (v) => setState(() => _trackStock = v),
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -339,13 +354,11 @@ class _MenuItemFormPageState extends ConsumerState<MenuItemFormPage> {
   }
 
   Future<void> _pickPhoto() async {
-    final source = await showPhotoSourceSheet(
+    final picked = await pickPhoto(
       context,
       title: 'Dish photo',
       subtitle: 'Take a photo or pick one from your gallery',
     );
-    if (source == null) return;
-    final picked = await ImagePicker().pickImage(source: source, imageQuality: 85, maxWidth: 1600);
     if (picked != null) {
       setState(() {
         _newPhoto = picked;
@@ -389,6 +402,7 @@ class _MenuItemFormPageState extends ConsumerState<MenuItemFormPage> {
       'price': '$price',
       'foodType': _foodType,
       'sortOrder': _sortOrder.text.trim().isEmpty ? '0' : _sortOrder.text.trim(),
+      'trackStock': '$_trackStock',
     };
     if (_newPhoto != null) {
       formMap['image'] = dio.MultipartFile.fromFileSync(_newPhoto!.path, filename: _newPhoto!.name);

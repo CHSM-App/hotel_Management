@@ -98,6 +98,9 @@ class Sidebar extends StatelessWidget {
           ),
           Expanded(
             child: _SidebarNav(
+              restaurantLabel: me?.lodge.hasBar != true
+                  ? 'Restaurant'
+                  : (me!.lodge.servesFood ? 'Restaurant & Bar' : 'Bar'),
               features: features,
               activeKey: activeKey,
               onSelect: onSelect,
@@ -146,7 +149,12 @@ class _SidebarNav extends StatefulWidget {
   /// permission gates the group above it.
   final VoidCallback onProfileTap;
 
+  /// The 'Restaurant' group is headed by what the property really has
+  /// (propertyProfile.js's sidebarGroupLabel); only the heading changes.
+  final String restaurantLabel;
+
   const _SidebarNav({
+    this.restaurantLabel = 'Restaurant',
     required this.features,
     required this.activeKey,
     required this.onSelect,
@@ -161,7 +169,6 @@ class _SidebarNav extends StatefulWidget {
   static const groupOrder = [
     'Rooms',
     'Restaurant',
-    'Bar',
     'Events',
     'Housekeeping',
     'Finance & Management',
@@ -285,7 +292,7 @@ class _SidebarNavState extends State<_SidebarNav> {
                       _item(f),
                   ] else ...[
                     _GroupHeader(
-                      title: groups[i],
+                      title: groups[i] == 'Restaurant' ? widget.restaurantLabel : groups[i],
                       expanded: _groupOpen(groups[i], activeGroup),
                       onTap: () => widget.onToggleGroup(groups[i]),
                       // Mirrors the web rail: the group-level badge only shows

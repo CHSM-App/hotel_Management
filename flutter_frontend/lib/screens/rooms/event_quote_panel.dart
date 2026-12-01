@@ -36,6 +36,7 @@ class _EventQuotePanelState extends ConsumerState<EventQuotePanel> {
   final _note = TextEditingController();
 
   int? _venueId;
+  int? _rateId;
   DateTime? _date;
   TimeOfDay _start = const TimeOfDay(hour: 18, minute: 0);
   TimeOfDay _end = const TimeOfDay(hour: 23, minute: 0);
@@ -84,6 +85,7 @@ class _EventQuotePanelState extends ConsumerState<EventQuotePanel> {
     if (_venueId == null || pax == null || _startAt == null) return null;
     return {
       'venueId': _venueId,
+      if (_rateId != null) 'rateId': _rateId,
       'expectedPax': pax,
       'guaranteedPax': pax,
       'startAt': _startAt!.toUtc().toIso8601String(),
@@ -191,7 +193,16 @@ class _EventQuotePanelState extends ConsumerState<EventQuotePanel> {
       ),
     );
     if (picked == null) return;
-    setState(() => _venueId = picked);
+    // As the function form does: first rate card line, else the per-day charge.
+    // ponytail: no rate-line picker here; add one if quotes need other lines.
+    final venue = venues.firstWhere((v) => v.id == picked);
+    final rate = venue.rates.firstOrNull;
+    final charge = rate?.amount ?? venue.baseCharge;
+    setState(() {
+      _venueId = picked;
+      _rateId = rate?.id;
+      _venueCharge.text = charge == charge.roundToDouble() ? '${charge.toInt()}' : '$charge';
+    });
     _refresh();
   }
 
@@ -241,7 +252,7 @@ class _EventQuotePanelState extends ConsumerState<EventQuotePanel> {
               QuoteSection(
                 icon: Icons.groups_rounded,
                 title: 'Guests & pricing',
-                hint: 'Leave the venue charge empty to use the venue\'s own rate.',
+                hint: 'The venue charge fills in from the venue; change it if you agreed another.',
                 children: [
                   QuoteRow([
                     NeuField(controller: _pax, label: 'Guests', keyboardType: TextInputType.number, dense: true, onChanged: (_) => _schedule()),
@@ -249,7 +260,11 @@ class _EventQuotePanelState extends ConsumerState<EventQuotePanel> {
                   ]),
                   const SizedBox(height: AppTheme.s12),
                   QuoteRow([
-                    NeuField(controller: _venueCharge, label: 'Venue charge (₹)', hint: 'Optional', keyboardType: TextInputType.number, dense: true, onChanged: (_) => _schedule()),
+                    NeuField(controller: _venueCharge, label: switch (venue?.rates.firstOrNull?.type) {
+                      VenueRateType.hour => 'Venue rate per hour (₹)',
+                      VenueRateType.block => 'Block price (₹)',
+                      _ => 'Venue charge (₹)',
+                    }, hint: 'From venue', keyboardType: TextInputType.number, dense: true, onChanged: (_) => _schedule()),
                     NeuField(controller: _discount, label: 'Concession (₹)', hint: 'Optional', keyboardType: TextInputType.number, dense: true, onChanged: (_) => _schedule()),
                   ]),
                 ],

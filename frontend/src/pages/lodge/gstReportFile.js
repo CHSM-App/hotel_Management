@@ -22,6 +22,7 @@ import {
   reportPeriodLabel,
   triggerDownload,
 } from './bookingReportFile';
+import { withUnicodeText } from '../../lib/pdfUnicodeText';
 
 // Same Services Accounting Codes the printed bill carries.
 const SAC = { rooms: '996311', food: '996331' };
@@ -93,7 +94,7 @@ const REGISTER_COLUMNS = [
 
 export async function buildGstReportPdf(report) {
   const { jsPDF } = await import('jspdf');
-  const pdf = new jsPDF({ unit: 'pt', format: 'a4', orientation: 'landscape' });
+  const pdf = withUnicodeText(new jsPDF({ unit: 'pt', format: 'a4', orientation: 'landscape' }));
   const pageHeight = pdf.internal.pageSize.getHeight();
   const invoices = report.invoices;
   const voided = report.voided || [];

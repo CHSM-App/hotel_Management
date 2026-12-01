@@ -87,6 +87,11 @@ function buildReminderSample(event, lodge) {
   ];
 }
 
+function eventReminderParams(sample) {
+  const [customer_name, business_name, reminder_message, venue_name, event_date, event_time, contact_number] = sample;
+  return { customer_name, business_name, reminder_message, venue_name, event_date, event_time, contact_number };
+}
+
 // Fires the reminder and reports how it went, never throwing — one
 // function's failed send must not stop the sweep from reaching the rest.
 async function notifyUpcomingEvent(lodgeId, event, lodge) {
@@ -98,7 +103,8 @@ async function notifyUpcomingEvent(lodgeId, event, lodge) {
       event.organiserPhone,
       whatsapp.EVENT_REMINDER_TEMPLATE_ID,
       sample.join(','),
-      'event_reminder'
+      'event_reminder',
+      { name: 'event_reminder', params: eventReminderParams(sample) }
     );
     logger.info({ eventId: event.id, lodgeId, campaignId }, 'Event reminder sent on WhatsApp');
     return { status: 'sent', campaignId };
@@ -111,6 +117,7 @@ async function notifyUpcomingEvent(lodgeId, event, lodge) {
 module.exports = {
   notifyUpcomingEvent,
   buildReminderSample,
+  eventReminderParams,
   eventDate,
   eventTime,
   DAYS_AWAY_LABEL,

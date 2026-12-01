@@ -1027,6 +1027,7 @@ class _CounterOrderScreenState extends ConsumerState<CounterOrderScreen> {
         _MenuRow(
           item: item,
           qtyFor: (p) => _qtyFor(item.id, p?.id),
+          maxFor: (p) => _maxFor(item, p),
           onQty: (p, q) => _setQty(item, p, q),
         ),
     ],
@@ -1039,7 +1040,34 @@ class _CounterOrderScreenState extends ConsumerState<CounterOrderScreen> {
     return idx >= 0 ? _lines[idx].quantity : 0;
   }
 
-  void _setQty(MenuItem item, MenuPortion? portion, int quantity) {
+  /// The most of a counted dish or size this ticket may hold, or null when it
+  /// isn't counted: what is on the shelf plus what the order being edited
+  /// already took (saving puts those back first). Read from the latest menu,
+  /// not the copy a cart line was built with.
+  int? _maxFor(MenuItem item, MenuPortion? portion) {
+    final latest = _sections.expand((s) => s.items).where((i) => i.id == item.id).firstOrNull ?? item;
+    final left = portion == null
+        ? latest.stockQty
+        : latest.portions.where((p) => p.id == portion.id).firstOrNull?.stockQty;
+    if (left == null) return null;
+    return (_editingOrder?.items ?? const [])
+        .where((l) => !l.isReady && l.fromStock && l.menuItemId == item.id && l.portionId == portion?.id)
+        .fold<int>(left, (sum, l) => sum + l.quantity);
+  }
+
+  /// Re-reads the counts after a refusal, leaving the cart as it is.
+  Future<void> _refreshStock() async {
+    try {
+      final sections = await ref.read(ordersViewModelProvider.notifier).menu();
+      if (mounted) setState(() => _sections = sections);
+    } catch (_) {
+      // The refusal is already on screen; the old counts will do.
+    }
+  }
+
+  void _setQty(MenuItem item, MenuPortion? portion, int requested) {
+    final max = _maxFor(item, portion);
+    final quantity = max != null && requested > max ? max : requested;
     setState(() {
       final idx = _lines.indexWhere(
         (l) => l.item.id == item.id && l.portion?.id == portion?.id,
@@ -1093,6 +1121,7 @@ class _CounterOrderScreenState extends ConsumerState<CounterOrderScreen> {
           backgroundColor: AppTheme.heading,
         ),
       );
+      await _refreshStock();
       return;
     }
     final messenger = ScaffoldMessenger.of(context);
@@ -1401,6 +1430,7 @@ class _CounterOrderScreenState extends ConsumerState<CounterOrderScreen> {
           backgroundColor: AppTheme.heading,
         ),
       );
+      await _refreshStock();
       return;
     }
     Navigator.of(context).pop(true);
@@ -2278,16 +2308,19 @@ class _MenuRow extends StatelessWidget {
   final MenuItem item;
   final int Function(MenuPortion?) qtyFor;
   final void Function(MenuPortion?, int) onQty;
+  final int? Function(MenuPortion?) maxFor;
 
   const _MenuRow({
     required this.item,
     required this.qtyFor,
+    required this.maxFor,
     required this.onQty,
   });
 
   @override
   Widget build(BuildContext context) {
     final off = !item.orderable;
+    final soldOut = !item.hasPortions && maxFor(null) == 0;
 
     final nameRow = Row(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -2320,6 +2353,13 @@ class _MenuRow extends StatelessWidget {
                       fontWeight: FontWeight.w700,
                       fontSize: 12,
                     ),
+                  ),
+                ),
+              if (!item.hasPortions && maxFor(null) != null)
+                Text(
+                  soldOut ? 'Sold out' : '${maxFor(null)} left',
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    color: soldOut ? AppTheme.danger : AppTheme.muted,
                   ),
                 ),
               if (off)
@@ -2357,7 +2397,7 @@ class _MenuRow extends StatelessWidget {
 
     if (!item.hasPortions) {
       // The whole tile adds one — the stepper is only for fine-tuning.
-      final tap = off ? null : () => onQty(null, qtyFor(null) + 1);
+      final tap = off || soldOut ? null : () => onQty(null, qtyFor(null) + 1);
       return InkWell(
         borderRadius: BorderRadius.circular(AppTheme.rMedium),
         onTap: tap,
@@ -2369,7 +2409,7 @@ class _MenuRow extends StatelessWidget {
               const SizedBox(width: AppTheme.s8),
               _Stepper(
                 qty: qtyFor(null),
-                enabled: !off,
+                enabled: !off && !soldOut,
                 onChanged: (q) => onQty(null, q),
               ),
             ],
@@ -2398,7 +2438,11 @@ class _MenuRow extends StatelessWidget {
                 children: [
                   Expanded(
                     child: Text(
-                      portion.label,
+                      switch (maxFor(portion)) {
+                        null => portion.label,
+                        0 => '${portion.label} · Sold out',
+                        final left => '${portion.label} · $left left',
+                      },
                       style: Theme.of(context).textTheme.bodySmall,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -2417,7 +2461,7 @@ class _MenuRow extends StatelessWidget {
                   const SizedBox(width: AppTheme.s8),
                   _Stepper(
                     qty: qtyFor(portion),
-                    enabled: !off && portion.isAvailable,
+                    enabled: !off && portion.isAvailable && maxFor(portion) != 0,
                     onChanged: (q) => onQty(portion, q),
                   ),
                 ],

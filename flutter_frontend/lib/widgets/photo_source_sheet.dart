@@ -1,9 +1,57 @@
 import 'dart:io' show Platform;
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../screens/theme.dart';
+
+/// image_picker has no camera or gallery on Windows, so a desktop upload goes
+/// through the native file dialog instead and skips the camera-or-gallery
+/// sheet, which would only offer a camera that is not there.
+Future<XFile?> _windowsPick() async {
+  final r = await FilePicker.pickFiles(type: FileType.image);
+  final path = r?.files.single.path;
+  return path == null ? null : XFile(path);
+}
+
+/// One photo from the camera or gallery (the file dialog on Windows).
+Future<XFile?> pickPhoto(
+  BuildContext context, {
+  required String title,
+  required String subtitle,
+}) async {
+  if (Platform.isWindows) return _windowsPick();
+  final source = await showPhotoSourceSheet(context, title: title, subtitle: subtitle);
+  if (source == null) return null;
+  return ImagePicker().pickImage(source: source, imageQuality: 85, maxWidth: 1600);
+}
+
+/// One photo from the gallery only — no camera choice to offer.
+Future<XFile?> pickGalleryPhoto({int quality = 85}) {
+  if (Platform.isWindows) return _windowsPick();
+  return ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: quality);
+}
+
+/// Several photos: a camera shot or a gallery multi-select (a multi-select
+/// file dialog on Windows).
+Future<List<XFile>> pickPhotos(
+  BuildContext context, {
+  required String title,
+  required String subtitle,
+}) async {
+  if (Platform.isWindows) {
+    final r = await FilePicker.pickFiles(type: FileType.image, allowMultiple: true);
+    return [for (final f in r?.files ?? const <PlatformFile>[]) if (f.path != null) XFile(f.path!)];
+  }
+  final source = await showPhotoSourceSheet(context, title: title, subtitle: subtitle);
+  if (source == null) return [];
+  if (source == ImageSource.camera) {
+    final one = await ImagePicker().pickImage(source: source, imageQuality: 85, maxWidth: 1600);
+    return one == null ? [] : [one];
+  }
+  return ImagePicker().pickMultiImage(imageQuality: 85);
+}
 
 /// The camera-vs-gallery choice every photo upload in the app needs — a
 /// phone has both and no single tap picks between them, so every call site

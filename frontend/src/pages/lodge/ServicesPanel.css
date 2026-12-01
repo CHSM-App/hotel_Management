@@ -500,3 +500,19 @@
   background: var(--success);
   color: #ffffff;
 }
+
+/* One line of icon buttons, against the right edge. */
+.svc-usage__table .history-table__actions-inner {
+  display: flex;
+  flex-wrap: nowrap;
+  justify-content: flex-end;
+}
+
+/* The usage popup's buttons, under the details; they wrap on a narrow screen. */
+.svc-detail__actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}

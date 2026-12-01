@@ -9,6 +9,7 @@ import Req from '../../components/RequiredMark';
 import './forms.css';
 import './InventoryPanel.css';
 import PageLoader from '../../components/PageLoader';
+import ItemStockPanel from './ItemStockPanel';
 
 // OTHER rather than a guess. A material filed under the wrong heading is worse
 // than one visibly waiting to be filed — the second sorts to the bottom where
@@ -63,7 +64,24 @@ function validateMaterial(form, isEditing) {
   return errors;
 }
 
+const VIEWS = [
+  { id: 'materials', name: 'Raw materials' },
+  { id: 'items', name: 'Menu items' },
+];
+
+// Two kinds of stock: what the kitchen cooks from, and ready-made items sold by
+// the piece (cold drinks, ice creams).
 export default function InventoryPanel() {
+  const [view, setView] = useState('materials');
+  return (
+    <>
+      <SectionTabs ariaLabel="Kind of stock" activeId={view} onChange={setView} tabs={VIEWS} />
+      {view === 'materials' ? <RawMaterialsPanel /> : <ItemStockPanel />}
+    </>
+  );
+}
+
+function RawMaterialsPanel() {
   const session = getSession();
   const [materials, setMaterials] = useState(() => readCache('/inventory/materials'));
   const [error, setError] = useState('');

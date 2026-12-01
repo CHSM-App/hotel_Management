@@ -5,6 +5,7 @@ const {
   createMenuItemSchema,
   updateMenuItemSchema,
   itemPortionsSchema,
+  stockAdjustSchema,
   availabilitySchema,
   statusSchema,
   foodSettingsSchema,
@@ -186,6 +187,32 @@ async function importMenuHandler(req, res, next) {
   }
 }
 
+async function adjustItemStockHandler(req, res, next) {
+  try {
+    const result = await menuService.adjustItemStock(
+      req.user.lodgeId,
+      Number(req.params.id),
+      parse(stockAdjustSchema, req.body),
+      req.user.id
+    );
+    res.json(result);
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function listStockMovementsHandler(req, res, next) {
+  try {
+    const movements = await menuService.listStockMovements(req.user.lodgeId, {
+      itemId: Number(req.query.itemId) || null,
+      portionLabel: typeof req.query.portionLabel === 'string' ? req.query.portionLabel : null,
+    });
+    res.json({ movements });
+  } catch (err) {
+    next(err);
+  }
+}
+
 async function updateItemPortionsHandler(req, res, next) {
   try {
     const result = await menuService.setItemPortions(
@@ -203,6 +230,8 @@ module.exports = {
   getMenuHandler,
   importMenuHandler,
   updateItemPortionsHandler,
+  adjustItemStockHandler,
+  listStockMovementsHandler,
   createCategoryHandler,
   updateCategoryHandler,
   updateCategoryStatusHandler,

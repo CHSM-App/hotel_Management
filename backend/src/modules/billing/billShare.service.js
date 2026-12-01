@@ -159,6 +159,39 @@ function buildEventBillSample(invoice, link) {
   ].join(',');
 }
 
+// Meta's hotel_bill / event_bill. Both print the rupee sign themselves, so the
+// amount is digits only.
+function billMeta(invoice, link) {
+  const shared = {
+    customer_name: invoice.guest_name || 'Guest',
+    total_amount: Number(invoice.total_amount ?? 0).toFixed(2),
+    bill_link: link,
+  };
+  if (isEventInvoice(invoice)) {
+    return {
+      name: 'event_bill',
+      params: {
+        ...shared,
+        business_name: invoice.lodge_name,
+        bill_number: invoice.invoice_number,
+        event_venue: invoice.venue_name,
+        event_date: formatInstantIST(invoice.event_start_at),
+      },
+    };
+  }
+  const dates = stayDates(invoice);
+  return {
+    name: 'hotel_bill',
+    params: {
+      ...shared,
+      hotel_name: invoice.lodge_name,
+      booking_number: invoice.booking_number || invoice.invoice_number,
+      checkin_date: dates.checkIn,
+      checkout_date: dates.checkOut,
+    },
+  };
+}
+
 // The bill being shared, with only the fields the message needs. Read back
 // rather than trusted from the request: what the guest is told the bill says
 // must be what the database says it says.
@@ -281,7 +314,7 @@ async function shareInvoiceOnWhatsApp(lodgeId, userId, invoiceId, { file, phone 
 
     let sent;
     try {
-      sent = await whatsapp.sendTemplateMessage(target, templateId, sample, campaign);
+      sent = await whatsapp.sendTemplateMessage(target, templateId, sample, campaign, billMeta(invoice, link));
     } catch (err) {
       // Recorded as an attempt, not swallowed. The desk is told, and the log
       // and the table both keep the provider's reason.
@@ -419,6 +452,7 @@ module.exports = {
   whatsAppAvailable,
   buildBillSample,
   buildEventBillSample,
+  billMeta,
   isEventInvoice,
   clean,
   amountForTemplate,

@@ -1,3 +1,4 @@
+const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const { getPool, sql } = require('../../config/connection');
@@ -117,6 +118,57 @@ async function loginWithRoles({ identifier, password }, isAllowedRole, door) {
   return issueToken(user);
 }
 
+// The app's "stay signed in". Opaque and random, so only the database can say
+// whether one is good, which is what makes it revocable. Not rotated on use: a
+// reply lost on a bad network must not sign the phone out.
+const REFRESH_DAYS = 90;
+const hashToken = (token) => crypto.createHash('sha256').update(token).digest('hex');
+
+async function createRefreshToken(userId) {
+  const token = crypto.randomBytes(32).toString('hex');
+  const pool = await getPool();
+  await pool
+    .request()
+    .input('userId', sql.BigInt, userId)
+    .input('hash', sql.Char(64), hashToken(token))
+    .input('days', sql.Int, REFRESH_DAYS)
+    .query(`
+      DELETE FROM dbo.refresh_tokens WHERE user_id = @userId AND expires_at <= SYSDATETIMEOFFSET();
+      INSERT INTO dbo.refresh_tokens (token_hash, user_id, expires_at)
+      VALUES (@hash, @userId, DATEADD(DAY, @days, SYSDATETIMEOFFSET()))
+    `);
+  return token;
+}
+
+// Works after the access token has expired. Each use restarts the 90 days.
+async function refreshWithToken(refreshToken) {
+  const pool = await getPool();
+  const result = await pool
+    .request()
+    .input('hash', sql.Char(64), hashToken(refreshToken))
+    .input('days', sql.Int, REFRESH_DAYS)
+    .query(`
+      UPDATE dbo.refresh_tokens
+      SET expires_at = DATEADD(DAY, @days, SYSDATETIMEOFFSET())
+      OUTPUT INSERTED.user_id
+      WHERE token_hash = @hash AND expires_at > SYSDATETIMEOFFSET()
+    `);
+  const row = result.recordset[0];
+  if (!row) {
+    throw new ApiError('Session expired. Sign in again.', 401);
+  }
+  // Same account check as the other renewal: a deactivated user gets nothing.
+  return refresh({ sub: row.user_id });
+}
+
+async function logout(refreshToken) {
+  const pool = await getPool();
+  await pool
+    .request()
+    .input('hash', sql.Char(64), hashToken(refreshToken))
+    .query('DELETE FROM dbo.refresh_tokens WHERE token_hash = @hash');
+}
+
 // Lodge staff only — the public-facing /login page. A lodge role is anything
 // that isn't SUPERADMIN, built-in or a lodge's own custom role alike — the
 // same rule the frontend's isLodgeUser() checks, so a custom role (Night
@@ -125,8 +177,10 @@ function isLodgeRole(role) {
   return role !== 'SUPERADMIN';
 }
 
-function login(credentials) {
-  return loginWithRoles(credentials, isLodgeRole, 'STAFF');
+async function login(credentials, { staySignedIn = false } = {}) {
+  const session = await loginWithRoles(credentials, isLodgeRole, 'STAFF');
+  if (staySignedIn) session.refreshToken = await createRefreshToken(jwt.decode(session.token).sub);
+  return session;
 }
 
 // Forgot-password, reached from the same login page by someone who cannot
@@ -211,7 +265,7 @@ async function resetPasswordByIdentifierFor(identifier, otp, newPassword, isAllo
     .request()
     .input('userId', sql.BigInt, user.id)
     .input('passwordHash', sql.NVarChar, passwordHash)
-    .query('UPDATE dbo.users SET password_hash = @passwordHash WHERE id = @userId');
+    .query('UPDATE dbo.users SET password_hash = @passwordHash WHERE id = @userId; DELETE FROM dbo.refresh_tokens WHERE user_id = @userId');
 
   await loginLockout.clearFailures(identifier, door);
 }
@@ -266,5 +320,7 @@ module.exports = {
   sendAdminForgotPasswordOtp,
   resetAdminPasswordByIdentifier,
   refresh,
+  refreshWithToken,
+  logout,
   touchLastSeen,
 };

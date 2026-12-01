@@ -4,13 +4,23 @@ const { getPool, sql } = require('../../config/connection');
 const { ApiError } = require('../../middleware/errorHandler');
 const { UPLOAD_DIR: MENU_IMAGE_DIR } = require('../../middleware/menuImageUpload');
 const inventoryService = require('../inventory/inventory.service');
+const { ensureStockRow, writeMovement } = require('./menuStock');
 const { normaliseFoodType, menuImportRowSchema } = require('./menu.schema');
 
 // A dish photo the property uploaded, or nothing. The filename alone travels —
 // the browser builds the URL against the /menu-images static mount, the same
 // way it does for room photos.
-function mapItem(row, portions = []) {
+// `stock` is this dish's counts by size label. A counted dish carries its
+// numbers on each size, or on itself when it has none; null means not counted.
+function mapItem(row, portions = [], stock = new Map()) {
+  const tracked = !!row.track_stock;
+  const countFor = (label) => ({
+    stockQty: tracked ? stock.get(label.toLowerCase())?.qty ?? 0 : null,
+    lowStockQty: tracked ? stock.get(label.toLowerCase())?.lowQty ?? 0 : null,
+  });
   return {
+    trackStock: tracked,
+    ...(portions.length ? { stockQty: null, lowStockQty: null } : countFor('')),
     id: row.id,
     categoryId: row.category_id,
     name: row.name,
@@ -21,8 +31,23 @@ function mapItem(row, portions = []) {
     sortOrder: row.sort_order,
     isActive: !!row.is_active,
     image: row.image_filename ?? null,
-    portions,
+    portions: portions.map((portion) => ({ ...portion, ...countFor(portion.label) })),
   };
+}
+
+async function getStockByItem(pool, lodgeId) {
+  const result = await pool
+    .request()
+    .input('lodgeId', sql.BigInt, lodgeId)
+    .query('SELECT item_id, portion_label, qty, low_qty FROM dbo.menu_stock WHERE lodge_id = @lodgeId');
+  const byItem = new Map();
+  for (const row of result.recordset) {
+    const key = String(row.item_id);
+    if (!byItem.has(key)) byItem.set(key, new Map());
+    // The database matches labels ignoring case, so this lookup must too.
+    byItem.get(key).set(row.portion_label.toLowerCase(), { qty: row.qty, lowQty: row.low_qty });
+  }
+  return byItem;
 }
 
 // A dish photo that is no longer referenced by any row. Deleted best-effort:
@@ -87,18 +112,19 @@ async function getMenu(lodgeId, { activeOnly = false } = {}) {
     .input('lodgeId', sql.BigInt, lodgeId)
     .query(`
       SELECT id, category_id, name, description, price, food_type, is_available,
-             sort_order, is_active, image_filename
+             sort_order, is_active, image_filename, track_stock
       FROM dbo.menu_items
       WHERE lodge_id = @lodgeId ${activeOnly ? 'AND is_active = 1' : ''}
       ORDER BY sort_order ASC, name ASC
     `);
 
   const portionsByItem = await getPortionsByItem(pool, lodgeId);
+  const stockByItem = await getStockByItem(pool, lodgeId);
 
   const itemsByCategory = new Map();
   for (const row of itemsResult.recordset) {
     const list = itemsByCategory.get(row.category_id) || [];
-    list.push(mapItem(row, portionsByItem.get(String(row.id)) || []));
+    list.push(mapItem(row, portionsByItem.get(String(row.id)) || [], stockByItem.get(String(row.id))));
     itemsByCategory.set(row.category_id, list);
   }
 
@@ -270,11 +296,12 @@ async function createItem(lodgeId, input) {
     .input('foodType', sql.NVarChar, input.foodType)
     .input('sortOrder', sql.Int, input.sortOrder)
     .input('imageFilename', sql.NVarChar, input.imageFilename ?? null)
+    .input('trackStock', sql.Bit, !!input.trackStock)
     .query(`
       INSERT INTO dbo.menu_items
-        (lodge_id, category_id, name, description, price, food_type, sort_order, image_filename)
+        (lodge_id, category_id, name, description, price, food_type, sort_order, image_filename, track_stock)
       OUTPUT inserted.id
-      VALUES (@lodgeId, @categoryId, @name, @description, @price, @foodType, @sortOrder, @imageFilename)
+      VALUES (@lodgeId, @categoryId, @name, @description, @price, @foodType, @sortOrder, @imageFilename, @trackStock)
     `);
 
   return { id: result.recordset[0].id };
@@ -318,11 +345,12 @@ async function updateItem(lodgeId, itemId, input) {
     .input('foodType', sql.NVarChar, input.foodType)
     .input('sortOrder', sql.Int, input.sortOrder)
     .input('imageFilename', sql.NVarChar, nextImage)
+    .input('trackStock', sql.Bit, input.trackStock ?? null)
     .query(`
       UPDATE dbo.menu_items
       SET category_id = @categoryId, name = @name, description = @description,
           price = @price, food_type = @foodType, sort_order = @sortOrder,
-          image_filename = @imageFilename
+          image_filename = @imageFilename, track_stock = COALESCE(@trackStock, track_stock)
       OUTPUT inserted.id
       WHERE id = @itemId AND lodge_id = @lodgeId
     `);
@@ -457,6 +485,14 @@ async function deleteItem(lodgeId, itemId) {
 
     await new sql.Request(transaction)
       .input('itemId', sql.BigInt, itemId)
+      .query(`
+        DELETE FROM dbo.menu_stock_movements
+        WHERE stock_id IN (SELECT id FROM dbo.menu_stock WHERE item_id = @itemId);
+        DELETE FROM dbo.menu_stock WHERE item_id = @itemId;
+      `);
+
+    await new sql.Request(transaction)
+      .input('itemId', sql.BigInt, itemId)
       .query('DELETE FROM dbo.menu_items WHERE id = @itemId');
 
     await transaction.commit();
@@ -468,6 +504,97 @@ async function deleteItem(lodgeId, itemId) {
   // After the commit, never before: a rolled-back delete must leave the dish
   // and its photo exactly as they were.
   removeMenuImage(imageFilename);
+}
+
+// ---------------------------------------------------------------------------
+// Stock
+// ---------------------------------------------------------------------------
+
+// The owner's two stock writes: "a crate arrived" (ADD) and "I counted" (SET).
+// Either can also move the low-stock level.
+async function adjustItemStock(lodgeId, itemId, input, userId = null) {
+  const pool = await getPool();
+  const found = await pool
+    .request()
+    .input('lodgeId', sql.BigInt, lodgeId)
+    .input('itemId', sql.BigInt, itemId)
+    .query(`
+      SELECT i.track_stock, p.label
+      FROM dbo.menu_items i
+      LEFT JOIN dbo.menu_item_portions p ON p.item_id = i.id
+      WHERE i.id = @itemId AND i.lodge_id = @lodgeId
+    `);
+  if (found.recordset.length === 0) throw new ApiError('Menu item not found.', 404);
+  if (!found.recordset[0].track_stock) {
+    throw new ApiError('Turn on “Track stock” for this item first.', 409);
+  }
+
+  const wanted = (input.portionLabel || '').toLowerCase();
+  const sizes = found.recordset.map((row) => row.label || '');
+  const label = sizes.find((size) => size.toLowerCase() === wanted);
+  if (label === undefined) throw new ApiError('Choose one of this item’s sizes.', 400, 'portionLabel');
+
+  const transaction = new sql.Transaction(pool);
+  await transaction.begin();
+  try {
+    const row = await ensureStockRow(transaction, lodgeId, itemId, label);
+    const next = input.mode === 'ADD' ? row.qty + input.quantity : input.quantity;
+    const lowQty = input.lowQty ?? row.low_qty;
+    await new sql.Request(transaction)
+      .input('lodgeId', sql.BigInt, lodgeId)
+      .input('stockId', sql.BigInt, row.id)
+      .input('qty', sql.Int, next)
+      .input('lowQty', sql.Int, lowQty)
+      .query('UPDATE dbo.menu_stock SET qty = @qty, low_qty = @lowQty WHERE id = @stockId AND lodge_id = @lodgeId');
+    // Changing only the low-stock level is not a stock movement.
+    if (next !== row.qty) {
+      await writeMovement(transaction, {
+        lodgeId, stockId: row.id, change: next - row.qty, balance: next,
+        reason: input.mode === 'ADD' ? 'PURCHASE' : 'ADJUSTMENT', note: input.note || null, userId,
+      });
+    }
+    await transaction.commit();
+    return { itemId, portionLabel: label, stockQty: next, lowStockQty: lowQty };
+  } catch (err) {
+    await transaction.rollback();
+    throw err;
+  }
+}
+
+// portionLabel narrows to one size's own history; '' is a dish with no sizes,
+// and null means every size of the item.
+async function listStockMovements(lodgeId, { itemId = null, portionLabel = null } = {}) {
+  const pool = await getPool();
+  const result = await pool
+    .request()
+    .input('lodgeId', sql.BigInt, lodgeId)
+    .input('itemId', sql.BigInt, itemId)
+    .input('portionLabel', sql.NVarChar, portionLabel)
+    .query(`
+      SELECT TOP (200) m.id, s.item_id, i.name, s.portion_label, m.change_qty, m.balance_after,
+             m.reason, m.note, m.created_at, o.order_number, u.name AS user_name
+      FROM dbo.menu_stock_movements m
+      JOIN dbo.menu_stock s ON s.id = m.stock_id
+      JOIN dbo.menu_items i ON i.id = s.item_id
+      LEFT JOIN dbo.food_orders o ON o.id = m.order_id
+      LEFT JOIN dbo.users u ON u.id = m.created_by
+      WHERE m.lodge_id = @lodgeId AND (@itemId IS NULL OR s.item_id = @itemId)
+        AND (@portionLabel IS NULL OR s.portion_label = @portionLabel)
+      ORDER BY m.id DESC
+    `);
+  return result.recordset.map((row) => ({
+    id: row.id,
+    itemId: row.item_id,
+    itemName: row.name,
+    portionLabel: row.portion_label,
+    change: row.change_qty,
+    balanceAfter: row.balance_after,
+    reason: row.reason,
+    note: row.note,
+    createdAt: row.created_at,
+    orderNumber: row.order_number,
+    userName: row.user_name,
+  }));
 }
 
 // ---------------------------------------------------------------------------
@@ -683,6 +810,8 @@ module.exports = {
   setCategoryItemsAvailable,
   setItemActive,
   deleteItem,
+  adjustItemStock,
+  listStockMovements,
   setItemPortions,
   getFoodSettings,
   updateFoodSettings,

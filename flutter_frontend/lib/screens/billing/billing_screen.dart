@@ -4,14 +4,11 @@ import '../../widgets/compact_date_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/models/invoice.dart';
-import '../../domain/models/lodge_service.dart';
-import '../../presentation/providers/usecase_provider.dart';
 import '../../presentation/providers/view_model_provider.dart';
 import '../../presentation/view_models/billing_viewmodel.dart';
 import '../../widgets/h_scroll_table.dart';
 import '../../widgets/format.dart';
 import '../../widgets/neu.dart';
-import '../housekeeping/housekeeping_parts.dart';
 import '../../widgets/pill_tabs.dart';
 import '../theme.dart';
 import '../bookings/booking_detail_screen.dart';
@@ -19,9 +16,8 @@ import 'advance_receipt_screen.dart';
 import 'invoice_preview_screen.dart';
 import 'issue_bill_screen.dart';
 import 'issue_food_bill_screen.dart';
-import 'issue_service_bill_screen.dart';
 
-enum _BillingTab { toBill, food, services, issued }
+enum _BillingTab { toBill, food, issued }
 
 /// Billing: what still has to be billed, and what already has been.
 ///
@@ -40,10 +36,20 @@ class BillingScreen extends ConsumerStatefulWidget {
   /// Restaurant screen's own strip already carries a "Bills" tab.
   final bool issuedOnly;
 
+  /// With [issuedOnly], list one stream's bills instead of room bills —
+  /// 'services' is Other services' own Bills tab.
+  final String? billStream;
+
+  /// Laid out at full height with no scrolling of its own, for a parent page
+  /// that stacks it with another section (Orders & Billing's "All").
+  final bool embedded;
+
   const BillingScreen({
     super.key,
+    this.embedded = false,
     this.restaurantOnly = false,
     this.issuedOnly = false,
+    this.billStream,
   });
 
   @override
@@ -69,9 +75,6 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
 
   // Bills filter: 'all', 'advance' (receipts) or 'final' (everything else).
   String _billFilter = 'all';
-
-  // Services to bill filter: 'all', 'room' (a staying guest) or 'walkin'.
-  String _serviceFilter = 'all';
 
   // The Bills tab's own date range — mirrors BILL_DATE_PRESETS in
   // Billing.jsx. 'all' means no filter; 'custom' reads [_customFrom]/
@@ -106,12 +109,6 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(billingViewModelProvider);
-    // Other services is a per-property add-on, shown alongside room billing
-    // only — same gate Billing.jsx puts on its own "Services to bill" tab
-    // (`billsStays && lodge?.hasOtherServices`).
-    final showServices =
-        !widget.restaurantOnly &&
-        (ref.watch(authViewModelProvider).me?.lodge.hasOtherServices ?? false);
     // "Food to bill" now lives only on Restaurant billing — the same split
     // the web makes between its plain Billing (stream="room", no tables tab
     // at all) and its stream="restaurant" page, which is the only one that
@@ -121,58 +118,51 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
     // (Still shown while loading or if the queue failed to load.)
     final showRoom =
         !widget.restaurantOnly && (state.queue.valueOrNull?.isNotEmpty ?? true);
-    final roomFallback = showServices
-        ? _BillingTab.services
-        : _BillingTab.issued;
     var tab = widget.restaurantOnly
         ? (_tab == _BillingTab.issued ? _BillingTab.issued : _BillingTab.food)
-        : (_tab == _BillingTab.food
-              ? _BillingTab.toBill
-              : (_tab == _BillingTab.services && !showServices
-                    ? _BillingTab.toBill
-                    : _tab));
+        : (_tab == _BillingTab.food ? _BillingTab.toBill : _tab);
     if (!showRoom && tab == _BillingTab.toBill && !widget.restaurantOnly) {
-      tab = roomFallback;
+      tab = _BillingTab.issued;
     }
+    final billsTab = tab == _BillingTab.issued;
+    // Which separate list of bills is on screen, if not the room bills.
+    final stream = widget.billStream;
+    final streamBills = stream == null ? null : ref.watch(streamInvoicesProvider(stream));
 
     final toggle = _Toggle(
       tab: tab,
       showRoom: showRoom,
       showFood: widget.restaurantOnly,
-      showServices: showServices,
       toBillCount: state.queue.valueOrNull?.length,
       foodCount: state.foodQueue.valueOrNull?.length,
-      serviceCount: state.serviceQueue.valueOrNull?.length,
       onChanged: (v) => setState(() => _tab = v),
     );
 
-    // Selected on the Services tab right now, if that's the tab open — used
     final tools = <Widget>[
       BillingSearchAndViewToggle(
         controller: _search,
         view: _view,
         onViewChanged: (v) => setState(() => _view = v),
         onSearchChanged: () => setState(() {}),
-        filterMulti: tab == _BillingTab.issued,
+        filterMulti: billsTab,
         onFilterReset: () {
           setState(() {
             _stayFilter = 'all';
             _billFilter = 'all';
-            _serviceFilter = 'all';
           });
           _applyDatePreset('all');
         },
-        filterActive: switch (tab) {
-          _BillingTab.services => _serviceFilter != 'all',
-          _BillingTab.issued => _billFilter != 'all' || _dateFilterKey != 'all',
-          _ => _stayFilter != 'all',
-        },
+        filterActive: billsTab
+            ? (stream == null && _billFilter != 'all') || _dateFilterKey != 'all'
+            : _stayFilter != 'all',
         filterPanelBuilder: switch (tab) {
           _BillingTab.issued => (close) => _BillFilterPanel(
             kind: _billFilter,
+            // A stream holds one kind of document, so only dates narrow it.
+            showKinds: stream == null,
             dateKey: _dateFilterKey,
             docs:
-                _billDocuments(state, widget.restaurantOnly) ??
+                _billDocuments(state, widget.restaurantOnly, stream: streamBills) ??
                 const <BillDocument>[],
             from: _customFrom,
             to: _customTo,
@@ -193,19 +183,9 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
               close();
             },
           ),
-          _BillingTab.services => (close) => _ServiceFilterPanel(
-            value: _serviceFilter,
-            groups: _groupServiceUsages(
-              state.serviceQueue.valueOrNull ?? const [],
-            ),
-            onChanged: (v) {
-              setState(() => _serviceFilter = v);
-              close();
-            },
-          ),
           _ => null,
         },
-        dates: tab != _BillingTab.issued
+        dates: !billsTab
             ? null
             : BillingDateFilterRow(
                 from: _customFrom,
@@ -224,29 +204,44 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
     ];
     final content = switch (tab) {
       _BillingTab.food => _food(state),
-      _BillingTab.services => _services(state),
       _BillingTab.issued => _issued(
         state,
         restaurantOnly: widget.restaurantOnly,
+        stream: streamBills,
+        onRetry: stream == null ? _load : () => ref.invalidate(streamInvoicesProvider(stream)),
       ),
-      _ => _queue(state),
+      _ => _stayQueue(state),
     };
 
     // The tab strip stays put above the list rather than scrolling away with
     // it — same fixed Column/Expanded split FoodBillingScreen uses for its
     // own Kitchen queue/History strip, so switching tabs never requires
     // scrolling back up to find them first.
+    final head = Padding(
+      padding: const EdgeInsets.fromLTRB(
+        AppTheme.s12,
+        AppTheme.s8,
+        AppTheme.s12,
+        0,
+      ),
+      child: widget.issuedOnly ? const SizedBox.shrink() : toggle,
+    );
+    if (widget.embedded) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          head,
+          Padding(
+            padding: _pagePadding.copyWith(bottom: AppTheme.s8),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [...tools, ...content]),
+          ),
+        ],
+      );
+    }
+
     return Column(
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(
-            AppTheme.s12,
-            AppTheme.s8,
-            AppTheme.s12,
-            0,
-          ),
-          child: widget.issuedOnly ? const SizedBox.shrink() : toggle,
-        ),
+        head,
         Expanded(
           child: RefreshIndicator(
             onRefresh: _load,
@@ -382,128 +377,9 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
     },
   );
 
-  // ── Services to bill ────────────────────────────────────────────────────────
-
-  List<Widget> _services(BillingState state) => state.serviceQueue.when(
-    loading: () => const [
-      SizedBox(height: 120),
-      Center(child: CircularProgressIndicator()),
-    ],
-    error: (e, _) => [
-      NeuNotice(
-        icon: Icons.cloud_off_rounded,
-        message: 'Could not load services to bill.',
-        action: NeuButton(onPressed: _load, child: const Text('Try again')),
-      ),
-    ],
-    data: (usages) {
-      if (usages.isEmpty) {
-        return const [
-          SizedBox(height: 80),
-          NeuNotice(
-            icon: Icons.task_alt_rounded,
-            message:
-                'Nothing waiting — every completed service has been billed.',
-          ),
-        ];
-      }
-
-      final groups = _groupServiceUsages(
-        usages,
-      ).where((g) => _serviceFilters[_serviceFilter]!.matches(g)).toList();
-      if (groups.isEmpty) {
-        return const [
-          SizedBox(height: 80),
-          NeuNotice(
-            icon: Icons.filter_alt_off_rounded,
-            message: 'No services match this filter.',
-          ),
-        ];
-      }
-
-      if (_view == 'table') {
-        return [
-          _ServiceQueueTable(
-            groups: groups,
-            onAddToRoom: (g) => _addServicesToRoom(g.members),
-            onBill: (g) => _billSelectedServices(g.members),
-          ),
-        ];
-      }
-      return _cardList(context, [
-        for (final g in groups)
-          _ServiceUsageRow(
-            usage: g.display,
-            itemCount: g.display.laundryOrderId != null
-                ? g.members.length
-                : null,
-            onAddToRoom: () => _addServicesToRoom(g.members),
-            onBill: () => _billSelectedServices(g.members),
-          ),
-      ]);
-    },
-  );
-
-  /// A laundry order makes one row per garment (each can have its own
-  /// price), but it's one order the guest handed over and should be one
-  /// bill — so rows sharing a laundryOrderId are collapsed into a single
-  /// group. Mirrors groupedServiceUsages in Billing.jsx.
-  List<_ServiceUsageGroup> _groupServiceUsages(List<ServiceUsage> usages) {
-    final groups = <_ServiceUsageGroup>[];
-    final indexByOrder = <int, int>{};
-    for (final u in usages) {
-      final orderId = u.laundryOrderId;
-      if (orderId == null) {
-        groups.add(_ServiceUsageGroup(u, [u]));
-        continue;
-      }
-      final idx = indexByOrder[orderId];
-      if (idx == null) {
-        indexByOrder[orderId] = groups.length;
-        groups.add(_ServiceUsageGroup(u.asLaundryHead(), [u]));
-      } else {
-        final existing = groups[idx];
-        groups[idx] = _ServiceUsageGroup(existing.display.mergedWith(u), [
-          ...existing.members,
-          u,
-        ]);
-      }
-    }
-    return groups;
-  }
-
-  /// "Add to room bill": a use already tied to a stay goes straight on it;
-  /// otherwise the desk picks one of the guests staying in-house — mirrors
-  /// `openServicePick`/`addServicesToRoom` in Billing.jsx.
-  Future<void> _addServicesToRoom(List<ServiceUsage> usages) async {
-    final usageIds = usages.map((u) => u.id).toList();
-    final bookingIds = usages.map((u) => u.bookingId).whereType<int>().toSet();
-    if (bookingIds.length == 1 &&
-        usages.every((u) => u.bookingId == bookingIds.first)) {
-      await ref
-          .read(billingViewModelProvider.notifier)
-          .addServicesToRoom(usageIds, bookingIds.first);
-      return;
-    }
-    await showDialog<bool>(
-      context: context,
-      builder: (_) => _AddServicesToRoomDialog(usageIds: usageIds),
-    );
-  }
-
-  Future<void> _billSelectedServices(List<ServiceUsage> usages) async {
-    await ref.read(billingViewModelProvider.notifier).openServiceBill(usages);
-    if (!mounted) return;
-    await Navigator.of(
-      context,
-    ).push(MaterialPageRoute(builder: (_) => const IssueServiceBillScreen()));
-    if (!mounted) return;
-    await _load();
-  }
-
   // ── To bill ───────────────────────────────────────────────────────────────
 
-  List<Widget> _queue(BillingState state) => state.queue.when(
+  List<Widget> _stayQueue(BillingState state) => state.queue.when(
     loading: () => const [
       SizedBox(height: 120),
       Center(child: CircularProgressIndicator()),
@@ -635,9 +511,13 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
   /// Every issued document this stream shows, narrowed by search and the date
   /// range but not yet by bill kind — the filter panel counts its kinds off
   /// this. Null when neither list loaded.
-  List<BillDocument>? _billDocuments(BillingState state, bool restaurantOnly) {
-    final invoices = state.invoices.valueOrNull;
-    final receipts = state.advanceReceipts.valueOrNull;
+  List<BillDocument>? _billDocuments(
+    BillingState state,
+    bool restaurantOnly, {
+    AsyncValue<List<Invoice>>? stream,
+  }) {
+    final invoices = stream == null ? state.invoices.valueOrNull : stream.valueOrNull;
+    final receipts = stream == null ? state.advanceReceipts.valueOrNull : null;
     if (invoices == null && receipts == null) return null;
     final allRows = [
       for (final inv in invoices ?? const <Invoice>[])
@@ -650,12 +530,16 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
     // its own "event" stream — EventBillingScreen's issued list, not this
     // one — so both are kept out of room billing entirely rather than
     // shown and looking out of place among room/stay bills.
-    final streamRows = restaurantOnly
+    // Service and laundry bills have their own lists, which the server has
+    // already filtered.
+    final streamRows = stream != null
+        ? allRows
+        : restaurantOnly
         ? allRows.where((d) => d.kind == 'FOOD').toList()
         : allRows
               .where(
                 (d) =>
-                    d.kind != 'FOOD' && !d.isEventBill && !d.isLaundryInvoice,
+                    d.kind != 'FOOD' && !d.isEventBill && d.kind != 'SERVICE',
               )
               .toList();
     final needle = _search.text.trim().toLowerCase();
@@ -679,8 +563,16 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
         .toList();
   }
 
-  List<Widget> _issued(BillingState state, {required bool restaurantOnly}) {
-    if (state.invoices.isLoading || state.advanceReceipts.isLoading) {
+  List<Widget> _issued(
+    BillingState state, {
+    required bool restaurantOnly,
+    required AsyncValue<List<Invoice>>? stream,
+    required VoidCallback onRetry,
+  }) {
+    final loading = stream == null
+        ? state.invoices.isLoading || state.advanceReceipts.isLoading
+        : stream.isLoading && !stream.hasValue;
+    if (loading) {
       return const [
         SizedBox(height: 120),
         Center(child: CircularProgressIndicator()),
@@ -689,21 +581,17 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
     // The list renders what it has, same as the web's own `invoices ||
     // receipts` — a receipts fetch that failed doesn't hide the invoices
     // that loaded fine, and the reverse.
-    final invoices = state.invoices.valueOrNull;
-    final receipts = state.advanceReceipts.valueOrNull;
-    if (invoices == null && receipts == null) {
+    final documents = _billDocuments(state, restaurantOnly, stream: stream);
+    if (documents == null) {
       return [
         NeuNotice(
           icon: Icons.cloud_off_rounded,
           message: 'Could not load the bills.',
-          action: NeuButton(onPressed: _load, child: const Text('Try again')),
+          action: NeuButton(onPressed: onRetry, child: const Text('Try again')),
         ),
       ];
     }
-    final rows = _billDocuments(
-      state,
-      restaurantOnly,
-    )!.where((d) => _billKinds[_billFilter]!.matches(d)).toList();
+    final rows = stream == null ? documents.where((d) => _billKinds[_billFilter]!.matches(d)).toList() : documents;
     if (rows.isEmpty) {
       return const [
         SizedBox(height: 80),
@@ -928,23 +816,16 @@ class _Toggle extends StatelessWidget {
   final bool showRoom;
   final bool showFood;
 
-  /// Other services is a per-property add-on, shown with room billing only
-  /// — mirrors `billsServices` in Billing.jsx.
-  final bool showServices;
-
   final int? toBillCount;
   final int? foodCount;
-  final int? serviceCount;
   final ValueChanged<_BillingTab> onChanged;
 
   const _Toggle({
     required this.tab,
     this.showRoom = true,
     required this.showFood,
-    this.showServices = false,
     required this.toBillCount,
     required this.foodCount,
-    this.serviceCount,
     required this.onChanged,
   });
 
@@ -961,13 +842,6 @@ class _Toggle extends StatelessWidget {
             Icons.king_bed_rounded,
             count: toBillCount,
           ),
-        if (showServices)
-          PillTab(
-            'services',
-            'Services to bill',
-            Icons.room_service_rounded,
-            count: serviceCount,
-          ),
         if (showFood)
           PillTab(
             'food',
@@ -976,453 +850,6 @@ class _Toggle extends StatelessWidget {
             count: foodCount,
           ),
         const PillTab('issued', 'Bills', Icons.receipt_long_rounded),
-      ],
-    );
-  }
-}
-
-/// One row of the Services-to-bill queue after laundry garments have been
-/// folded together — [display] is what's shown, [members] is every real
-/// [ServiceUsage] it stands for, used when billing or adding to a room bill.
-class _ServiceUsageGroup {
-  final ServiceUsage display;
-  final List<ServiceUsage> members;
-
-  const _ServiceUsageGroup(this.display, this.members);
-}
-
-// ── A service waiting to be billed ─────────────────────────────────────────
-
-/// One completed, unbilled service — laundry, pool, gaming ... — with a
-/// checkbox rather than a "Bill" button: several of these are ticked
-/// together before either action below fires. Mirrors the `<label>` row in
-/// Billing.jsx's own Services to bill tab.
-class _ServiceUsageRow extends StatelessWidget {
-  final ServiceUsage usage;
-  // Set, with the garment count, when [usage] is a laundry group head —
-  // a per-garment "qty × price" doesn't mean anything once garments with
-  // different prices are folded into one row, so an item count stands in.
-  final int? itemCount;
-  final VoidCallback onAddToRoom;
-  final VoidCallback onBill;
-
-  const _ServiceUsageRow({
-    required this.usage,
-    this.itemCount,
-    required this.onAddToRoom,
-    required this.onBill,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final detail = [
-      itemCount != null
-          ? '$itemCount item${itemCount == 1 ? '' : 's'}'
-          : '${usage.quantity}${usage.headcount > 1 ? ' × ${usage.headcount}' : ''} × ${formatPrice(usage.unitPrice)}',
-      if (usage.roomNumber != null) 'Room ${usage.roomNumber}',
-      if (usage.guestName != null && usage.guestName!.isNotEmpty)
-        usage.guestName!,
-      if (usage.onRoomBill) 'its stay bill was already issued',
-    ].join(' · ');
-
-    return Container(
-      decoration: BoxDecoration(
-        color: AppTheme.card,
-        borderRadius: BorderRadius.circular(AppTheme.rMedium),
-        border: Border.all(color: AppTheme.border),
-        boxShadow: AppTheme.extruded,
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(
-          horizontal: AppTheme.s12,
-          vertical: AppTheme.s8,
-        ),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    usage.serviceName,
-                    style: Theme.of(context).textTheme.titleSmall,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    detail,
-                    style: Theme.of(context).textTheme.bodySmall,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    formatPrice(usage.lineTotal),
-                    style: const TextStyle(
-                      color: AppTheme.heading,
-                      fontWeight: FontWeight.w700,
-                      fontSize: 14,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: AppTheme.s8),
-            Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                CompactActionButton(
-                  label: 'Add to room bill',
-                  color: const Color(0xFF7C3AED),
-                  fillColor: const Color(0xFFF4EEFF),
-                  onTap: onAddToRoom,
-                ),
-                const SizedBox(height: 6),
-                CompactActionButton(
-                  label: 'Bill',
-                  color: AppTheme.accent,
-                  primary: true,
-                  onTap: onBill,
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// The sheet-style view of the Services queue — mirrors [BillingQueueTable],
-/// with an actions column holding "Add to room bill" and "Bill", one row at
-/// a time, same as the per-row buttons on Billing.jsx's own table.
-class _ServiceQueueTable extends StatelessWidget {
-  final List<_ServiceUsageGroup> groups;
-  final ValueChanged<_ServiceUsageGroup> onAddToRoom;
-  final ValueChanged<_ServiceUsageGroup> onBill;
-
-  const _ServiceQueueTable({
-    required this.groups,
-    required this.onAddToRoom,
-    required this.onBill,
-  });
-
-  static const _actionsWidth = 190.0;
-  static const _columns = [
-    _QueueTableColumn('service', 'Service', width: 160),
-    _QueueTableColumn('detail', 'Detail', width: 220),
-    _QueueTableColumn('amount', 'Amount', width: 100),
-  ];
-
-  @override
-  Widget build(BuildContext context) {
-    final width =
-        _actionsWidth + _columns.fold<double>(0, (sum, c) => sum + c.width);
-
-    return NeuCard(
-      padding: EdgeInsets.zero,
-      radius: AppTheme.rMedium,
-      shadow: AppTheme.subtle,
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(AppTheme.rMedium),
-        child: HScrollTable(
-          rowsScrollbar: true,
-          child: TableSheet(
-            width: width,
-            child: StickyHeaderTable(
-              header: Container(
-                decoration: const BoxDecoration(
-                  color: AppTheme.sidebarBrandWash,
-                  border: Border(
-                    bottom: BorderSide(
-                      color: AppTheme.sidebarBrandWashEdge,
-                      width: 0.8,
-                    ),
-                  ),
-                ),
-                child: Row(
-                  children: [
-                    for (final c in _columns)
-                      TableCol(
-                        width: c.width,
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: AppTheme.s8,
-                            vertical: 10,
-                          ),
-                          child: Text(
-                            c.label.toUpperCase(),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: Colors.black,
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 0.3,
-                            ),
-                          ),
-                        ),
-                      ),
-                    const SizedBox(width: _actionsWidth),
-                  ],
-                ),
-              ),
-              rows: [
-                for (var i = 0; i < groups.length; i++)
-                  _ServiceTableRow(
-                    usage: groups[i].display,
-                    itemCount: groups[i].display.laundryOrderId != null
-                        ? groups[i].members.length
-                        : null,
-                    shaded: i.isOdd,
-                    onAddToRoom: () => onAddToRoom(groups[i]),
-                    onBill: () => onBill(groups[i]),
-                  ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _ServiceTableRow extends StatelessWidget {
-  final ServiceUsage usage;
-  final int? itemCount;
-  final bool shaded;
-  final VoidCallback onAddToRoom;
-  final VoidCallback onBill;
-
-  const _ServiceTableRow({
-    required this.usage,
-    this.itemCount,
-    required this.shaded,
-    required this.onAddToRoom,
-    required this.onBill,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final detail = [
-      itemCount != null
-          ? '$itemCount item${itemCount == 1 ? '' : 's'}'
-          : '${usage.quantity}${usage.headcount > 1 ? ' × ${usage.headcount}' : ''} × ${formatPrice(usage.unitPrice)}',
-      if (usage.roomNumber != null) 'Room ${usage.roomNumber}',
-      if (usage.guestName != null && usage.guestName!.isNotEmpty)
-        usage.guestName!,
-      if (usage.onRoomBill) 'stay bill already issued',
-    ].join(' · ');
-
-    return Container(
-      color: shaded ? AppTheme.bg : Colors.transparent,
-      child: Row(
-        children: [
-          TableCol(
-            width: _ServiceQueueTable._columns[0].width,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppTheme.s8,
-                vertical: 10,
-              ),
-              child: Text(
-                usage.serviceName,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: AppTheme.heading,
-                ),
-              ),
-            ),
-          ),
-          TableCol(
-            width: _ServiceQueueTable._columns[1].width,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppTheme.s8,
-                vertical: 10,
-              ),
-              child: Text(
-                detail,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 12, color: AppTheme.muted),
-              ),
-            ),
-          ),
-          TableCol(
-            width: _ServiceQueueTable._columns[2].width,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppTheme.s8,
-                vertical: 10,
-              ),
-              child: Text(
-                formatPrice(usage.lineTotal),
-                style: const TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                  color: AppTheme.heading,
-                ),
-              ),
-            ),
-          ),
-          SizedBox(
-            width: _ServiceQueueTable._actionsWidth,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppTheme.s8,
-                vertical: 6,
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  CompactActionButton(
-                    label: 'Add to room',
-                    color: const Color(0xFF7C3AED),
-                    fillColor: const Color(0xFFF4EEFF),
-                    onTap: onAddToRoom,
-                  ),
-                  const SizedBox(width: 6),
-                  CompactActionButton(
-                    label: 'Bill',
-                    color: AppTheme.accent,
-                    primary: true,
-                    onTap: onBill,
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// The destination guest when the selected services don't already share one
-/// stay — mirrors `servicePick` in Billing.jsx and [_AddToRoomDialog] in
-/// orders_screen.dart.
-class _AddServicesToRoomDialog extends ConsumerStatefulWidget {
-  final List<int> usageIds;
-
-  const _AddServicesToRoomDialog({required this.usageIds});
-
-  @override
-  ConsumerState<_AddServicesToRoomDialog> createState() =>
-      _AddServicesToRoomDialogState();
-}
-
-class _AddServicesToRoomDialogState
-    extends ConsumerState<_AddServicesToRoomDialog> {
-  List<InHouseGuest>? _guests;
-  int? _bookingId;
-  bool _busy = false;
-  String? _error;
-
-  @override
-  void initState() {
-    super.initState();
-    ref
-        .read(billingUsecaseProvider)
-        .inHouseGuests()
-        .then((guests) {
-          if (!mounted) return;
-          setState(() => _guests = guests);
-        })
-        .catchError((_) {
-          if (!mounted) return;
-          setState(() {
-            _guests = const [];
-            _error = 'Could not load guests.';
-          });
-        });
-  }
-
-  Future<void> _confirm() async {
-    if (_bookingId == null || _busy) return;
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    final ok = await ref
-        .read(billingViewModelProvider.notifier)
-        .addServicesToRoom(widget.usageIds, _bookingId!);
-    if (!mounted) return;
-    if (ok) {
-      Navigator.of(context).pop(true);
-    } else {
-      setState(() {
-        _busy = false;
-        _error =
-            ref.read(billingViewModelProvider).error ??
-            'Could not add to the room bill.';
-      });
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      backgroundColor: AppTheme.bg,
-      title: const Text(
-        'Add the selected services to a guest\'s room bill',
-        style: TextStyle(color: AppTheme.heading),
-      ),
-      content: SizedBox(
-        width: 320,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (_error != null) ...[
-              Text(_error!, style: const TextStyle(color: AppTheme.danger)),
-              const SizedBox(height: AppTheme.s8),
-            ],
-            if (_guests == null)
-              const Text(
-                'Loading guests…',
-                style: TextStyle(color: AppTheme.muted),
-              )
-            else if (_guests!.isEmpty)
-              const Text(
-                'Nobody is checked in right now.',
-                style: TextStyle(color: AppTheme.muted),
-              )
-            else
-              DropdownButtonFormField<int>(
-                value: _bookingId,
-                isExpanded: true,
-                decoration: const InputDecoration(labelText: 'Guest'),
-                items: [
-                  for (final g in _guests!)
-                    DropdownMenuItem(
-                      value: g.bookingId,
-                      child: Text(
-                        'Room ${g.roomNumber ?? ''} · ${g.guestName ?? ''}',
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                ],
-                onChanged: _busy ? null : (v) => setState(() => _bookingId = v),
-              ),
-          ],
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: _busy ? null : () => Navigator.of(context).pop(false),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          onPressed: _busy || _bookingId == null ? null : _confirm,
-          child: Text(_busy ? 'Adding…' : 'Add to room bill'),
-        ),
       ],
     );
   }
@@ -2483,6 +1910,7 @@ final _billKinds = <String, _BillKind>{
 /// one panel behind the one filter icon.
 class _BillFilterPanel extends StatelessWidget {
   final String kind;
+  final bool showKinds;
   final String dateKey;
   final List<BillDocument> docs;
   final DateTime? from;
@@ -2492,6 +1920,7 @@ class _BillFilterPanel extends StatelessWidget {
 
   const _BillFilterPanel({
     required this.kind,
+    this.showKinds = true,
     required this.dateKey,
     required this.docs,
     required this.from,
@@ -2503,17 +1932,19 @@ class _BillFilterPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return NeuFilterPanel(
-      title: 'FILTER BY TYPE',
+      title: showKinds ? 'FILTER BY TYPE' : 'DATE',
       children: [
-        for (final e in _billKinds.entries)
-          NeuFilterRow(
-            label: e.value.label,
-            count: docs.where(e.value.matches).length,
-            on: e.key == kind,
-            icon: e.value.icon,
-            onTap: () => onKind(e.key),
-          ),
-        const NeuFilterSection('DATE'),
+        if (showKinds) ...[
+          for (final e in _billKinds.entries)
+            NeuFilterRow(
+              label: e.value.label,
+              count: docs.where(e.value.matches).length,
+              on: e.key == kind,
+              icon: e.value.icon,
+              onTap: () => onKind(e.key),
+            ),
+          const NeuFilterSection('DATE'),
+        ],
         for (final (key, label) in kBillDatePresets)
           NeuFilterRow(
             label: label,
@@ -2521,59 +1952,6 @@ class _BillFilterPanel extends StatelessWidget {
             on: dateKey == key,
             icon: kBillDatePresetIcons[key]!,
             onTap: () => onDate(key),
-          ),
-      ],
-    );
-  }
-}
-
-/// One Services-to-bill filter: its label and which groups it keeps. A use
-/// with a room number belongs to a staying guest, anything else is a walk-in
-/// (same rule as the "Entry" line in the service usage panel).
-class _ServiceFilter {
-  final String label;
-  final IconData icon;
-  final bool Function(_ServiceUsageGroup) matches;
-  const _ServiceFilter(this.label, this.icon, this.matches);
-}
-
-final _serviceFilters = <String, _ServiceFilter>{
-  'all': _ServiceFilter('All', Icons.apps_rounded, (_) => true),
-  'room': _ServiceFilter(
-    'Room guests',
-    Icons.king_bed_rounded,
-    (g) => g.display.roomNumber != null,
-  ),
-  'walkin': _ServiceFilter(
-    'Walk-in',
-    Icons.directions_walk_rounded,
-    (g) => g.display.roomNumber == null,
-  ),
-};
-
-class _ServiceFilterPanel extends StatelessWidget {
-  final String value;
-  final List<_ServiceUsageGroup> groups;
-  final ValueChanged<String> onChanged;
-
-  const _ServiceFilterPanel({
-    required this.value,
-    required this.groups,
-    required this.onChanged,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return NeuFilterPanel(
-      title: 'FILTER BY ENTRY',
-      children: [
-        for (final e in _serviceFilters.entries)
-          NeuFilterRow(
-            label: e.value.label,
-            count: groups.where(e.value.matches).length,
-            on: e.key == value,
-            icon: e.value.icon,
-            onTap: () => onChanged(e.key),
           ),
       ],
     );
@@ -3688,27 +3066,36 @@ List<_InvoiceTableColumn> _visibleInvoiceCols(BuildContext context) {
 }
 
 // What was sold — mirrors billSource()/SOURCE_LABEL in Billing.jsx: a room
-// stay, a room that also carries food, a dining table, a function, or an
-// advance taken against one of those.
+// stay, a room that also carries food, bar or services, a dining table, a
+// function, or an advance taken against one of those.
 String _billSource(BillDocument doc) {
   if (doc.kind == 'ADVANCE') return 'ADVANCE';
   if (doc.kind == 'EVENT') return 'EVENT';
   if (doc.kind == 'FOOD') {
     return (doc.tableLabel ?? '').startsWith('Room') ? 'ROOM' : 'TABLE';
   }
-  return doc.foodSubtotal > 0 ? 'ROOM_FOOD' : 'ROOM';
+  return 'ROOM';
 }
 
 const _kBillSourceLabel = {
   'ROOM': 'Room',
-  'ROOM_FOOD': 'Room + food',
   'TABLE': 'Table',
   'EVENT': 'Function',
   'ADVANCE': 'Advance',
 };
 
 String _billSourceLabel(BillDocument doc) {
-  final base = _kBillSourceLabel[_billSource(doc)] ?? '';
+  var base = _kBillSourceLabel[_billSource(doc)] ?? '';
+  // Only a stay bill lists what else it carries; a food-only bill does not.
+  final inv = doc.invoice;
+  if (inv != null && !const ['EVENT', 'FOOD', 'SERVICE'].contains(inv.kind)) {
+    base = [
+      base,
+      if (inv.foodSubtotal > 0) 'food',
+      if (inv.barSubtotal + inv.barFoodSubtotal > 0) 'bar',
+      if (inv.serviceSubtotal > 0) 'services',
+    ].join(' + ');
+  }
   return doc.isDormitory ? '$base · Dormitory' : base;
 }
 

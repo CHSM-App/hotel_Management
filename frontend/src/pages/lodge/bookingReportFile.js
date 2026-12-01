@@ -14,6 +14,8 @@
 //   3. The register of those stays, one row each, footed under the same
 //      headings as part 2.
 
+import { withUnicodeText } from '../../lib/pdfUnicodeText';
+
 export const BOOKING_STATUS_LABEL = {
   BOOKED: 'Booked',
   CHECKED_IN: 'Checked in',
@@ -987,7 +989,7 @@ export function createLayout(pdf, runningHead) {
 export async function buildBookingReportPdf(rawReport) {
   const report = withDerived(rawReport);
   const { jsPDF } = await import('jspdf');
-  const pdf = new jsPDF({ unit: 'pt', format: 'a4', orientation: 'landscape' });
+  const pdf = withUnicodeText(new jsPDF({ unit: 'pt', format: 'a4', orientation: 'landscape' }));
   const pageHeight = pdf.internal.pageSize.getHeight();
   const { summary } = report;
   const bills = summary.bills;

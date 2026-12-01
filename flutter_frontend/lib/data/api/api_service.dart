@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:image_picker/image_picker.dart' show XFile;
 
 import '../../domain/models/asset.dart';
@@ -63,8 +64,18 @@ class ApiService {
   /// Staff sign-in. OWNER, RECEPTION and KITCHEN come through this door;
   /// SUPERADMIN has a separate one this app does not offer.
   Future<Session> login(Credentials credentials) async {
-    final res = await _dio.post('/auth/login', data: credentials.toJson());
+    final res = await _dio.post(
+      '/auth/login',
+      data: credentials.toJson(),
+      // Asks the server to keep this device signed in. Not from a browser.
+      options: kIsWeb ? null : Options(headers: {'X-Client': 'app'}),
+    );
     return Session.fromJson(_map(res.data));
+  }
+
+  /// Ends this device's stay-signed-in session on the server.
+  Future<void> logout(String refreshToken) async {
+    await _dio.post('/auth/logout', data: {'refreshToken': refreshToken});
   }
 
   /// No OTP — resets the password for whoever's phone or email is given, the
@@ -824,12 +835,17 @@ class ApiService {
   }
 
   /// Bills already issued.
-  Future<List<Invoice>> invoices({String? from, String? to}) async {
+  /// [stream] narrows to 'services' or 'laundry' bills, filtered by the server.
+  Future<List<Invoice>> invoices({String? from, String? to, String? stream}) async {
     // With both dates the server returns every bill of those days; without
     // them, only the latest 200.
     final res = await _dio.get(
       '/billing/invoices',
-      queryParameters: {if (from != null && to != null) 'from': from, if (from != null && to != null) 'to': to},
+      queryParameters: {
+        if (from != null && to != null) 'from': from,
+        if (from != null && to != null) 'to': to,
+        if (stream != null) 'stream': stream,
+      },
     );
     return (_map(res.data)['invoices'] as List? ?? [])
         .map((e) => Invoice.fromJson(e as Map<String, dynamic>))
@@ -842,7 +858,7 @@ class ApiService {
   Future<Map<String, BillSeries>> billingSeries() async {
     final map = _map((await _dio.get('/billing/series')).data);
     return {
-      for (final key in ['final', 'food', 'advance'])
+      for (final key in ['final', 'food', 'service', 'laundry', 'advance'])
         if (map[key] != null)
           key: BillSeries.fromJson(map[key] as Map<String, dynamic>),
     };
@@ -1165,6 +1181,20 @@ class ApiService {
 
   Future<void> setMenuItemActive(int id, bool isActive) async {
     await _dio.patch('/menu/items/$id/status', data: {'isActive': isActive});
+  }
+
+  /// POST /menu/items/:id/stock — add what came in, or set the counted total.
+  Future<void> adjustMenuStock(int itemId, Map<String, dynamic> body) async {
+    await _dio.post('/menu/items/$itemId/stock', data: body);
+  }
+
+  /// [portionLabel] narrows to one size ('' = a dish with no sizes); null is
+  /// every size of the item.
+  Future<List<MenuStockMovement>> menuStockMovements(int itemId, {String? portionLabel}) async {
+    final res = await _dio.get('/menu/stock/movements', queryParameters: {'itemId': itemId, 'portionLabel': ?portionLabel});
+    return (_map(res.data)['movements'] as List? ?? const [])
+        .map((e) => MenuStockMovement.fromJson(e as Map<String, dynamic>))
+        .toList();
   }
 
   Future<void> deleteMenuItem(int id) async {

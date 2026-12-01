@@ -184,7 +184,8 @@ async function resetStaffPassword(lodgeId, userId, tempPassword) {
     .input('passwordHash', sql.NVarChar, passwordHash)
     .query(`
       UPDATE dbo.users SET password_hash = @passwordHash
-      WHERE id = @userId AND lodge_id = @lodgeId
+      WHERE id = @userId AND lodge_id = @lodgeId;
+      DELETE FROM dbo.refresh_tokens WHERE user_id = @userId
     `);
 }
 

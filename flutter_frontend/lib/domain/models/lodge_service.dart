@@ -70,6 +70,13 @@ class ServiceUsage {
   // uses are billed and displayed as one group per order, not per garment.
   final int? laundryOrderId;
 
+  /// Can be billed on its own right now (the server's own rule: completed,
+  /// unbilled, and not waiting on a stay's open room bill).
+  final bool billable;
+
+  /// The day's token, 1, 2, 3 ... Null on laundry and on older uses.
+  final int? tokenNumber;
+
   const ServiceUsage({
     required this.id,
     this.serviceId = 0,
@@ -92,6 +99,8 @@ class ServiceUsage {
     this.startedAt = '',
     this.completedAt,
     this.laundryOrderId,
+    this.billable = false,
+    this.tokenNumber,
   });
 
   factory ServiceUsage.fromJson(Map<String, dynamic> json) => ServiceUsage(
@@ -116,59 +125,8 @@ class ServiceUsage {
     startedAt: json['startedAt']?.toString() ?? '',
     completedAt: asStringOrNull(json['completedAt']),
     laundryOrderId: asIntOrNull(json['laundryOrderId']),
-  );
-
-  /// This use as the head of a new laundry group — same fields, named
-  /// "Laundry" rather than the individual garment's own service name.
-  ServiceUsage asLaundryHead() => ServiceUsage(
-    id: id,
-    serviceId: serviceId,
-    serviceName: 'Laundry',
-    unitLabel: unitLabel,
-    unitPrice: unitPrice,
-    gstRatePercent: gstRatePercent,
-    quantity: quantity,
-    headcount: headcount,
-    lineTotal: lineTotal,
-    roomId: roomId,
-    roomNumber: roomNumber,
-    bookingId: bookingId,
-    guestName: guestName,
-    guestPhone: guestPhone,
-    note: note,
-    status: status,
-    onRoomBill: onRoomBill,
-    billed: billed,
-    startedAt: startedAt,
-    completedAt: completedAt,
-    laundryOrderId: laundryOrderId,
-  );
-
-  /// Folds another garment row of the same laundry order into this group's
-  /// display row — quantity and total summed, mirrors groupedServiceUsages
-  /// in Billing.jsx.
-  ServiceUsage mergedWith(ServiceUsage other) => ServiceUsage(
-    id: id,
-    serviceId: serviceId,
-    serviceName: 'Laundry',
-    unitLabel: unitLabel,
-    unitPrice: unitPrice,
-    gstRatePercent: gstRatePercent,
-    quantity: quantity + other.quantity,
-    headcount: headcount,
-    lineTotal: lineTotal + other.lineTotal,
-    roomId: roomId,
-    roomNumber: roomNumber,
-    bookingId: bookingId,
-    guestName: guestName,
-    guestPhone: guestPhone,
-    note: note,
-    status: status,
-    onRoomBill: onRoomBill,
-    billed: billed,
-    startedAt: startedAt,
-    completedAt: completedAt,
-    laundryOrderId: laundryOrderId,
+    billable: asBool(json['billable']),
+    tokenNumber: asIntOrNull(json['tokenNumber']),
   );
 
   /// "Completed · Room 12 · Asha · ready to bill" — mirrors the detail line

@@ -3,6 +3,8 @@
 // bookingReportFile.js: built from the same report payload the Events tab
 // already has on screen, so what downloads is exactly what was displayed.
 
+import { withUnicodeText } from '../../lib/pdfUnicodeText';
+
 export const EVENT_TYPE_LABEL = {
   BIRTHDAY: 'Birthday',
   WEDDING: 'Wedding',
@@ -451,7 +453,7 @@ function createLayout(pdf, runningHead) {
 
 export async function buildEventsReportPdf(report) {
   const { jsPDF } = await import('jspdf');
-  const pdf = new jsPDF({ unit: 'pt', format: 'a4', orientation: 'landscape' });
+  const pdf = withUnicodeText(new jsPDF({ unit: 'pt', format: 'a4', orientation: 'landscape' }));
   const pageHeight = pdf.internal.pageSize.getHeight();
   const { summary } = report;
   const totals = summary.totals;

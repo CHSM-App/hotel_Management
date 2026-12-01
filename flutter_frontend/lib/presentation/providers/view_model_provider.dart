@@ -23,6 +23,7 @@ import '../view_models/reports_viewmodel.dart';
 import '../view_models/rooms_viewmodel.dart';
 import '../view_models/staff_alerts_viewmodel.dart';
 import '../view_models/staff_viewmodel.dart';
+import '../../domain/models/invoice.dart' show Invoice;
 import '../../domain/models/printer_config.dart';
 import '../view_models/printer_viewmodel.dart';
 import '../view_models/tables_viewmodel.dart';
@@ -47,6 +48,13 @@ final printerViewModelProvider =
     StateNotifierProvider<PrinterViewModel, PrinterConfig>(
       (ref) => PrinterViewModel(),
     );
+
+/// Bills of one stream ('services' or 'laundry'). It refetches whenever the
+/// billing lists reload, which is what a void or a new bill does.
+final streamInvoicesProvider = FutureProvider.autoDispose.family<List<Invoice>, String>((ref, stream) {
+  ref.watch(billingViewModelProvider.select((s) => s.invoices));
+  return ref.watch(billingUsecaseProvider).streamInvoices(stream);
+});
 
 final billingViewModelProvider =
     StateNotifierProvider<BillingViewModel, BillingState>(

@@ -1212,6 +1212,77 @@
   white-space: nowrap;
 }
 
+/* A venue's rate card: name, type, price, (block hours,) remove — one line each. */
+.venue-rate {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, 1fr) 40px;
+  grid-template-areas: 'name type price remove';
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.venue-rate--block {
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 0.9fr) minmax(0, 0.6fr) 40px;
+  grid-template-areas: 'name type price hours remove';
+}
+
+.venue-rate > :first-child { grid-area: name; }
+.venue-rate > select { grid-area: type; }
+.venue-rate__price { grid-area: price; }
+.venue-rate__hours { grid-area: hours; }
+.venue-rate > input,
+.venue-rate > select { width: 100%; min-width: 0; }
+
+.venue-rate__remove {
+  grid-area: remove;
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--field-border);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.venue-rate__remove:hover,
+.venue-rate__remove:focus-visible {
+  color: #b42318;
+  border-color: currentColor;
+}
+
+.venue-rate__add {
+  align-self: flex-start;
+  margin-top: 10px;
+  padding: 9px 14px;
+  border: 1px dashed var(--field-border);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--brand);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.venue-rate__add:hover:not(:disabled) { border-color: var(--brand); }
+.venue-rate__add:disabled { opacity: 0.5; cursor: default; }
+
+/* Phones: name and remove on top, the figures underneath. */
+@media (max-width: 560px) {
+  .venue-rate {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 40px;
+    grid-template-areas: 'name name remove' 'type price price';
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--field-border);
+  }
+
+  .venue-rate--block {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 40px;
+    grid-template-areas: 'name name remove' 'type price price' 'hours hours hours';
+  }
+}
+
 .events-quote {
   margin-top: 6px;
   padding: 14px 16px;

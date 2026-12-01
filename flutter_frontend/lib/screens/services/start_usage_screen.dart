@@ -5,6 +5,7 @@ import '../../domain/models/lodge_service.dart';
 import '../../presentation/providers/view_model_provider.dart';
 import '../../widgets/format.dart';
 import '../../widgets/neu.dart';
+import '../printing/thermal_print_action.dart';
 import '../rooms/room_form_pieces.dart';
 import '../theme.dart';
 
@@ -156,12 +157,19 @@ class _StartUsageScreenState extends ConsumerState<StartUsageScreen> {
       'guestName': _bookingId == null ? _guestName.text.trim() : '',
       'guestPhone': _bookingId == null ? _guestPhone.text.trim() : '',
     };
-    final ok = _isEditing
-        ? await notifier.updateUsage(widget.editing!.id, body)
-        : await notifier.startUsage(body);
+    ServiceUsage? started;
+    final bool ok;
+    if (_isEditing) {
+      ok = await notifier.updateUsage(widget.editing!.id, body);
+    } else {
+      started = await notifier.startUsage(body);
+      ok = started != null;
+    }
     if (!mounted) return;
     if (ok) {
-      Navigator.pop(context);
+      // An older server sends no token; there is then nothing to offer.
+      if (started?.tokenNumber != null) await offerServiceToken(context, ref, started!);
+      if (mounted) Navigator.pop(context);
     } else {
       setState(() => _error = ref.read(lodgeServicesViewModelProvider).error ?? 'Could not start this service.');
     }

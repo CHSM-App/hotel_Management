@@ -77,7 +77,10 @@ class LodgeServicesViewModel extends StateNotifier<LodgeServicesState> {
 
   Future<void> loadInHouseGuests() async {
     try {
-      state = state.copyWith(inHouseGuests: await usecase.inHouseGuests());
+      // Awaited first: `state.copyWith(x: await ...)` takes its copy of state
+      // before waiting, and would put back whatever was loading at the time.
+      final guests = await usecase.inHouseGuests();
+      state = state.copyWith(inHouseGuests: guests);
     } catch (_) {
       // A convenience for the "Start a service" form; a walk-in still works.
     }
@@ -111,16 +114,17 @@ class LodgeServicesViewModel extends StateNotifier<LodgeServicesState> {
     }
   }
 
-  Future<bool> startUsage(Map<String, dynamic> body) async {
+  /// The use as the server saved it (it carries the token), or null on failure.
+  Future<ServiceUsage?> startUsage(Map<String, dynamic> body) async {
     state = state.copyWith(submitting: true, clearError: true);
     try {
-      await usecase.startUsage(body);
+      final usage = await usecase.startUsage(body);
       state = state.copyWith(submitting: false);
       await loadUsages();
-      return true;
+      return usage;
     } catch (e) {
       state = state.copyWith(submitting: false, error: apiErrorMessage(e));
-      return false;
+      return null;
     }
   }
 

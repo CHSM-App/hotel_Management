@@ -1,6 +1,16 @@
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:flutter/painting.dart';
 import 'package:intl/intl.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
+
+import '../../core/printing/receipt_raster.dart';
+
+/// A line of text that has to be drawn as a picture, and the picture.
+typedef _Line = ({String text, double size, bool bold, int color});
+typedef _Picture = ({pw.MemoryImage image, double width, double height});
 
 /// Shared look for every report PDF — mirrors bookingReportFile.js's
 /// createLayout(): the same greys (a document that gets printed on a mono
@@ -91,6 +101,97 @@ class ReportPdfStyle {
     return '${months[fm - 1]} $fy';
   }
 
+  // ── Marathi / Hindi text ───────────────────────────────────────────────
+
+  // ponytail: kept for the app's lifetime; clear per file if memory ever matters.
+  static final Map<_Line, _Picture> _drawn = {};
+  static final Set<_Line> _wanted = {};
+
+  /// Use in place of [pw.Text] for anything that can hold a name or free text.
+  /// Marathi and Hindi come out as a picture drawn by Flutter: embedding the
+  /// font is not enough, as the pdf package does not shape Devanagari, so matras
+  /// and joined letters would land in the wrong order. The document must be
+  /// saved through [save], which draws those pictures. Same approach as the
+  /// advance receipt.
+  static pw.Widget text(
+    String value, {
+    pw.TextStyle? style,
+    pw.TextAlign? textAlign,
+    int? maxLines,
+    pw.TextOverflow? overflow,
+  }) {
+    final folded = ascii(value);
+    if (!folded.runes.any((c) => c > 0xFF)) {
+      return pw.Text(folded, style: style, textAlign: textAlign, maxLines: maxLines, overflow: overflow);
+    }
+    final _Line line = (
+      text: value,
+      size: style?.fontSize ?? 8,
+      bold: style?.fontWeight == pw.FontWeight.bold,
+      color: (style?.color ?? ink).toInt(),
+    );
+    final picture = _drawn[line];
+    if (picture == null) {
+      _wanted.add(line);
+      return pw.SizedBox();
+    }
+    // A new widget each time (a pdf widget remembers where it was laid out); the
+    // image itself is shared. Both sides are pinned, or the box takes all the
+    // room its row will give; text too long for its slot shrinks, not clips.
+    return pw.SizedBox(
+      width: picture.width,
+      height: picture.height,
+      child: pw.FittedBox(
+        fit: pw.BoxFit.scaleDown,
+        alignment: switch (textAlign) {
+          pw.TextAlign.right => pw.Alignment.centerRight,
+          pw.TextAlign.center => pw.Alignment.center,
+          _ => pw.Alignment.centerLeft,
+        },
+        child: pw.Image(picture.image, width: picture.width, height: picture.height),
+      ),
+    );
+  }
+
+  /// Saves the document [compose] builds. If it asked for text not yet drawn,
+  /// draws it and builds once more; an all-English file is built only once.
+  static Future<Uint8List> save(pw.Document Function() compose) async {
+    _wanted.clear();
+    final bytes = await compose().save();
+    if (_wanted.isEmpty) return bytes;
+    for (final line in _wanted.toList()) {
+      _drawn[line] = await _draw(line);
+    }
+    return compose().save();
+  }
+
+  static Future<_Picture> _draw(_Line line) async {
+    const scale = 5.0; // pixels per point: 360 dpi, crisp in print
+    final painter = TextPainter(
+      text: TextSpan(
+        text: line.text.replaceAll('\n', ' '),
+        style: TextStyle(
+          fontFamily: ReceiptRaster.regionalFont,
+          fontSize: line.size * scale,
+          fontWeight: line.bold ? FontWeight.w700 : FontWeight.w400,
+          color: Color(line.color),
+        ),
+      ),
+      textDirection: ui.TextDirection.ltr,
+    )..layout();
+    final width = painter.width.ceil();
+    final height = painter.height.ceil();
+    final recorder = ui.PictureRecorder();
+    painter.paint(Canvas(recorder), Offset.zero);
+    final picture = recorder.endRecording();
+    final image = await picture.toImage(width, height);
+    final png = await image.toByteData(format: ui.ImageByteFormat.png);
+    picture.dispose();
+    image.dispose();
+    painter.dispose();
+    return (image: pw.MemoryImage(png!.buffer.asUint8List()), width: width / scale, height: height / scale);
+  }
+
   // ── Widgets ────────────────────────────────────────────────────────────
 
   /// Property on the left, document title/period/generated-at on the right —
@@ -112,13 +213,13 @@ class ReportPdfStyle {
               child: pw.Column(
                 crossAxisAlignment: pw.CrossAxisAlignment.start,
                 children: [
-                  pw.Text(
+                  ReportPdfStyle.text(
                     ascii(name.isEmpty ? 'Report' : name),
                     style: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold, color: ink),
                   ),
                   if (gstin != null) ...[
                     pw.SizedBox(height: 3),
-                    pw.Text('GSTIN  ${ascii(gstin)}', style: pw.TextStyle(fontSize: 8, color: muted)),
+                    text('GSTIN  ${ascii(gstin)}', style: pw.TextStyle(fontSize: 8, color: muted)),
                   ],
                 ],
               ),
@@ -126,14 +227,14 @@ class ReportPdfStyle {
             pw.Column(
               crossAxisAlignment: pw.CrossAxisAlignment.end,
               children: [
-                pw.Text(
+                ReportPdfStyle.text(
                   ascii(title.toUpperCase()),
                   style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold, color: ink),
                 ),
                 pw.SizedBox(height: 3),
-                pw.Text(ascii(subtitle), style: pw.TextStyle(fontSize: 8, color: muted)),
+                ReportPdfStyle.text(ascii(subtitle), style: pw.TextStyle(fontSize: 8, color: muted)),
                 pw.SizedBox(height: 2),
-                pw.Text('Generated ${dateTime(generatedAt)}', style: pw.TextStyle(fontSize: 8, color: muted)),
+                text('Generated ${dateTime(generatedAt)}', style: pw.TextStyle(fontSize: 8, color: muted)),
               ],
             ),
           ],
@@ -147,7 +248,7 @@ class ReportPdfStyle {
 
   static pw.Widget note(String text) => pw.Padding(
     padding: const pw.EdgeInsets.only(bottom: 10),
-    child: pw.Text(
+    child: ReportPdfStyle.text(
       ascii(text),
       style: pw.TextStyle(fontSize: 7, fontStyle: pw.FontStyle.italic, color: muted),
     ),
@@ -160,13 +261,13 @@ class ReportPdfStyle {
         crossAxisAlignment: pw.CrossAxisAlignment.end,
         children: [
           pw.Expanded(
-            child: pw.Text(
+            child: ReportPdfStyle.text(
               ascii(text.toUpperCase()),
               style: pw.TextStyle(fontSize: 9.5, fontWeight: pw.FontWeight.bold, color: ink),
             ),
           ),
           if (subtitle != null)
-            pw.Text(ascii(subtitle), style: pw.TextStyle(fontSize: 7.5, color: muted)),
+            ReportPdfStyle.text(ascii(subtitle), style: pw.TextStyle(fontSize: 7.5, color: muted)),
         ],
       ),
       pw.SizedBox(height: 4),
@@ -177,7 +278,7 @@ class ReportPdfStyle {
 
   static pw.Widget subheading(String text) => pw.Padding(
     padding: const pw.EdgeInsets.only(bottom: 6),
-    child: pw.Text(ascii(text), style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold, color: ink)),
+    child: ReportPdfStyle.text(ascii(text), style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold, color: ink)),
   );
 
   /// Label-above-value tiles — a handful of short facts where a full table
@@ -198,14 +299,14 @@ class ReportPdfStyle {
             child: pw.Column(
               crossAxisAlignment: pw.CrossAxisAlignment.start,
               children: [
-                pw.Text(
+                ReportPdfStyle.text(
                   ascii(label.toUpperCase()),
                   style: pw.TextStyle(fontSize: 6.5, color: muted),
                   maxLines: 1,
                   overflow: pw.TextOverflow.clip,
                 ),
                 pw.SizedBox(height: 2),
-                pw.Text(
+                ReportPdfStyle.text(
                   ascii(value),
                   style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: ink),
                   maxLines: 1,
@@ -237,7 +338,7 @@ class ReportPdfStyle {
                 pw.Expanded(
                   child: pw.Padding(
                     padding: pw.EdgeInsets.only(left: result ? 0 : 8),
-                    child: pw.Text(
+                    child: ReportPdfStyle.text(
                       ascii(label),
                       style: pw.TextStyle(
                         fontSize: 8,
@@ -247,7 +348,7 @@ class ReportPdfStyle {
                     ),
                   ),
                 ),
-                pw.Text(
+                ReportPdfStyle.text(
                   ascii(value),
                   style: pw.TextStyle(
                     fontSize: 8,
@@ -281,7 +382,7 @@ class ReportPdfStyle {
         for (final c in columns)
           pw.Padding(
             padding: const pw.EdgeInsets.symmetric(horizontal: 3, vertical: 4),
-            child: pw.Text(
+            child: ReportPdfStyle.text(
               ascii(c.label),
               textAlign: c.align,
               style: pw.TextStyle(fontSize: fontSize, fontWeight: pw.FontWeight.bold, color: ink),
@@ -296,7 +397,7 @@ class ReportPdfStyle {
         for (var i = 0; i < columns.length; i++)
           pw.Padding(
             padding: const pw.EdgeInsets.symmetric(horizontal: 3, vertical: 3),
-            child: pw.Text(
+            child: ReportPdfStyle.text(
               ascii(i < cells.length ? cells[i] : ''),
               textAlign: columns[i].align,
               maxLines: 1,

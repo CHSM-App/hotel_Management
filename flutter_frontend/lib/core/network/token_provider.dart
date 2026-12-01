@@ -91,8 +91,12 @@ class TokenNotifier extends StateNotifier<TokenState> {
     required String role,
     String? name,
     int? lodgeId,
+    String? refreshToken,
   }) async {
     await TokenStorage.saveSession(token, role);
+    if (refreshToken != null) {
+      await TokenStorage.saveValue(TokenStorage.refreshKey, refreshToken);
+    }
     if (name != null) await TokenStorage.saveValue('NAME', name);
     if (lodgeId != null) {
       await TokenStorage.saveValue('LODGE_ID', lodgeId.toString());

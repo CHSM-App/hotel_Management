@@ -47,6 +47,7 @@
 }
 
 .finance-tabs .tabstrip {
+  flex-wrap: nowrap;
   gap: 0;
   padding: 0;
 }

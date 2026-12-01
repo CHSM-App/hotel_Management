@@ -31,6 +31,9 @@ class _FakeAuth implements AuthRepository {
   Future<Me> me() async => answer;
 
   @override
+  Future<void> logout(String refreshToken) async {}
+
+  @override
   Future<Session> login(Credentials credentials) async =>
       const Session(token: 't', role: 'KITCHEN');
 

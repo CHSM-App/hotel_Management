@@ -59,123 +59,125 @@ class FoodOrderReportPdf {
     final s = report.summary;
     final runningHead = '${ReportPdfStyle.ascii(name)} - food orders report, $period';
 
-    final doc = pw.Document();
-    doc.addPage(
-      pw.MultiPage(
-        maxPages: 2000,
-        pageFormat: PdfPageFormat.a4.copyWith(
-          marginLeft: ReportPdfStyle.margin,
-          marginRight: ReportPdfStyle.margin,
-          marginTop: ReportPdfStyle.margin,
-          marginBottom: ReportPdfStyle.margin + 16,
-        ),
-        header: (context) => context.pageNumber == 1
-            ? pw.SizedBox()
-            : pw.Padding(
-                padding: const pw.EdgeInsets.only(bottom: 10),
-                child: pw.Text(runningHead, style: pw.TextStyle(fontSize: 7.5, color: ReportPdfStyle.muted)),
-              ),
-        footer: (context) => pw.Column(
-          crossAxisAlignment: pw.CrossAxisAlignment.stretch,
-          children: [
-            pw.Container(height: 0.5, color: ReportPdfStyle.rule),
-            pw.SizedBox(height: 4),
-            pw.Row(
-              children: [
-                pw.Expanded(
-                  child: pw.Text(
-                    ReportPdfStyle.ascii('$name . Food orders report, $period . All amounts in Rs.'),
-                    style: pw.TextStyle(fontSize: 7, color: ReportPdfStyle.muted),
-                  ),
+    return ReportPdfStyle.save(() {
+      final doc = pw.Document();
+      doc.addPage(
+        pw.MultiPage(
+          maxPages: 2000,
+          pageFormat: PdfPageFormat.a4.copyWith(
+            marginLeft: ReportPdfStyle.margin,
+            marginRight: ReportPdfStyle.margin,
+            marginTop: ReportPdfStyle.margin,
+            marginBottom: ReportPdfStyle.margin + 16,
+          ),
+          header: (context) => context.pageNumber == 1
+              ? pw.SizedBox()
+              : pw.Padding(
+                  padding: const pw.EdgeInsets.only(bottom: 10),
+                  child: ReportPdfStyle.text(runningHead, style: pw.TextStyle(fontSize: 7.5, color: ReportPdfStyle.muted)),
                 ),
-                pw.Text('Page ${context.pageNumber} of ${context.pagesCount}',
-                    style: pw.TextStyle(fontSize: 7, color: ReportPdfStyle.muted)),
-              ],
+          footer: (context) => pw.Column(
+            crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+            children: [
+              pw.Container(height: 0.5, color: ReportPdfStyle.rule),
+              pw.SizedBox(height: 4),
+              pw.Row(
+                children: [
+                  pw.Expanded(
+                    child: ReportPdfStyle.text(
+                      ReportPdfStyle.ascii('$name . Food orders report, $period . All amounts in Rs.'),
+                      style: pw.TextStyle(fontSize: 7, color: ReportPdfStyle.muted),
+                    ),
+                  ),
+                  pw.Text('Page ${context.pageNumber} of ${context.pagesCount}',
+                      style: pw.TextStyle(fontSize: 7, color: ReportPdfStyle.muted)),
+                ],
+              ),
+            ],
+          ),
+          build: (context) => [
+            ReportPdfStyle.masthead(
+              name: name,
+              title: 'Food orders report',
+              subtitle: period,
+              generatedAt: generatedAt,
             ),
-          ],
-        ),
-        build: (context) => [
-          ReportPdfStyle.masthead(
-            name: name,
-            title: 'Food orders report',
-            subtitle: period,
-            generatedAt: generatedAt,
-          ),
-          ReportPdfStyle.note(
-            'An order is counted on the calendar day it was placed on. Delivered and cancelled orders are both '
-            'counted; a live order still in the kitchen queue when this report is pulled counts too, under '
-            'whatever status it is currently in. All amounts in rupees.',
-          ),
-          ReportPdfStyle.tiles([
-            ('Total orders', '${s.totalOrders}'),
-            ('Delivered', '${s.deliveredCount}'),
-            ('Cancelled', '${s.cancelledCount}'),
-            ('Delivered value', ReportPdfStyle.amount(s.deliveredValue)),
-            ('Billed', '${s.billedCount} . ${ReportPdfStyle.amount(s.billedValue)}'),
-            ('Not yet billed', ReportPdfStyle.amount(s.unbilledDeliveredValue)),
-          ], width: ReportPdfStyle.contentWidthPortrait, perRow: 3),
-          pw.SizedBox(height: 10),
+            ReportPdfStyle.note(
+              'An order is counted on the calendar day it was placed on. Delivered and cancelled orders are both '
+              'counted; a live order still in the kitchen queue when this report is pulled counts too, under '
+              'whatever status it is currently in. All amounts in rupees.',
+            ),
+            ReportPdfStyle.tiles([
+              ('Total orders', '${s.totalOrders}'),
+              ('Delivered', '${s.deliveredCount}'),
+              ('Cancelled', '${s.cancelledCount}'),
+              ('Delivered value', ReportPdfStyle.amount(s.deliveredValue)),
+              ('Billed', '${s.billedCount} . ${ReportPdfStyle.amount(s.billedValue)}'),
+              ('Not yet billed', ReportPdfStyle.amount(s.unbilledDeliveredValue)),
+            ], width: ReportPdfStyle.contentWidthPortrait, perRow: 3),
+            pw.SizedBox(height: 10),
 
-          ReportPdfStyle.subheading('By status'),
-          ReportPdfStyle.table(
-            columns: const [
-              ReportPdfColumn('Status', flex: 3),
-              ReportPdfColumn('Orders', flex: 1, align: pw.TextAlign.right),
-            ],
-            rows: [
-              for (final status in _kOrderStatuses) [kOrderStatusLabel[status] ?? status, '${s.statusCount(status)}'],
-            ],
-            totals: ['Total', '${s.totalOrders}'],
-          ),
-          pw.SizedBox(height: 10),
-
-          ReportPdfStyle.subheading('By source'),
-          ReportPdfStyle.table(
-            columns: const [
-              ReportPdfColumn('Source', flex: 3),
-              ReportPdfColumn('Orders', flex: 1, align: pw.TextAlign.right),
-            ],
-            rows: [
-              for (final source in _kOrderSources) [kOrderSourceLabel[source] ?? source, '${s.bySource[source] ?? 0}'],
-            ],
-            totals: ['Total', '${s.totalOrders}'],
-          ),
-          pw.NewPage(),
-
-          ReportPdfStyle.heading(
-            'Register - ${report.orders.length} ${report.orders.length == 1 ? 'order' : 'orders'} placed $period',
-            subtitle: 'Totals foot the rows above them',
-          ),
-          if (report.orders.isEmpty)
-            pw.Text('No orders placed during this period.',
-                style: pw.TextStyle(fontSize: 8, color: ReportPdfStyle.muted))
-          else
-            _registerTable(report),
-          if (report.byItem.isNotEmpty) ...[
-            pw.SizedBox(height: 14),
-            ReportPdfStyle.heading('Items sold - ${report.byItem.length}'),
+            ReportPdfStyle.subheading('By status'),
             ReportPdfStyle.table(
               columns: const [
-                ReportPdfColumn('Item', flex: 140),
-                ReportPdfColumn('Portion', flex: 60),
-                ReportPdfColumn('Quantity', flex: 40, align: pw.TextAlign.right),
-                ReportPdfColumn('Amount', flex: 60, align: pw.TextAlign.right),
+                ReportPdfColumn('Status', flex: 3),
+                ReportPdfColumn('Orders', flex: 1, align: pw.TextAlign.right),
               ],
               rows: [
-                for (final i in report.byItem)
-                  [ReportPdfStyle.ascii(i.name), i.portion, '${i.quantity}', ReportPdfStyle.amount(i.amount)],
+                for (final status in _kOrderStatuses) [kOrderStatusLabel[status] ?? status, '${s.statusCount(status)}'],
               ],
-              totals: [
-                'Total', '', '${report.byItem.fold<int>(0, (t, i) => t + i.quantity)}',
-                ReportPdfStyle.amount(report.byItem.fold<num>(0, (t, i) => t + i.amount)),
-              ],
+              totals: ['Total', '${s.totalOrders}'],
             ),
-          ],
-        ],
-      ),
-    );
+            pw.SizedBox(height: 10),
 
-    return doc.save();
+            ReportPdfStyle.subheading('By source'),
+            ReportPdfStyle.table(
+              columns: const [
+                ReportPdfColumn('Source', flex: 3),
+                ReportPdfColumn('Orders', flex: 1, align: pw.TextAlign.right),
+              ],
+              rows: [
+                for (final source in _kOrderSources) [kOrderSourceLabel[source] ?? source, '${s.bySource[source] ?? 0}'],
+              ],
+              totals: ['Total', '${s.totalOrders}'],
+            ),
+            pw.NewPage(),
+
+            ReportPdfStyle.heading(
+              'Register - ${report.orders.length} ${report.orders.length == 1 ? 'order' : 'orders'} placed $period',
+              subtitle: 'Totals foot the rows above them',
+            ),
+            if (report.orders.isEmpty)
+              pw.Text('No orders placed during this period.',
+                  style: pw.TextStyle(fontSize: 8, color: ReportPdfStyle.muted))
+            else
+              _registerTable(report),
+            if (report.byItem.isNotEmpty) ...[
+              pw.SizedBox(height: 14),
+              ReportPdfStyle.heading('Items sold - ${report.byItem.length}'),
+              ReportPdfStyle.table(
+                columns: const [
+                  ReportPdfColumn('Item', flex: 140),
+                  ReportPdfColumn('Portion', flex: 60),
+                  ReportPdfColumn('Quantity', flex: 40, align: pw.TextAlign.right),
+                  ReportPdfColumn('Amount', flex: 60, align: pw.TextAlign.right),
+                ],
+                rows: [
+                  for (final i in report.byItem)
+                    [ReportPdfStyle.ascii(i.name), i.portion, '${i.quantity}', ReportPdfStyle.amount(i.amount)],
+                ],
+                totals: [
+                  'Total', '', '${report.byItem.fold<int>(0, (t, i) => t + i.quantity)}',
+                  ReportPdfStyle.amount(report.byItem.fold<num>(0, (t, i) => t + i.amount)),
+                ],
+              ),
+            ],
+          ],
+        ),
+      );
+
+      return doc;
+    });
   }
 
   static pw.Widget _registerTable(FoodOrdersReport report) {

@@ -83,3 +83,53 @@ export function RefreshIcon() {
     </svg>
   );
 }
+
+// The row actions of a service use: done, bill it, put it on the room, print
+// its token, call it off.
+export function CheckIcon() {
+  return (
+    <svg {...BASE}>
+      <path d="M20 6 9 17l-5-5" />
+    </svg>
+  );
+}
+
+export function ReceiptIcon() {
+  return (
+    <svg {...BASE}>
+      <path d="M5 3v18l2.3-1.5L9.7 21l2.3-1.5 2.3 1.5 2.4-1.5L19 21V3l-2.3 1.5L14.3 3 12 4.5 9.7 3 7.3 4.5Z" />
+      <path d="M9 9h6" />
+      <path d="M9 13h6" />
+    </svg>
+  );
+}
+
+export function BedIcon() {
+  return (
+    <svg {...BASE}>
+      <path d="M3 6v13" />
+      <path d="M3 15h18v4" />
+      <path d="M21 15v-3a3 3 0 0 0-3-3h-7v6" />
+      <circle cx="7" cy="11" r="1.6" />
+    </svg>
+  );
+}
+
+export function PrinterIcon() {
+  return (
+    <svg {...BASE}>
+      <path d="M7 9V3h10v6" />
+      <path d="M7 18H5a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" />
+      <path d="M7 14h10v7H7z" />
+    </svg>
+  );
+}
+
+export function CloseIcon() {
+  return (
+    <svg {...BASE}>
+      <path d="M18 6 6 18" />
+      <path d="m6 6 12 12" />
+    </svg>
+  );
+}

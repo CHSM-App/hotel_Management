@@ -146,6 +146,9 @@ class BillingImpl implements BillingRepository {
   Future<List<Invoice>> invoices() => _orEmpty(api.invoices);
 
   @override
+  Future<List<Invoice>> streamInvoices(String stream) => api.invoices(stream: stream);
+
+  @override
   Future<Invoice> voidInvoice(int id, String reason) =>
       api.voidInvoice(id, reason);
 

@@ -2,6 +2,7 @@
 // Built from the same payload the screen already shows, so what downloads is what was displayed.
 import { triggerDownload } from './bookingReportFile';
 import { stockParts } from './barFormat';
+import { withUnicodeText } from '../../lib/pdfUnicodeText';
 
 const PAY = { CASH: 'Cash', UPI: 'UPI', CARD: 'Card' };
 const day = (d) => String(d).slice(0, 10);
@@ -101,7 +102,7 @@ function overviewFor(view, d) {
 
 export async function buildBarReportPdf(view, data, range, lodgeName = '') {
   const { jsPDF } = await import('jspdf');
-  const doc = new jsPDF({ unit: 'pt', format: 'a4', orientation: view === 'stock' ? 'landscape' : 'portrait' });
+  const doc = withUnicodeText(new jsPDF({ unit: 'pt', format: 'a4', orientation: view === 'stock' ? 'landscape' : 'portrait' }));
   const W = doc.internal.pageSize.getWidth();
   const H = doc.internal.pageSize.getHeight();
   const M = 36;

@@ -5,7 +5,7 @@ import { apiGet, apiPost, apiPatch, ApiError, API_BASE } from '../../lib/api';
 import { getSession } from '../../lib/auth';
 import { readCache, writeCache } from '../../lib/dataCache';
 import { formatPrice } from './priceFormat';
-import { printKot, kotPaperMm, setKotPaperMm } from './barFormat';
+import { printKot } from './barFormat';
 import Req from '../../components/RequiredMark';
 import './forms.css';
 import './MenuPanel.css';
@@ -430,7 +430,6 @@ export default function OrdersPanel({ lodge, permissions = [], view: viewProp = 
   const [historyRefresh, setHistoryRefresh] = useState(0);
   const [placedNotice, setPlacedNotice] = useState('');
   const [placedOrder, setPlacedOrder] = useState(null);
-  const [paperMm, setPaperMm] = useState(kotPaperMm());
   // Guest QR orders waiting for a captain — the badge on their Orders tab.
   const [guestPending, setGuestPending] = useState(0);
   // No queue screen for a captain, so the History list is what tells them a
@@ -1057,11 +1056,6 @@ export default function OrdersPanel({ lodge, permissions = [], view: viewProp = 
             <>
               {' '}
               <button type="button" className="order-btn" onClick={() => printOrderKot(lodge, placedOrder)}>Print KOT</button>
-              {' '}
-              <select value={paperMm} onChange={(e) => { setKotPaperMm(e.target.value); setPaperMm(Number(e.target.value)); }} aria-label="Paper width">
-                <option value={80}>80 mm</option>
-                <option value={58}>58 mm</option>
-              </select>
             </>
           )}
         </div>
@@ -1183,6 +1177,8 @@ function CancelOrderDialog({ order, onClose, onDone }) {
   const session = getSession();
   const [chosen, setChosen] = useState([]);
   const [reason, setReason] = useState('');
+  // Returns only, and only for counted items. Unticked: a melted ice cream stays out.
+  const [restock, setRestock] = useState(false);
   // 'whole' | 'items' while the "this can't be undone" step is showing.
   const [confirm, setConfirm] = useState(null);
   const returning = Boolean(order.__return);
@@ -1195,7 +1191,7 @@ function CancelOrderDialog({ order, onClose, onDone }) {
       if (whole) {
         await apiPatch(`/orders/${order.id}/status`, { status: 'CANCELLED', cancelReason: reason }, { token: session?.token });
       } else {
-        await apiPost(`/orders/${order.id}/items/${returning ? 'return' : 'cancel'}`, { itemIds: chosen, cancelReason: reason }, { token: session?.token });
+        await apiPost(`/orders/${order.id}/items/${returning ? 'return' : 'cancel'}`, { itemIds: chosen, cancelReason: reason, ...(returning && { restock }) }, { token: session?.token });
       }
       onDone();
     } catch (err) {
@@ -1291,7 +1287,7 @@ function CancelOrderDialog({ order, onClose, onDone }) {
               {error && <div className="cancel-modal__notice" role="alert">{error}</div>}
               {returning ? (
                 <p className="cancel-modal__hint">
-                  Tick the dishes the guest is sending back. They come off the bill; the stock already used is not restored.
+                  Tick the dishes the guest is sending back. They come off the bill; kitchen ingredients already used are not restored.
                 </p>
               ) : order.items.some((i) => i.readyAt) ? (
                 <div className="cancel-modal__notice">
@@ -1335,6 +1331,13 @@ function CancelOrderDialog({ order, onClose, onDone }) {
                   );
                 })}
               </ul>
+
+              {returning && order.items.some((i) => i.fromStock && chosen.includes(i.id)) && (
+                <label className="checkbox-inline">
+                  <input type="checkbox" checked={restock} onChange={(e) => setRestock(e.target.checked)} />
+                  Put back in stock (only if it can be sold again)
+                </label>
+              )}
 
               <div className="field">
                 <label htmlFor="cancelReason">
@@ -2358,9 +2361,11 @@ function renderHistoryRow(order, { canDeliver, showPrices, onEdit, deliver, canc
 
 // One stepper, wherever it sits — on a dish with no sizes it's the dish's own
 // row, on a dish with sizes it's one per size.
-function Stepper({ qty, onChange, label }) {
+// `max` is set only for counted items.
+function Stepper({ qty, onChange, label, max = Infinity }) {
   return (
     <div className="counter-line__qty">
+      {max !== Infinity && <small>{max > 0 ? `${max} left` : 'Sold out'}</small>}
       <button
         type="button"
         onClick={() => onChange(qty - 1)}
@@ -2370,7 +2375,7 @@ function Stepper({ qty, onChange, label }) {
         −
       </button>
       <span>{qty}</span>
-      <button type="button" onClick={() => onChange(qty + 1)} aria-label={`One more ${label}`}>
+      <button type="button" onClick={() => onChange(qty + 1)} disabled={qty >= max} aria-label={`One more ${label}`}>
         +
       </button>
     </div>
@@ -2649,6 +2654,17 @@ function CounterOrderForm({ lodge, onClose, onPlaced, editOrder = null }) {
   // the pair — the same shape the guest's own page uses.
   const cartKey = (itemId, portionId) => (portionId ? `${itemId}:${portionId}` : String(itemId));
 
+  // How many of a counted dish or size this order may hold: what is on the shelf
+  // plus what its uncooked lines already took (saving puts those back first).
+  const maxFor = (item, portion = null) => {
+    const left = (portion ?? item).stockQty;
+    if (left == null) return Infinity;
+    const key = cartKey(item.id, portion?.id);
+    return (editOrder?.items ?? [])
+      .filter((i) => !i.readyAt && i.fromStock && cartKey(i.menuItemId, i.portionId) === key)
+      .reduce((sum, i) => sum + i.quantity, left);
+  };
+
   const setQty = (itemId, portionId, quantity) => {
     setCart((c) => {
       const next = { ...c };
@@ -2790,6 +2806,10 @@ function CounterOrderForm({ lodge, onClose, onPlaced, editOrder = null }) {
       onPlaced(placed);
     } catch (err) {
       reportError(err instanceof ApiError ? err.message : 'Could not place the order.');
+      // Most often something sold out in the meantime: show the current counts.
+      if (err instanceof ApiError && err.status === 409) {
+        apiGet('/menu', { token: session?.token }).then((d) => setSections(d.sections)).catch(() => {});
+      }
     } finally {
       setSubmitting(false);
     }
@@ -3064,6 +3084,7 @@ function CounterOrderForm({ lodge, onClose, onPlaced, editOrder = null }) {
                             <span className="counter-line__price">{formatPrice(item.price)}</span>
                             <Stepper
                               qty={cart[cartKey(item.id, null)] || 0}
+                              max={maxFor(item)}
                               onChange={(q) => setQty(item.id, null, q)}
                               label={item.name}
                             />
@@ -3081,6 +3102,7 @@ function CounterOrderForm({ lodge, onClose, onPlaced, editOrder = null }) {
                               </span>
                               <Stepper
                                 qty={cart[cartKey(item.id, portion.id)] || 0}
+                                max={maxFor(item, portion)}
                                 onChange={(q) => setQty(item.id, portion.id, q)}
                                 label={`${item.name}, ${portion.label}`}
                               />

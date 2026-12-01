@@ -1019,11 +1019,13 @@ export default function OwnerDashboard() {
                 <RoomsAndRates />
               )}
 
-              {activeFeature && activeFeature.key === 'otherServices' && <ServicesPanel lodge={me.lodge} />}
+              {activeFeature && activeFeature.key === 'otherServices' && (
+                <ServicesPanel lodge={me.lodge} canBill={canBill} canReadBills={canBill || canViewReports} />
+              )}
 
               {activeFeature && activeFeature.key === 'housekeeping' && <HousekeepingPanel lodge={me.lodge} issueCount={issueCount} />}
 
-              {activeFeature && activeFeature.key === 'laundry' && <LaundryPanel lodge={me.lodge} />}
+              {activeFeature && activeFeature.key === 'laundry' && <LaundryPanel lodge={me.lodge} canBill={canBill} canReadBills={canBill || canViewReports} />}
 
               {activeFeature && activeFeature.key === 'bookings' && rawPage === 'quotations' && (
                 <Quotations onBack={() => setQuotationsPage(false)} onConvert={convertQuotation} permissions={permissions} />

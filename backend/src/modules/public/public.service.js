@@ -214,10 +214,14 @@ async function getPublicMenu(lodgeId) {
           // /menu-images static mount. null on the dishes nobody photographed,
           // which on most menus is most of them.
           image: item.image,
+          // How many can still be ordered; null when not counted. Sold-out ones are
+          // sent too: a guest editing an order may be holding the last bottle.
+          maxQty: item.stockQty,
           portions: item.portions.map((portion) => ({
             id: portion.id,
             label: portion.label,
             price: portion.price,
+            maxQty: portion.stockQty,
           })),
         })),
     }))

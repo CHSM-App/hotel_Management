@@ -5,16 +5,19 @@ import '../../domain/models/lodge_service.dart';
 import '../../presentation/providers/view_model_provider.dart';
 import '../../presentation/view_models/lodge_services_viewmodel.dart' show LodgeServicesState;
 import '../../widgets/desk_table.dart';
+import '../../widgets/app_dialog.dart';
 import '../../widgets/format.dart';
 import '../../widgets/h_scroll_table.dart';
 import '../../widgets/neu.dart';
 import '../housekeeping/housekeeping_parts.dart';
+import '../printing/thermal_print_action.dart';
 import '../theme.dart';
+import 'service_billing_actions.dart';
 import 'start_usage_screen.dart';
 
 /// Service use — mirrors the 'usage' view in ServicesPanel.jsx: start a
 /// service when the guest begins, mark it completed when done, which sends
-/// it to Billing > Services to bill.
+/// it ready to bill, right here in the list.
 class ServiceUsagePanel extends ConsumerStatefulWidget {
   const ServiceUsagePanel({super.key});
 
@@ -30,7 +33,7 @@ class _ServiceUsagePanelState extends ConsumerState<ServiceUsagePanel> {
 
   final _search = TextEditingController();
 
-  // ALL | IN_USE (Active) | COMPLETED (History) | CANCELLED.
+  // ALL | IN_USE (Active) | BILLABLE (Ready to bill) | COMPLETED (History) | CANCELLED.
   String _filter = 'ALL';
 
   // The status filter's own door — a funnel icon beside the search box that
@@ -61,6 +64,39 @@ class _ServiceUsagePanelState extends ConsumerState<ServiceUsagePanel> {
     super.dispose();
   }
 
+  Future<void> _reload() async {
+    if (!mounted) return;
+    ref.invalidate(streamInvoicesProvider);
+    await ref.read(lodgeServicesViewModelProvider.notifier).loadUsages();
+  }
+
+  /// What can be done with [u] right now, in the order the buttons appear. The
+  /// rows, the phone cards and the details dialog all offer this same set.
+  List<UsageAction> _actionsFor(ServiceUsage u) {
+    final notifier = ref.read(lodgeServicesViewModelProvider.notifier);
+    // Both billing routes ask for billing.manage on the server.
+    final canBill = ref.read(authViewModelProvider).me?.user.can('billing.manage') ?? false;
+    final running = u.status == 'IN_USE';
+    return [
+      if (running) UsageAction('Complete', Icons.check_rounded, AppTheme.accent, () => notifier.completeUsage(u.id), primary: true),
+      if (u.billable && canBill)
+        UsageAction('Issue bill', Icons.receipt_long_rounded, AppTheme.accent, () async {
+          await openServiceBillScreen(context, ref, [u]);
+          await _reload();
+        }, primary: true),
+      if (u.billable && !u.onRoomBill && canBill)
+        UsageAction('Add to room bill', Icons.bed_rounded, const Color(0xFF7C3AED), () async {
+          await addServicesToRoomBill(context, ref, [u]);
+          await _reload();
+        }),
+      if ((running || u.billable) && u.tokenNumber != null)
+        UsageAction('Print token', Icons.print_rounded, AppTheme.edit, () => printServiceToken(context, ref, u)),
+      if (running) UsageAction('Cancel', Icons.close_rounded, AppTheme.danger, () => notifier.cancelUsage(u.id)),
+    ];
+  }
+
+  void _openDetail(ServiceUsage u) => showUsageDetailDialog(context, u, actions: _actionsFor(u));
+
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(lodgeServicesViewModelProvider);
@@ -82,10 +118,13 @@ class _ServiceUsagePanelState extends ConsumerState<ServiceUsagePanel> {
     _counts = {
       'ALL': searched.length,
       'IN_USE': searched.where((u) => u.status == 'IN_USE').length,
+      'BILLABLE': searched.where((u) => u.billable).length,
       'COMPLETED': searched.where((u) => u.status == 'COMPLETED').length,
       'CANCELLED': searched.where((u) => u.status == 'CANCELLED').length,
     };
-    final shown = _filter == 'ALL' ? searched : searched.where((u) => u.status == _filter).toList();
+    final shown = _filter == 'ALL'
+        ? searched
+        : searched.where((u) => _filter == 'BILLABLE' ? u.billable : u.status == _filter).toList();
 
     if (!AppTheme.isPhone(context)) return _desktop(state, shown);
 
@@ -128,12 +167,7 @@ class _ServiceUsagePanelState extends ConsumerState<ServiceUsagePanel> {
                 )
               else
                 for (final u in shown)
-                  _UsageCard(
-                    usage: u,
-                    onView: () => showUsageDetailDialog(context, u),
-                    onComplete: () => ref.read(lodgeServicesViewModelProvider.notifier).completeUsage(u.id),
-                    onCancel: () => ref.read(lodgeServicesViewModelProvider.notifier).cancelUsage(u.id),
-                  ),
+                  _UsageCard(usage: u, onView: () => _openDetail(u), actions: _actionsFor(u)),
             ],
           ),
         ),
@@ -156,7 +190,6 @@ class _ServiceUsagePanelState extends ConsumerState<ServiceUsagePanel> {
   /// rows carry View / Complete / Cancel on the right — no full-width cards
   /// and no floating button.
   Widget _desktop(LodgeServicesState state, List<ServiceUsage> shown) {
-    final notifier = ref.read(lodgeServicesViewModelProvider.notifier);
     final gutter = AppTheme.gutter(context);
     return TablePageBody(
       table: shown.isNotEmpty,
@@ -208,32 +241,30 @@ class _ServiceUsagePanelState extends ConsumerState<ServiceUsagePanel> {
               DeskColumn('Billing', 110),
               DeskColumn('Amount', 100, align: TextAlign.right),
             ],
-            actionsWidth: 250,
+            actionsWidth: 180,
             rows: [
               for (final u in shown)
                 DeskRow(
-                  onTap: () => showUsageDetailDialog(context, u),
+                  onTap: () => _openDetail(u),
                   cells: [
-                    DeskText(u.serviceName, bold: true),
+                    DeskText(u.tokenNumber == null ? u.serviceName : '#${u.tokenNumber}  ${u.serviceName}', bold: true),
                     DeskText('${u.quantity} ${u.unitLabel}${u.headcount > 1 ? ' × ${u.headcount} people' : ''}'),
                     DeskText(u.guestName ?? ''),
                     DeskText(u.roomNumber ?? ''),
                     StatusPill(label: kServiceUsageStatusLabel[u.status] ?? u.status, color: _toneOf(u)),
-                    DeskText(u.status == 'COMPLETED' ? (u.billed ? 'Billed' : (u.onRoomBill ? 'On room bill' : 'Ready to bill')) : ''),
+                    DeskText(_billingLabel(u)),
                     DeskText(formatPrice(u.lineTotal), bold: true),
                   ],
                   actions: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      CompactActionButton(label: 'View', color: AppTheme.edit, onTap: () => showUsageDetailDialog(context, u)),
-                      if (u.status == 'IN_USE') ...[
-                        const SizedBox(width: 6),
-                        CompactActionButton(label: 'Complete', color: AppTheme.accent, primary: true, onTap: () => notifier.completeUsage(u.id)),
-                      ],
-                      if (!u.billed && u.status != 'CANCELLED') ...[
-                        const SizedBox(width: 6),
-                        CompactActionButton(label: 'Cancel', color: AppTheme.danger, onTap: () => notifier.cancelUsage(u.id)),
-                      ],
+                      for (final a in _actionsFor(u))
+                        IconButton(
+                          tooltip: a.label,
+                          visualDensity: VisualDensity.compact,
+                          onPressed: a.run,
+                          icon: Icon(a.icon, size: 18, color: a.color),
+                        ),
                     ],
                   ),
                 ),
@@ -250,20 +281,39 @@ class _ServiceUsagePanelState extends ConsumerState<ServiceUsagePanel> {
   };
 }
 
+/// One thing that can be done with a service use. The table shows only the
+/// [icon], with [label] as its tooltip.
+class UsageAction {
+  final String label;
+  final IconData icon;
+  final Color color;
+  final bool primary;
+  final VoidCallback run;
+
+  const UsageAction(this.label, this.icon, this.color, this.run, {this.primary = false});
+}
+
+/// Where a use stands with its bill; blank until it is completed.
+String _billingLabel(ServiceUsage u) {
+  if (u.billed) return 'Billed';
+  if (u.status != 'COMPLETED') return '';
+  return u.billable ? 'Ready to bill' : 'On room bill';
+}
+
 /// Every field the card itself has no room for — mirrors ServicesPanel.jsx's
 /// own detailUsage modal: amount/units/rate/GST, then guest details, timing
 /// and billing, each under its own heading.
-void showUsageDetailDialog(BuildContext context, ServiceUsage usage) {
-  showDialog<void>(
-    context: context,
-    barrierColor: Colors.black.withValues(alpha: 0.4),
-    builder: (_) => _UsageDetailDialog(usage: usage),
-  );
+void showUsageDetailDialog(BuildContext context, ServiceUsage usage, {List<UsageAction> actions = const []}) {
+  showAppDialog<void>(context, width: 600, builder: (_) => _UsageDetail(usage: usage, actions: actions));
 }
 
-class _UsageDetailDialog extends StatelessWidget {
+/// One service use: what it costs, who it was for, and where its bill stands.
+/// A dialog on a wide screen, a bottom sheet on a phone (see [showAppDialog],
+/// which also does the scrolling).
+class _UsageDetail extends StatelessWidget {
   final ServiceUsage usage;
-  const _UsageDetailDialog({required this.usage});
+  final List<UsageAction> actions;
+  const _UsageDetail({required this.usage, required this.actions});
 
   @override
   Widget build(BuildContext context) {
@@ -272,103 +322,187 @@ class _UsageDetailDialog extends StatelessWidget {
       'CANCELLED' => AppTheme.danger,
       _ => usage.billed ? AppTheme.muted : AppTheme.checkedIn,
     };
-    final billingTone = usage.billed ? AppTheme.muted : (usage.onRoomBill ? AppTheme.edit : AppTheme.checkedIn);
-    final billingLabel = usage.billed ? 'Billed' : (usage.onRoomBill ? 'On room bill' : 'Ready to bill');
+    // One line for the bill: "Status" and "Billed: Yes/No" said the same thing.
+    final billing = _billingLabel(usage).isEmpty ? 'Not billed' : _billingLabel(usage);
+    final billingTone = usage.billed || usage.billable
+        ? AppTheme.checkedIn
+        : (usage.status == 'COMPLETED' ? AppTheme.edit : AppTheme.muted);
+    // Nothing is left to correct once billed or cancelled.
+    final canEdit = usage.status != 'CANCELLED' && !usage.billed && usage.laundryOrderId == null;
+    String orElse(String? value, String fallback) => (value ?? '').trim().isEmpty ? fallback : value!.trim();
 
-    return Dialog(
-      backgroundColor: AppTheme.card,
-      insetPadding: const EdgeInsets.all(AppTheme.s16),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppTheme.rLarge)),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 420),
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(AppTheme.s16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
+    final guest = _DetailCard(
+      title: 'Guest',
+      icon: Icons.person_outline_rounded,
+      rows: [
+        _DetailRow('Entry', usage.roomNumber != null ? 'Room ${usage.roomNumber}' : 'Walk-in'),
+        _DetailRow('Name', orElse(usage.guestName, 'Not given'), faint: (usage.guestName ?? '').trim().isEmpty),
+        _DetailRow('Phone', orElse(usage.guestPhone, 'Not given'), faint: (usage.guestPhone ?? '').trim().isEmpty),
+      ],
+    );
+    final timing = _DetailCard(
+      title: 'Timing & billing',
+      icon: Icons.schedule_rounded,
+      rows: [
+        _DetailRow('Started', formatDateTime(usage.startedAt)),
+        _DetailRow(
+          'Completed',
+          usage.completedAt == null ? 'Not yet' : formatDateTime(usage.completedAt),
+          faint: usage.completedAt == null,
+        ),
+        _DetailRow('Billing', billing, color: billingTone),
+      ],
+    );
+    final note = (usage.note ?? '').trim();
+
+    return Padding(
+      padding: const EdgeInsets.all(AppTheme.s16),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
             children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: Text(usage.serviceName, style: const TextStyle(color: AppTheme.heading, fontWeight: FontWeight.w700, fontSize: 18)),
-                  ),
-                  const SizedBox(width: AppTheme.s8),
-                  StatusPill(label: kServiceUsageStatusLabel[usage.status] ?? usage.status, color: tone),
-                  const SizedBox(width: AppTheme.s8),
-                  GestureDetector(
-                    onTap: () => Navigator.of(context).pop(),
-                    behavior: HitTestBehavior.opaque,
-                    child: const Icon(Icons.close_rounded, size: 20, color: AppTheme.muted),
-                  ),
-                ],
-              ),
-              const SizedBox(height: AppTheme.s16),
               Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(AppTheme.s12),
-                decoration: BoxDecoration(color: AppTheme.bg, borderRadius: BorderRadius.circular(AppTheme.rMedium)),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: AppTheme.accent.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(AppTheme.rMedium),
+                ),
+                child: const Icon(Icons.room_service_outlined, color: AppTheme.accent, size: 22),
+              ),
+              const SizedBox(width: AppTheme.s12),
+              Expanded(
+                child: Wrap(
+                  spacing: AppTheme.s8,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    const Text('AMOUNT', style: TextStyle(color: AppTheme.muted, fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 0.4)),
-                    const SizedBox(height: 4),
-                    Text(formatPrice(usage.lineTotal), style: const TextStyle(color: AppTheme.accent, fontWeight: FontWeight.w700, fontSize: 24)),
-                    const SizedBox(height: AppTheme.s12),
-                    Row(
-                      children: [
-                        _StatCell(label: 'UNITS', value: '${usage.quantity} ${usage.unitLabel}${usage.headcount > 1 ? ' × ${usage.headcount} people' : ''}'),
-                        _StatCell(label: 'RATE', value: '${formatPrice(usage.unitPrice)} / ${usage.unitLabel}'),
-                        _StatCell(label: 'GST', value: '${usage.gstRatePercent}%'),
-                      ],
+                    Text(
+                      usage.serviceName,
+                      style: const TextStyle(color: AppTheme.heading, fontWeight: FontWeight.w700, fontSize: 19),
                     ),
+                    StatusPill(label: kServiceUsageStatusLabel[usage.status] ?? usage.status, color: tone),
                   ],
                 ),
               ),
-              _DetailSection(
-                title: 'Guest details',
-                rows: [
-                  ('Entry', usage.roomNumber != null ? 'Room guest · Room ${usage.roomNumber}' : 'Walk-in'),
-                  ('Customer name', usage.guestName ?? ''),
-                  ('Phone', usage.guestPhone ?? ''),
-                  ('Note', usage.note ?? ''),
-                ],
+              IconButton(
+                tooltip: 'Close',
+                onPressed: () => Navigator.of(context).pop(),
+                icon: const Icon(Icons.close_rounded, color: AppTheme.muted),
               ),
-              _DetailSection(
-                title: 'Timing',
-                rows: [
-                  ('Started', formatDateTime(usage.startedAt)),
-                  ('Completed', formatDateTime(usage.completedAt)),
-                ],
-              ),
-              _DetailSection(
-                title: 'Billing',
-                rows: [
-                  ('Status', usage.status == 'COMPLETED' ? billingLabel : '—'),
-                  ('Billed', usage.billed ? 'Yes' : 'No'),
-                ],
-                rowColors: {'Status': usage.status == 'COMPLETED' ? billingTone : null},
-                last: true,
-              ),
-              // Editing lives here, not on the list card — mirrors the web's detail
-              // modal. Nothing is left to correct once billed or cancelled.
-              if (usage.status != 'CANCELLED' && !usage.billed && usage.laundryOrderId == null) ...[
-                const SizedBox(height: AppTheme.s16),
-                CompactActionButton(
-                  label: 'Edit',
-                  color: AppTheme.accent,
-                  primary: true,
-                  expand: true,
-                  onTap: () {
+            ],
+          ),
+          const SizedBox(height: AppTheme.s16),
+          Container(
+            padding: const EdgeInsets.all(AppTheme.s16),
+            decoration: BoxDecoration(
+              color: AppTheme.sidebarBrandWash,
+              borderRadius: BorderRadius.circular(AppTheme.rMedium),
+              border: Border.all(color: AppTheme.sidebarBrandWashEdge),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Text('Amount', style: TextStyle(color: AppTheme.heading, fontSize: 14, fontWeight: FontWeight.w700)),
+                    ),
+                    Text(
+                      formatPrice(usage.lineTotal),
+                      style: const TextStyle(color: AppTheme.sidebarBrand, fontWeight: FontWeight.w800, fontSize: 26),
+                    ),
+                  ],
+                ),
+                const Divider(height: 20, color: AppTheme.sidebarBrandWashEdge),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _StatCell(
+                      label: 'UNITS',
+                      value: '${usage.quantity} ${usage.unitLabel}${usage.headcount > 1 ? ' × ${usage.headcount} people' : ''}',
+                    ),
+                    const SizedBox(width: AppTheme.s8),
+                    _StatCell(label: 'RATE', value: '${formatPrice(usage.unitPrice)} / ${usage.unitLabel}'),
+                    const SizedBox(width: AppTheme.s8),
+                    _StatCell(label: 'GST', value: '${usage.gstRatePercent}%', end: true),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: AppTheme.s12),
+          // Side by side when the dialog has the width, stacked on a phone.
+          LayoutBuilder(
+            builder: (_, box) => box.maxWidth >= 480
+                ? Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(child: guest),
+                      const SizedBox(width: AppTheme.s12),
+                      Expanded(child: timing),
+                    ],
+                  )
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [guest, const SizedBox(height: AppTheme.s12), timing],
+                  ),
+          ),
+          if (note.isNotEmpty) ...[
+            const SizedBox(height: AppTheme.s12),
+            _DetailCard(
+              title: 'Note',
+              icon: Icons.sticky_note_2_outlined,
+              rows: [Text(note, style: const TextStyle(color: AppTheme.text, fontSize: 13.5))],
+            ),
+          ],
+          if (actions.isNotEmpty) ...[
+            const SizedBox(height: AppTheme.s16),
+            Wrap(
+              alignment: WrapAlignment.end,
+              spacing: AppTheme.s8,
+              runSpacing: AppTheme.s8,
+              children: [
+                for (final a in actions)
+                  CompactActionButton(
+                    label: a.label,
+                    color: a.color,
+                    primary: a.primary,
+                    onTap: () {
+                      // The dialog's copy of this use is about to be stale.
+                      Navigator.of(context).pop();
+                      a.run();
+                    },
+                  ),
+              ],
+            ),
+          ],
+          if (canEdit) ...[
+            const SizedBox(height: AppTheme.s12),
+            LayoutBuilder(
+              builder: (_, box) {
+                final edit = FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: AppTheme.sidebarBrand,
+                    foregroundColor: Colors.white,
+                    minimumSize: const Size(140, 44),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppTheme.rMedium)),
+                  ),
+                  onPressed: () {
                     final nav = Navigator.of(context);
                     nav.pop();
                     nav.push(MaterialPageRoute(builder: (_) => StartUsageScreen(editing: usage)));
                   },
-                ),
-              ],
-            ],
-          ),
-        ),
+                  icon: const Icon(Icons.edit_outlined, size: 18),
+                  label: const Text('Edit'),
+                );
+                return box.maxWidth >= 480 ? Align(alignment: Alignment.centerRight, child: edit) : edit;
+              },
+            ),
+          ],
+        ],
       ),
     );
   }
@@ -377,67 +511,90 @@ class _UsageDetailDialog extends StatelessWidget {
 class _StatCell extends StatelessWidget {
   final String label;
   final String value;
-  const _StatCell({required this.label, required this.value});
+  final bool end;
+  const _StatCell({required this.label, required this.value, this.end = false});
 
   @override
   Widget build(BuildContext context) {
     return Expanded(
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: end ? CrossAxisAlignment.end : CrossAxisAlignment.start,
         children: [
-          Text(label, style: const TextStyle(color: AppTheme.muted, fontSize: 10, fontWeight: FontWeight.w700, letterSpacing: 0.3)),
-          const SizedBox(height: 2),
-          Text(value, style: const TextStyle(color: AppTheme.heading, fontSize: 13, fontWeight: FontWeight.w700)),
+          Text(label, style: const TextStyle(color: AppTheme.muted, fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 0.4)),
+          const SizedBox(height: 3),
+          Text(
+            value,
+            textAlign: end ? TextAlign.right : TextAlign.left,
+            style: const TextStyle(color: AppTheme.heading, fontSize: 13.5, fontWeight: FontWeight.w700),
+          ),
         ],
       ),
     );
   }
 }
 
-/// One "SECTION TITLE" + a run of label/value rows — mirrors each
-/// form-section block ServicesPanel.jsx's own detail modal renders.
-class _DetailSection extends StatelessWidget {
+/// A titled, bordered block of details.
+class _DetailCard extends StatelessWidget {
   final String title;
-  final List<(String, String)> rows;
-  final Map<String, Color?> rowColors;
-  final bool last;
+  final IconData icon;
+  final List<Widget> rows;
 
-  const _DetailSection({required this.title, required this.rows, this.rowColors = const {}, this.last = false});
+  const _DetailCard({required this.title, required this.icon, required this.rows});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(AppTheme.s12),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(AppTheme.rMedium),
+        border: Border.all(color: AppTheme.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(icon, size: 16, color: AppTheme.accent),
+              const SizedBox(width: 6),
+              Text(title, style: const TextStyle(color: AppTheme.heading, fontSize: 13.5, fontWeight: FontWeight.w700)),
+            ],
+          ),
+          const Divider(height: 18, color: AppTheme.border),
+          ...rows,
+        ],
+      ),
+    );
+  }
+}
+
+class _DetailRow extends StatelessWidget {
+  final String label;
+  final String value;
+  final bool faint;
+  final Color? color;
+
+  const _DetailRow(this.label, this.value, {this.faint = false, this.color});
 
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: EdgeInsets.only(top: AppTheme.s16, bottom: last ? 0 : 0),
-      child: Column(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(title.toUpperCase(), style: const TextStyle(color: AppTheme.muted, fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 0.4)),
-          const SizedBox(height: AppTheme.s8),
-          for (final (label, value) in rows) ...[
-            Padding(
-              padding: const EdgeInsets.only(bottom: AppTheme.s8),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: Text(label, style: const TextStyle(color: AppTheme.muted, fontSize: 12, fontWeight: FontWeight.w600)),
-                  ),
-                  Expanded(
-                    child: Text(
-                      value.isEmpty ? '—' : value,
-                      textAlign: TextAlign.right,
-                      style: TextStyle(
-                        color: rowColors[label] ?? (value.isEmpty ? AppTheme.muted : AppTheme.heading),
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                ],
+          Text(label, style: const TextStyle(color: AppTheme.muted, fontSize: 13)),
+          const SizedBox(width: AppTheme.s12),
+          Expanded(
+            child: Text(
+              value,
+              textAlign: TextAlign.right,
+              style: TextStyle(
+                color: color ?? (faint ? AppTheme.muted : AppTheme.heading),
+                fontSize: 13.5,
+                fontWeight: faint ? FontWeight.w400 : FontWeight.w600,
               ),
             ),
-          ],
-          if (!last) const Divider(height: 1, color: AppTheme.border),
+          ),
         ],
       ),
     );
@@ -447,10 +604,9 @@ class _DetailSection extends StatelessWidget {
 class _UsageCard extends StatelessWidget {
   final ServiceUsage usage;
   final VoidCallback onView;
-  final VoidCallback onComplete;
-  final VoidCallback onCancel;
+  final List<UsageAction> actions;
 
-  const _UsageCard({required this.usage, required this.onView, required this.onComplete, required this.onCancel});
+  const _UsageCard({required this.usage, required this.onView, required this.actions});
 
   @override
   Widget build(BuildContext context) {
@@ -464,9 +620,9 @@ class _UsageCard extends StatelessWidget {
     final meta = [
       if (usage.roomNumber != null) 'Room ${usage.roomNumber}',
       if (usage.guestName != null && usage.guestName!.isNotEmpty) usage.guestName!,
-      if (usage.status == 'COMPLETED') (usage.billed ? 'billed' : (usage.onRoomBill ? 'on room bill' : 'ready to bill')),
+      if (usage.tokenNumber != null) 'Token ${usage.tokenNumber}',
+      if (_billingLabel(usage).isNotEmpty) _billingLabel(usage).toLowerCase(),
     ].join(' · ');
-    final showActions = usage.status == 'IN_USE' || (!usage.billed && usage.status != 'CANCELLED');
 
     return Container(
       margin: const EdgeInsets.only(bottom: AppTheme.s8),
@@ -511,10 +667,8 @@ class _UsageCard extends StatelessWidget {
             const SizedBox(height: 8),
                 ..._actionRows([
                   CompactActionButton(label: 'View', color: AppTheme.edit, expand: true, onTap: onView),
-                  if (usage.status == 'IN_USE')
-                    CompactActionButton(label: 'Complete', color: AppTheme.accent, primary: true, expand: true, onTap: onComplete),
-                  if (showActions && !usage.billed && usage.status != 'CANCELLED')
-                    CompactActionButton(label: 'Cancel', color: AppTheme.danger, expand: true, onTap: onCancel),
+                  for (final a in actions)
+                    CompactActionButton(label: a.label, color: a.color, primary: a.primary, expand: true, onTap: a.run),
                 ]),
           ],
         ),
@@ -634,11 +788,18 @@ class _UsageFilterChips extends StatelessWidget {
 
   const _UsageFilterChips({required this.selected, required this.counts, required this.onSelect});
 
-  static const _order = ['ALL', 'IN_USE', 'COMPLETED', 'CANCELLED'];
-  static const _labels = {'ALL': 'All', 'IN_USE': 'Active', 'COMPLETED': 'History', 'CANCELLED': 'Cancelled'};
+  static const _order = ['ALL', 'IN_USE', 'BILLABLE', 'COMPLETED', 'CANCELLED'];
+  static const _labels = {
+    'ALL': 'All',
+    'IN_USE': 'Active',
+    'BILLABLE': 'Ready to bill',
+    'COMPLETED': 'History',
+    'CANCELLED': 'Cancelled',
+  };
   static const _icons = {
     'ALL': Icons.apps_rounded,
     'IN_USE': Icons.play_circle_outline_rounded,
+    'BILLABLE': Icons.receipt_long_rounded,
     'COMPLETED': Icons.history_rounded,
     'CANCELLED': Icons.cancel_outlined,
   };
@@ -684,7 +845,7 @@ class _ErrorBanner extends StatelessWidget {
 /// Up to three buttons share one row; four split two and two, so a card
 /// never overflows and no row is left with a lone full-width button.
 List<Widget> _actionRows(List<Widget> buttons) {
-  final perRow = buttons.length == 4 ? 2 : 3;
+  final perRow = buttons.length >= 4 ? 2 : 3;
   final rows = <Widget>[];
   for (var i = 0; i < buttons.length; i += perRow) {
     final chunk = buttons.sublist(i, i + perRow > buttons.length ? buttons.length : i + perRow);

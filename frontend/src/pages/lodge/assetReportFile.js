@@ -3,6 +3,8 @@
 // (used by both preview and download, so the two never disagree),
 // download-Excel, download-PDF.
 
+import { withUnicodeText } from '../../lib/pdfUnicodeText';
+
 const STATUS_LABEL = { IN_USE: 'In use', UNDER_REPAIR: 'Under repair', RETIRED: 'Retired' };
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -341,7 +343,7 @@ const REGISTER_COLUMNS = [
 
 export async function buildAssetsReportPdf(assets, workOrders) {
   const { jsPDF } = await import('jspdf');
-  const pdf = new jsPDF({ unit: 'pt', format: 'a4', orientation: 'portrait' });
+  const pdf = withUnicodeText(new jsPDF({ unit: 'pt', format: 'a4', orientation: 'portrait' }));
   const pageHeight = pdf.internal.pageSize.getHeight();
   const totals = computeTotals(assets, workOrders);
   const layout = createLayout(pdf, 'Asset report');
