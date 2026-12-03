@@ -911,8 +911,10 @@ class _InvoiceTile extends StatelessWidget {
 
     final figures = <Widget>[
       _TileFigure(label: 'Total', value: inv.totalAmount),
-      if (inv.advancePaid > 0)
-        _TileFigure(label: 'Advance', value: inv.advancePaid),
+      if (inv.otaPrepaidAmount > 0)
+        _TileFigure(label: 'Paid online', value: inv.otaPrepaidAmount),
+      if (inv.advancePaid - inv.otaPrepaidAmount > 0)
+        _TileFigure(label: 'Advance', value: inv.advancePaid - inv.otaPrepaidAmount),
       _TileFigure(
         label: 'Collected',
         value: inv.balanceCollected,

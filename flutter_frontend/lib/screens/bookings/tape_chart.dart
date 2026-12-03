@@ -17,6 +17,7 @@ import '../rooms/quotation_screen.dart';
 import 'booking_detail_screen.dart';
 import 'tape_quick_peek_sheet.dart';
 import 'take_booking_screen.dart';
+import '../../widgets/ota_widgets.dart';
 
 /// The housekeeping statuses that mean "do not hand this room over yet", in
 /// the desk's words — mirrors NOT_READY in Bookings.jsx. Ready and Occupied
@@ -3105,6 +3106,10 @@ class _TileState extends State<_Tile> {
                       fontWeight: FontWeight.w700,
                     ),
                   )
+                // An online stay carries its platform's letter on the first
+                // night only, like the web chart's chip: one mark per stay.
+                : (s != null && s.isOta && widget.isRunStart && widget.size >= 34)
+                ? OtaChip(channel: s.channel)
                 : null,
           ),
         ),

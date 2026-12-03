@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import '../../widgets/compact_date_picker.dart';
 
 import '../../domain/models/report.dart';
 import '../../widgets/h_scroll_table.dart';
@@ -731,271 +730,6 @@ class ReportInsightList extends StatelessWidget {
   };
 }
 
-/// A local From/To date filter for tabs that load their full history once
-/// and filter it client-side (Expenses, Other Income, Assets) — same look
-/// and behaviour as the shared server-side range picker the date-ranged
-/// tabs use (_RangePicker/_DateField in reports_screen.dart), just wired to
-/// filter the already-loaded list instead of re-fetching.
-class ReportDateRangeFilter extends StatelessWidget {
-  final String fromDate;
-  final String toDate;
-  final ValueChanged<String> onFromChanged;
-  final ValueChanged<String> onToChanged;
-
-  const ReportDateRangeFilter({
-    super.key,
-    required this.fromDate,
-    required this.toDate,
-    required this.onFromChanged,
-    required this.onToChanged,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Expanded(
-          child: _DateFilterField(label: 'From', value: fromDate, onPick: onFromChanged),
-        ),
-        const SizedBox(width: AppTheme.s8),
-        Expanded(
-          child: _DateFilterField(
-            label: 'To',
-            value: toDate,
-            minDate: fromDate,
-            onPick: onToChanged,
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _DateFilterField extends StatelessWidget {
-  final String label;
-  final String value;
-  final String? minDate;
-  final ValueChanged<String> onPick;
-
-  const _DateFilterField({
-    required this.label,
-    required this.value,
-    required this.onPick,
-    this.minDate,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final parsed = DateTime.tryParse(value);
-    return GestureDetector(
-      onTap: () async {
-        final now = DateTime.now();
-        final min = minDate != null ? DateTime.tryParse(minDate!) : null;
-        final picked = await showAppDatePicker(
-          context: context,
-          initialDate: parsed ?? now,
-          firstDate: min ?? DateTime(now.year - 10),
-          lastDate: DateTime(now.year + 1),
-        );
-        if (picked == null) return;
-        final iso =
-            '${picked.year}-${picked.month.toString().padLeft(2, '0')}-${picked.day.toString().padLeft(2, '0')}';
-        onPick(iso);
-      },
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: AppTheme.s12, vertical: 7),
-        decoration: BoxDecoration(
-          color: AppTheme.card,
-          borderRadius: BorderRadius.circular(AppTheme.rLarge),
-          border: Border.all(color: AppTheme.border),
-          boxShadow: AppTheme.subtle,
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 20,
-              height: 20,
-              decoration: BoxDecoration(
-                color: AppTheme.accent,
-                borderRadius: BorderRadius.circular(7),
-              ),
-              child: const Icon(Icons.calendar_today_rounded, size: 11, color: Colors.white),
-            ),
-            const SizedBox(width: AppTheme.s8),
-            Flexible(
-              child: Text(
-                parsed == null ? label : '${parsed.day} ${_monthShort(parsed.month)} ${parsed.year}',
-                style: TextStyle(
-                  color: parsed == null ? AppTheme.muted : AppTheme.heading,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w400,
-                ),
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  static String _monthShort(int month) => const [
-    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
-  ][month - 1];
-}
-
-/// One wedge of a [ReportDonut].
-class DonutSlice {
-  final String label;
-  final num value;
-  final Color color;
-
-  const DonutSlice({required this.label, required this.value, required this.color});
-}
-
-/// A ring chart with a centered total and a legend beneath it — the phone
-/// equivalent of the web's `Donut`, used for "Revenue mix".
-class ReportDonut extends StatelessWidget {
-  final String title;
-  final List<DonutSlice> slices;
-  final String centerLabel;
-  final String? centerSub;
-  final String Function(num value)? formatValue;
-
-  const ReportDonut({
-    super.key,
-    required this.title,
-    required this.slices,
-    required this.centerLabel,
-    this.centerSub,
-    this.formatValue,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final live = slices.where((s) => s.value > 0).toList();
-    if (live.isEmpty) return const SizedBox.shrink();
-    final total = live.fold<num>(0, (sum, s) => sum + s.value);
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(title, style: Theme.of(context).textTheme.titleMedium),
-        const SizedBox(height: AppTheme.s8),
-        NeuCard(
-          radius: AppTheme.rMedium,
-          shadow: AppTheme.subtle,
-          padding: const EdgeInsets.all(AppTheme.s16),
-          child: Column(
-            children: [
-              SizedBox(
-                width: 160,
-                height: 160,
-                child: CustomPaint(
-                  painter: _DonutPainter(slices: live),
-                  child: Center(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          centerLabel,
-                          style: Theme.of(
-                            context,
-                          ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
-                          textAlign: TextAlign.center,
-                        ),
-                        if (centerSub != null)
-                          Text(
-                            centerSub!,
-                            style: Theme.of(context).textTheme.labelSmall?.copyWith(color: AppTheme.muted),
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: AppTheme.s16),
-              Column(
-                children: [
-                  for (final s in live)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 4),
-                      child: Row(
-                        children: [
-                          Container(
-                            width: 10,
-                            height: 10,
-                            decoration: BoxDecoration(color: s.color, shape: BoxShape.circle),
-                          ),
-                          const SizedBox(width: AppTheme.s8),
-                          Expanded(
-                            child: Text(
-                              s.label,
-                              style: Theme.of(context).textTheme.bodySmall?.copyWith(color: AppTheme.text),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          if (formatValue != null) ...[
-                            Text(
-                              formatValue!(s.value),
-                              style: Theme.of(
-                                context,
-                              ).textTheme.labelSmall?.copyWith(color: AppTheme.heading, fontWeight: FontWeight.w600),
-                            ),
-                            const SizedBox(width: 6),
-                          ],
-                          Text(
-                            '${(total > 0 ? s.value / total * 100 : 0).round()}%',
-                            style: Theme.of(context).textTheme.labelSmall?.copyWith(color: AppTheme.muted),
-                          ),
-                        ],
-                      ),
-                    ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _DonutPainter extends CustomPainter {
-  final List<DonutSlice> slices;
-
-  const _DonutPainter({required this.slices});
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final total = slices.fold<num>(0, (sum, s) => sum + s.value);
-    if (total <= 0) return;
-    final strokeWidth = size.shortestSide * 0.16;
-    final rect = Rect.fromLTWH(
-      strokeWidth / 2,
-      strokeWidth / 2,
-      size.width - strokeWidth,
-      size.height - strokeWidth,
-    );
-    var startAngle = -3.14159265 / 2;
-    for (final s in slices) {
-      final sweep = (s.value / total) * 2 * 3.14159265;
-      final paint = Paint()
-        ..color = s.color
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = strokeWidth
-        ..strokeCap = StrokeCap.butt;
-      canvas.drawArc(rect, startAngle, sweep, false, paint);
-      startAngle += sweep;
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _DonutPainter oldDelegate) => oldDelegate.slices != slices;
-}
-
 /// A horizontal bar per row, each fill sized relative to the largest value
 /// in the set (so the top row is always full width) — the phone equivalent
 /// of the web's `BarList`, used for "Occupancy by room category" and
@@ -1163,12 +897,7 @@ class ReportRankList extends StatelessWidget {
   }
 }
 
-/// A register/list section that starts collapsed, with its title on the
-/// left and a "View list"/"Hide list" toggle (arrow + label) on the right —
-/// so a long table doesn't dominate the tab on first open.
-/// A report page shows figures and findings; the rows behind them open here,
-/// on their own screen, only when someone wants to check a figure. The full
-/// lists are in the PDF and Excel downloads.
+/// A titled register/list shown on the report page itself.
 class ReportDetails extends StatelessWidget {
   final String title;
   final Widget child;
@@ -1177,21 +906,14 @@ class ReportDetails extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: TextButton.icon(
-        onPressed: () => Navigator.of(context).push(
-          MaterialPageRoute<void>(
-            builder: (_) => Scaffold(
-              backgroundColor: AppTheme.bg,
-              appBar: AppBar(title: Text(title)),
-              body: ListView(padding: const EdgeInsets.all(AppTheme.s16), children: [child]),
-            ),
-          ),
-        ),
-        icon: const Icon(Icons.table_rows_rounded, size: 18),
-        label: Text('View details: $title'),
-      ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SizedBox(height: AppTheme.s8),
+        Text(title, style: Theme.of(context).textTheme.titleMedium),
+        const SizedBox(height: AppTheme.s8),
+        child,
+      ],
     );
   }
 }
@@ -1244,8 +966,58 @@ class ReportDataTable extends StatelessWidget {
 
   double get _width => columns.fold(0, (sum, c) => sum + c.width);
 
+  /// Phone: one card per row, headed by its first column (past a '#' one).
+  // ponytail: builds every card at once; paginate if a period gets huge.
+  Widget _card(BuildContext context, List<String> cells, {bool total = false}) {
+    final head = columns.first.label == '#' ? 1 : 0;
+    final small = Theme.of(context).textTheme.bodySmall?.copyWith(fontSize: 13);
+    return NeuCard(
+      margin: const EdgeInsets.only(bottom: AppTheme.s8),
+      padding: const EdgeInsets.all(AppTheme.s12),
+      radius: AppTheme.rMedium,
+      shadow: AppTheme.subtle,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            total && cells[head].isEmpty ? 'Total' : cells[head],
+            style: small?.copyWith(color: AppTheme.heading, fontWeight: FontWeight.w700, fontSize: 14),
+          ),
+          for (var i = 0; i < columns.length && i < cells.length; i++)
+            if (i != head && columns[i].label != '#' && cells[i].isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(columns[i].label, style: small?.copyWith(color: AppTheme.muted)),
+                    const SizedBox(width: AppTheme.s12),
+                    Expanded(
+                      child: Text(
+                        cells[i],
+                        textAlign: TextAlign.right,
+                        style: small?.copyWith(color: AppTheme.heading, fontWeight: total ? FontWeight.w700 : FontWeight.w500),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (AppTheme.isPhone(context)) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final r in rows) _card(context, r),
+          if (totals != null) _card(context, totals!, total: true),
+        ],
+      );
+    }
     return NeuCard(
       padding: EdgeInsets.zero,
       radius: AppTheme.rMedium,

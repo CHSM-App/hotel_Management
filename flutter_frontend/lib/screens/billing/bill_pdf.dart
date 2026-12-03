@@ -11,6 +11,7 @@ import '../../core/constant.dart';
 import '../../domain/models/booking.dart' show PaymentLine;
 import '../../domain/models/invoice.dart';
 import '../../widgets/format.dart' show formatHeadCount;
+import '../../domain/models/ota_channel.dart';
 import '../bookings/receipt_download.dart';
 import '../bookings/receipt_share.dart';
 import '../reports/report_pdf_style.dart';
@@ -534,12 +535,17 @@ class BillPdf {
                         strong: true,
                         rule: true,
                       ),
-                      if (inv.advancePaid > 0)
+                      if (inv.otaPrepaidAmount > 0)
+                        _moneyRow(
+                          'Paid via ${channelInfo(inv.otaChannel).name} (prepaid)',
+                          inv.otaPrepaidAmount,
+                        ),
+                      if (inv.advancePaid - inv.otaPrepaidAmount > 0)
                         _moneyRow(
                           inv.advanceReceiptNumbers == null
                               ? 'Less Advance if any'
                               : 'Less Advance if any (Rec. No. ${inv.advanceReceiptNumbers})',
-                          inv.advancePaid,
+                          inv.advancePaid - inv.otaPrepaidAmount,
                         ),
                       _moneyRow(
                         'Net Payment',

@@ -1,13 +1,18 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../domain/models/accounts.dart';
+import '../../domain/models/invoice.dart';
 import '../../domain/models/report.dart';
+import '../../presentation/providers/accounts_provider.dart';
 import '../../presentation/providers/view_model_provider.dart';
-import '../../widgets/adaptive_grid.dart';
+import '../../presentation/view_models/reports_viewmodel.dart';
 import '../../widgets/format.dart';
+import '../../widgets/ota_widgets.dart';
 import '../theme.dart';
+import 'bills_report_panel.dart' show billRegisterProvider;
+import 'report_kit.dart';
 import 'report_widgets.dart';
-import 'sales_by_section.dart';
 
 const _kPaymentMethodLabel = <String, String>{
   'CASH': 'Cash',
@@ -18,253 +23,192 @@ const _kPaymentMethodLabel = <String, String>{
   'CREDIT': 'On credit',
 };
 
-const _kSectionColor = <String, Color>{
-  'ROOM': AppTheme.accent,
-  'RESTAURANT': AppTheme.vacant,
-  'BAR': Color(0xFF7A5FD1),
-  'EVENT': AppTheme.checkout,
-  'OTHER': AppTheme.draft,
-};
+/// Indirect sales: the issued bills of bookings an online platform sent in,
+/// by platform. They are part of the direct (all bills) total, never extra.
+Map<String, num> indirectSales(Iterable<Invoice> invoices) {
+  final byPlatform = <String, num>{};
+  for (final i in invoices) {
+    if (i.status != 'ISSUED' || (i.otaChannel ?? '').isEmpty) continue;
+    final name = channelInfo(i.otaChannel).name;
+    byPlatform[name] = (byPlatform[name] ?? 0) + i.totalAmount;
+  }
+  return byPlatform;
+}
 
-/// Reports > Overview — the leftmost/default tab on the web, where
-/// `AnalyticsOverview` draws cross-stream KPIs and trend charts against
-/// `/reports/analytics-overview`. Mirrors that component: the KPI row
-/// (revenue billed with a vs.-prior-period delta, occupancy, ADR/RevPAR, not
-/// yet billed), the daily revenue trend against the prior period, the
-/// revenue mix donut, revenue-by-category/function-type bars, the payment
-/// mix, and a short "what needs a look" list.
+enum OverviewView { summary, revenue, payments }
+
+/// Reports > Overview: the whole property's figures for the chosen dates, each
+/// one opening the page that holds its rows.
 class OverviewReportPanel extends ConsumerWidget {
-  const OverviewReportPanel({super.key});
+  final OverviewView view;
+
+  const OverviewReportPanel({super.key, this.view = OverviewView.summary});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(reportsViewModelProvider);
-    final lodge = ref.watch(authViewModelProvider).me?.lodge;
-    final bookings = state.bookings?.valueOrNull;
-    final occupancy = state.occupancy?.valueOrNull;
-    final gst = state.gst?.valueOrNull;
-    final events = state.events?.valueOrNull;
-    final foodOrders = state.foodOrders?.valueOrNull;
     final analytics = state.analyticsOverview?.valueOrNull;
-
-    final loading = state.bookings is AsyncLoading ||
-        state.occupancy is AsyncLoading ||
-        state.gst is AsyncLoading ||
-        state.analyticsOverview is AsyncLoading;
-
-    if (loading && bookings == null && occupancy == null && gst == null && analytics == null) {
-      return const ReportLoading();
+    if (analytics == null) {
+      final async = state.analyticsOverview;
+      return InsightPage(children: [async is AsyncError<AnalyticsOverview> ? ReportError(message: '${async.error}') : const ReportLoading()]);
     }
-    final error = state.bookings is AsyncError
-        ? state.bookings
-        : state.occupancy is AsyncError
-        ? state.occupancy
-        : state.analyticsOverview;
-    if (bookings == null || occupancy == null || analytics == null) {
-      if (error is AsyncError) {
-        return ReportError(message: (error as AsyncError).error.toString());
+    return InsightPage(
+      children: switch (view) {
+        OverviewView.summary => _summary(ref, state, analytics),
+        OverviewView.revenue => _revenue(ref, state, analytics),
+        OverviewView.payments => _payments(analytics),
+      },
+    );
+  }
+
+  List<Widget> _summary(WidgetRef ref, ReportsState state, AnalyticsOverview analytics) {
+    final me = ref.watch(authViewModelProvider).me;
+    final lodge = me?.lodge;
+    final books = me?.user.can('expenses.manage') ?? false;
+    final from = state.fromDate;
+    final to = state.toDate;
+
+    // The same ledgers the Accounts pages show, so a figure and the page it opens agree.
+    final salesBook = books ? ref.watch(accountsLedgerProvider(LedgerQuery(kind: 'sales', from: from, to: to))).valueOrNull : null;
+    final moneyBook = books ? ref.watch(accountsLedgerProvider(LedgerQuery(kind: 'money', from: from, to: to))).valueOrNull : null;
+    final bills = (lodge?.channelManager ?? false) ? ref.watch(billRegisterProvider((from, to))).valueOrNull : null;
+    final platforms = bills == null ? null : indirectSales(bills.invoices);
+    final indirect = platforms?.values.fold<num>(0, (a, b) => a + b);
+
+    final billed = analytics.salesByStream.totalBilled;
+    final prior = analytics.priorSalesByStream.totalBilled;
+    final direct = salesBook?.totals['amount'] ?? billed;
+
+    final expenses = (books && (lodge?.hasExpenses ?? false)) ? state.expensesReport?.valueOrNull : null;
+    final spent = expenses == null
+        ? null
+        : [for (final e in expenses) if (e.expenseDate.compareTo(from) >= 0 && e.expenseDate.compareTo(to) <= 0) e]
+              .fold<num>(0, (sum, e) => sum + e.amount);
+    final pl = (books && (me?.user.can('profitLoss.view') ?? false)) ? state.profitLoss?.valueOrNull : null;
+    final occupancy = state.occupancy?.valueOrNull;
+    final bookings = state.bookings?.valueOrNull;
+    final events = state.events?.valueOrNull;
+    final food = state.foodOrders?.valueOrNull;
+
+    num unbilled = bookings?.summary.unbilledValue ?? 0;
+    if ((lodge?.hasEvents ?? false) && events != null) {
+      for (final e in events.events) {
+        if (e.status != 'CANCELLED' && e.status != 'DRAFT' && e.invoiceNumber == null) unbilled += e.totalAmount;
       }
-      return const ReportLoading();
     }
+    if (lodge?.servesFood ?? false) unbilled += food?.summary.unbilledDeliveredValue ?? 0;
 
-    final hasEvents = lodge?.hasEvents ?? events != null;
-    final servesFood = lodge?.servesFood ?? foodOrders != null;
-
-    // One basis for the headline, the mix, the trend and the comparison: every
-    // bill dated in the period, tax included, after discounts.
-    final sales = analytics.salesByStream;
-    final totalRevenue = sales.totalBilled;
-    final priorTotal = analytics.priorSalesByStream.totalBilled;
-    final cancellationChargesKept = bookings.summary.cancellationChargesKept;
-
-    num eventsUnbilled = 0;
-    if (hasEvents && events != null) {
-      for (final ev in events.events) {
-        if (ev.status == 'CANCELLED' || ev.status == 'DRAFT' || ev.invoiceNumber != null) continue;
-        eventsUnbilled += ev.totalAmount;
-      }
-    }
-    final foodUnbilled = servesFood ? (foodOrders?.summary.unbilledDeliveredValue ?? 0) : 0;
-    final totalUnbilled = bookings.summary.unbilledValue + eventsUnbilled + foodUnbilled;
-
-    final revenueMixSlices = [
-      for (final r in sales.active)
-        if (r.billed > 0) DonutSlice(label: r.label, value: r.billed, color: _kSectionColor[r.stream] ?? AppTheme.muted),
+    final insights = <ReportInsight>[
+      if (unbilled > 0)
+        ReportInsight(tone: 'warn', title: '${formatPrice(unbilled)} sitting unbilled', body: 'Completed stays, functions or orders without a bill. Clear them before the month closes.'),
+      if (prior > 0 && billed != prior)
+        ReportInsight(
+          tone: billed > prior ? 'good' : 'info',
+          title: 'Billed sales ${billed > prior ? 'up' : 'down'} ${((billed - prior).abs() / prior * 100).round()}% on the prior period',
+          body: '${formatPrice(billed)} against ${formatPrice(prior)} in the same number of days before.',
+        ),
+      if (spent != null && spent > direct && spent > 0)
+        ReportInsight(tone: 'warn', title: 'Spending is ahead of sales', body: '${formatPrice(spent)} spent against ${formatPrice(direct)} sold.'),
     ];
 
-    final categoryBars = [
-      for (final c in analytics.revenueByRoomCategory) (c.categoryName, c.revenue),
-    ];
-    final functionTypeBars = [
-      for (final f in analytics.revenueByFunctionType) (kEventTypeLabel[f.eventType] ?? f.eventType, f.revenue),
-    ];
-
-    const paymentColor = <String, Color>{
-      'CASH': AppTheme.vacant,
-      'UPI': AppTheme.accent,
-      'CARD': AppTheme.checkout,
-      'UNRECORDED': AppTheme.muted,
-      'ADVANCE': Color(0xFF2FA0A0),
-      'CREDIT': AppTheme.warningInk,
-    };
-    final paymentSlices = [
-      for (final p in analytics.paymentMix)
-        PaymentMixSlice(
-          label: _kPaymentMethodLabel[p.method] ?? p.method,
-          amount: p.amount,
-          color: paymentColor[p.method] ?? AppTheme.muted,
-        ),
-    ];
-
-    // Plain-language flags an owner can act on, each naming the number it
-    // talks about so it can be checked against the tiles above.
-    final insights = <ReportInsight>[];
-    if (totalUnbilled > 0) {
-      insights.add(
-        ReportInsight(
-          tone: 'warn',
-          title: '${formatPrice(totalUnbilled)} sitting unbilled',
-          body: 'Stays, functions or food orders that are complete but have not been converted to a bill yet — '
-              'worth clearing before the month closes.',
-        ),
-      );
-    }
-    if (priorTotal > 0 && totalRevenue > priorTotal) {
-      final pct = ((totalRevenue - priorTotal) / priorTotal * 100).round();
-      insights.add(
-        ReportInsight(
-          tone: 'good',
-          title: 'Billed sales up $pct% on the prior period',
-          body: '${formatPrice(totalRevenue)} billed this period against ${formatPrice(priorTotal)} '
-              'in the one before it.',
-        ),
-      );
-    } else if (priorTotal > 0 && totalRevenue < priorTotal) {
-      final pct = ((priorTotal - totalRevenue) / priorTotal * 100).round();
-      insights.add(
-        ReportInsight(
-          tone: 'info',
-          title: 'Billed sales down $pct% on the prior period',
-          body: '${formatPrice(totalRevenue)} billed this period against ${formatPrice(priorTotal)} '
-              'in the one before it.',
-        ),
-      );
-    }
-    if (analytics.topGuests.isNotEmpty) {
-      final top = analytics.topGuests.first;
-      insights.add(
-        ReportInsight(
-          tone: 'info',
-          title: "${top.guestName ?? 'A guest'} is this period's top guest",
-          body: '${formatPrice(top.totalSpend)} booked value across ${top.bookingCount} '
-              '${top.bookingCount == 1 ? 'stay' : 'stays'}.',
-        ),
-      );
-    }
-
-    final dailyValues = [for (final d in analytics.dailyTrend) d.totalRevenue];
+    final days = analytics.dailyTrend;
     final priorValues = [for (final d in analytics.priorPeriod.dailyTrend) d.totalRevenue];
-    final dates = analytics.dailyTrend;
+    final mix = PieCard(
+      title: 'Sales mix by section',
+      link: 'acc-sales',
+      entries: [for (final r in analytics.salesByStream.active) (r.label, r.billed)],
+    );
 
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(AppTheme.s16, AppTheme.s4, AppTheme.s16, AppTheme.s32),
-      physics: const AlwaysScrollableScrollPhysics(),
-      children: [
-        KpiRow(
-          items: [
-            KpiCardData(
-              label: 'Total billed sales',
-              value: formatPrice(totalRevenue),
-              delta: ReportDeltaBadge(current: totalRevenue, prior: priorTotal, light: true),
-              sub: cancellationChargesKept > 0
-                  ? 'All bills, tax included · plus ${formatPrice(cancellationChargesKept)} cancellation charges'
-                  : 'All bills by bill date, tax included',
-              primary: true,
-            ),
-            KpiCardData(
-              label: 'Occupancy',
-              value: '${occupancy.occupancyPercent}%',
-              sub: '${occupancy.occupiedRoomNights} of ${occupancy.totalRoomNights} room-nights sold',
-            ),
-            KpiCardData(
-              label: 'Avg. daily rate',
-              value: formatPrice(analytics.adr),
-              sub: 'RevPAR ${formatPrice(analytics.revpar)} · room only, no tax',
-            ),
-            KpiCardData(
-              label: 'Not yet billed',
-              value: formatPrice(totalUnbilled),
-              sub: 'Follow up before month close',
-            ),
-          ],
-        ),
-        const SizedBox(height: AppTheme.s16),
-        SalesBySection(sales: sales),
-        if (dailyValues.isNotEmpty) ...[
-          const SizedBox(height: AppTheme.s16),
-          ReportTrendChart(
+    return [
+      MetricGrid([
+        Metric(label: 'Direct sales', value: formatPrice(direct), icon: Icons.sell_rounded, hero: true, link: 'acc-sales', note: 'Every sale in the Sales register', current: direct == billed ? billed : null, prior: prior),
+        if (indirect != null)
+          Metric(label: 'Indirect sales', value: formatPrice(indirect), icon: Icons.public_rounded, color: AppTheme.edit, link: 'acc-online', note: 'Online bookings, part of direct sales'),
+        if (spent != null) Metric(label: 'Expenses', value: formatPrice(spent), icon: Icons.receipt_long_rounded, color: AppTheme.checkout, link: 'expenses'),
+        if (pl != null)
+          Metric(label: 'Net profit', value: formatPrice(pl.netProfit), icon: Icons.trending_up_rounded, color: pl.netProfit >= 0 ? AppTheme.vacant : AppTheme.reserved, link: 'acc-pnl'),
+        if (moneyBook != null)
+          Metric(label: 'Money received', value: formatPrice(moneyBook.totals['in'] ?? 0), icon: Icons.south_west_rounded, color: AppTheme.vacant, link: 'acc-money'),
+        if ((lodge?.hasRooms ?? false) && occupancy != null)
+          Metric(label: 'Occupancy', value: '${occupancy.occupancyPercent}%', icon: Icons.donut_large_rounded, link: 'register', note: '${occupancy.occupiedRoomNights} of ${occupancy.totalRoomNights} room-nights'),
+        Metric(label: 'Not yet billed', value: formatPrice(unbilled), icon: Icons.hourglass_bottom_rounded, color: AppTheme.checkout, link: 'billing'),
+      ]),
+      if (days.isNotEmpty)
+        SplitRow(
+          main: ReportTrendChart(
             title: 'Daily billed sales',
-            values: dailyValues,
+            values: [for (final d in days) d.totalRevenue],
             priorValues: priorValues.isEmpty ? null : priorValues,
             showComparison: priorValues.isNotEmpty,
             formatValue: formatPrice,
-            firstLabel: dates.isNotEmpty ? formatShortDate(dates.first.date) : '',
-            midLabel: dates.isNotEmpty ? formatShortDate(dates[(dates.length - 1) ~/ 2].date) : '',
-            lastLabel: dates.isNotEmpty ? formatShortDate(dates.last.date) : '',
-            priorCaption: priorValues.isNotEmpty
-                ? 'Prior period: ${analytics.priorPeriod.fromDate} to ${analytics.priorPeriod.toDate}, '
-                    '${formatPrice(priorTotal)} billed.'
-                : null,
+            firstLabel: formatShortDate(days.first.date),
+            midLabel: formatShortDate(days[(days.length - 1) ~/ 2].date),
+            lastLabel: formatShortDate(days.last.date),
           ),
-        ],
-        // The four breakdown cards: stacked on a phone exactly as before, in a
-        // grid (two across, more when wide) from a tablet up.
-        ...(){
-          final charts = <Widget>[
-            if (totalRevenue > 0)
-              ReportDonut(
-                title: 'Sales mix by section',
-                centerLabel: formatPrice(sales.totals.billed),
-                centerSub: 'this period',
-                formatValue: formatPrice,
-                slices: revenueMixSlices,
-              ),
-            if (categoryBars.isNotEmpty)
-              ReportBarList(title: 'Room sales by category', rows: categoryBars, formatValue: formatPrice),
-            if (hasEvents && functionTypeBars.isNotEmpty)
-              ReportBarList(
-                title: 'Top function types',
-                rows: functionTypeBars,
-                color: AppTheme.checkout,
-                formatValue: formatPrice,
-              ),
-            if (paymentSlices.isNotEmpty)
-              ReportPaymentMix(title: 'How these bills were settled', slices: paymentSlices, formatValue: formatPrice),
-          ];
-          if (AppTheme.isPhone(context)) {
-            return [
-              for (final c in charts) ...[const SizedBox(height: AppTheme.s16), c],
-            ];
-          }
-          return [
-            if (charts.isNotEmpty) ...[
-              const SizedBox(height: AppTheme.s16),
-              AdaptiveGrid(minTileWidth: 420, spacing: AppTheme.s16, children: charts),
-            ],
-          ];
-        }(),
-        if (insights.isNotEmpty) ...[
-          // (the grid above already ends with its own bottom spacing)
-          SizedBox(height: AppTheme.isPhone(context) ? AppTheme.s16 : 0),
-          ReportInsightList(title: 'What needs a look', insights: insights),
-        ],
-        const SizedBox(height: AppTheme.s16),
-        Text(
-          'For the detailed register, tax filing summary, or a stream\'s own numbers, '
-          'switch to that tab above.',
-          style: Theme.of(context).textTheme.bodySmall,
-        ),
-      ],
-    );
+          side: mix,
+        )
+      else
+        mix,
+      if (platforms != null && platforms.isNotEmpty)
+        ChartGrid([PieCard(title: 'Indirect sales by platform', link: 'acc-online', entries: [for (final e in platforms.entries) (e.key, e.value)])]),
+      ReportFindings(insights),
+      const RegisterLinks(['acc-sales', 'acc-online', 'expenses', 'acc-money', 'acc-pnl', 'acc-gst']),
+    ];
   }
+
+  List<Widget> _revenue(WidgetRef ref, ReportsState state, AnalyticsOverview a) {
+    final lodge = ref.watch(authViewModelProvider).me?.lodge;
+    final sales = a.salesByStream;
+    final totals = sales.totals;
+    return [
+      MetricGrid([
+        Metric(label: 'Total billed', value: formatPrice(sales.totalBilled), icon: Icons.receipt_long_rounded, hero: true, link: 'acc-sales', current: sales.totalBilled, prior: a.priorSalesByStream.totalBilled),
+        Metric(label: 'Earned, without tax', value: formatPrice(totals.netRevenue), icon: Icons.account_balance_wallet_rounded, color: AppTheme.vacant),
+        Metric(label: 'GST in sales', value: formatPrice(totals.gst), icon: Icons.percent_rounded, color: AppTheme.edit, link: 'acc-gst'),
+        if (lodge?.hasRooms ?? false) ...[
+          Metric(label: 'Average daily rate', value: formatPrice(a.adr), icon: Icons.bed_rounded, note: 'Room only, no tax', link: 'register'),
+          Metric(label: 'RevPAR', value: formatPrice(a.revpar), icon: Icons.insights_rounded, note: 'Per available room-night'),
+        ],
+      ]),
+      ChartGrid([
+        PieCard(title: 'Billed by section', link: 'acc-sales', entries: [for (final r in sales.active) (r.label, r.billed)]),
+        BarsCard(title: 'Earned by section, without tax', rows: [for (final r in sales.active) (r.label, r.netRevenue)], color: AppTheme.vacant),
+        if (a.revenueByRoomCategory.isNotEmpty)
+          BarsCard(title: 'Room sales by category', link: 'register', rows: [for (final c in a.revenueByRoomCategory) (c.categoryName, c.revenue)]),
+        if ((lodge?.hasEvents ?? false) && a.revenueByFunctionType.isNotEmpty)
+          BarsCard(
+            title: 'Top function types',
+            link: 'eventRegister',
+            color: AppTheme.checkout,
+            rows: [for (final f in a.revenueByFunctionType) (kEventTypeLabel[f.eventType] ?? f.eventType, f.revenue)],
+          ),
+      ]),
+      const RegisterLinks(['acc-sales', 'acc-gst']),
+    ];
+  }
+
+  List<Widget> _payments(AnalyticsOverview a) => [
+    ChartGrid([
+      PieCard(
+        title: 'How the bills were settled',
+        link: 'acc-money',
+        entries: [for (final p in a.paymentMix) (_kPaymentMethodLabel[p.method] ?? p.method, p.amount)],
+      ),
+      if (a.topGuests.isNotEmpty)
+        ReportRankList(
+          title: 'Top guests',
+          rows: [
+            for (final g in a.topGuests.take(8))
+              (g.guestName ?? 'A guest', '${g.bookingCount} ${g.bookingCount == 1 ? 'stay' : 'stays'} · booked value', formatPrice(g.totalSpend)),
+          ],
+        ),
+      if (a.topFoodItems.isNotEmpty)
+        ReportRankList(
+          title: 'Most ordered food',
+          rows: [for (final f in a.topFoodItems.take(8)) (f.itemName, '${f.quantity} sold', formatPrice(f.revenue))],
+        ),
+    ]),
+    if (a.paymentMix.isEmpty && a.topGuests.isEmpty && a.topFoodItems.isEmpty) const Text('Nothing billed for these dates.'),
+    const RegisterLinks(['acc-money', 'credit', 'customers']),
+  ];
 }

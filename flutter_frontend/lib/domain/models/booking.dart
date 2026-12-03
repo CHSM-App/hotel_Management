@@ -134,6 +134,28 @@ class Booking {
   /// given, else derived from [rooms], else a single room.
   final int? roomCount;
 
+  /// Online (OTA) bookings. [source] is 'OTA' when an online platform sent it in;
+  /// the rest is what the platform sent with it. All null on a desk booking.
+  final String source;
+  final String? channel;
+  final String? externalBookingId;
+  final String? cmBookingId;
+  final String? specialRequests;
+  final bool? payAtHotel;
+  final num? otaCommission;
+
+  /// What the guest already paid the platform. The bill counts it as paid.
+  final num? otaPrepaidAmount;
+  final String? mealPlan;
+  final String? guestEmail;
+  final String? guestAddress;
+  final String? otaBookedOn;
+  final num? otaTax;
+  final num? otaTcs;
+  final num? otaTds;
+
+  bool get isOta => source == 'OTA';
+
   /// Every room number on this stay, comma-joined — falls back to
   /// [roomNumber] on a legacy single-room stay.
   final String? roomNumbers;
@@ -191,6 +213,21 @@ class Booking {
     this.roomCount,
     this.roomNumbers,
     this.offlinePending = false,
+    this.source = 'DIRECT',
+    this.channel,
+    this.externalBookingId,
+    this.cmBookingId,
+    this.specialRequests,
+    this.payAtHotel,
+    this.otaCommission,
+    this.otaPrepaidAmount,
+    this.mealPlan,
+    this.guestEmail,
+    this.guestAddress,
+    this.otaBookedOn,
+    this.otaTax,
+    this.otaTcs,
+    this.otaTds,
   });
 
   factory Booking.fromJson(Map<String, dynamic> json) => Booking(
@@ -278,6 +315,21 @@ class Booking {
     roomCount: asIntOrNull(json['roomCount']),
     roomNumbers: asStringOrNull(json['roomNumbers']),
     offlinePending: asBool(json['offlinePending']),
+    source: asStringOrNull(json['source']) ?? 'DIRECT',
+    channel: asStringOrNull(json['channel']),
+    externalBookingId: asStringOrNull(json['externalBookingId']),
+    cmBookingId: asStringOrNull(json['cmBookingId']),
+    specialRequests: asStringOrNull(json['specialRequests']),
+    payAtHotel: json['payAtHotel'] == null ? null : asBool(json['payAtHotel']),
+    otaCommission: asNumOrNull(json['otaCommission']),
+    otaPrepaidAmount: asNumOrNull(json['otaPrepaidAmount']),
+    mealPlan: asStringOrNull(json['mealPlan']),
+    guestEmail: asStringOrNull(json['guestEmail']),
+    guestAddress: asStringOrNull(json['guestAddress']),
+    otaBookedOn: asStringOrNull(json['otaBookedOn']),
+    otaTax: asNumOrNull(json['otaTax']),
+    otaTcs: asNumOrNull(json['otaTcs']),
+    otaTds: asNumOrNull(json['otaTds']),
   );
 
   /// Saved on this device and not yet accepted by the server — a booking, a
@@ -319,7 +371,11 @@ class Booking {
   /// own slabs, so a figure worked out here would differ from the one the
   /// guest is eventually handed.
   num get outstandingBeforeTax =>
-      (totalPrice ?? 0) + lateCheckoutCharge - (advanceAmount ?? 0);
+      (totalPrice ?? 0) +
+      lateCheckoutCharge -
+      (advanceAmount ?? 0) -
+      // What the guest already paid the online platform is not asked for again.
+      (otaPrepaidAmount ?? 0);
 
   /// Kept for the places that still ask for a plain figure rather than the
   /// pre-tax breakdown above.

@@ -785,7 +785,11 @@ async function scopeBooking(db, lodgeId, booking, scope = null) {
       `)
   ).recordset[0];
   const roomPaid = round2(Number(settled.room_paid));
-  const advanceOnly = booking.advance_amount != null ? Number(booking.advance_amount) : 0;
+  // Money held against the bill: any advance the desk took, plus what the guest
+  // already paid the OTA (never asked for again; not cash the lodge holds).
+  const advanceOnly =
+    (booking.advance_amount != null ? Number(booking.advance_amount) : 0) +
+    (booking.ota_prepaid_amount != null ? Number(booking.ota_prepaid_amount) : 0);
 
   if (!scope?.settle) {
     if (booking.status !== 'CHECKED_OUT') {
@@ -979,6 +983,9 @@ async function previewBill(
     // Set only when a CYCLE guest left before the nights they booked ran out.
     earlyCheckout: earlyCheckoutOf(booking, grossNights),
     advancePaid,
+    // How much of advancePaid the guest already paid an online platform, and which one.
+    otaPrepaidAmount: booking.ota_prepaid_amount != null ? Number(booking.ota_prepaid_amount) : 0,
+    otaChannel: booking.channel ?? null,
     // advancePaid above is everything already held against this bill; these two
     // say what it is made of, and which kind of checkout this bill belongs to.
     advanceOnly: scoped.advanceOnly,
@@ -1956,6 +1963,8 @@ function mapInvoice(row) {
     roundOff: Number(row.round_off),
     totalAmount: Number(row.total_amount),
     advancePaid: Number(row.advance_paid),
+    otaPrepaidAmount: row.ota_prepaid_amount != null ? Number(row.ota_prepaid_amount) : 0,
+    otaChannel: row.ota_channel ?? null,
     // The receipt(s) that advance was taken against, cited on the printed bill
     // so the deduction is traceable to paper the guest already holds.
     advanceReceiptNumbers: row.advance_receipt_numbers || null,
@@ -2125,6 +2134,8 @@ function buildPreviewDocument({
     totalAmount: side.totalAmount,
 
     advancePaid: row.advance_amount != null ? Number(row.advance_amount) : 0,
+    otaPrepaidAmount: row.ota_prepaid_amount != null ? Number(row.ota_prepaid_amount) : 0,
+    otaChannel: row.channel ?? row.ota_channel ?? null,
     // Not known yet — the desk types it in the modal, and the screen overlays
     // what it has typed onto this before rendering.
     balanceCollected: 0,
@@ -2150,6 +2161,7 @@ async function getInvoice(lodgeId, invoiceId) {
              COALESCE(b.num_guests, CASE WHEN eb.id IS NULL THEN NULL
                  ELSE (SELECT MAX(x) FROM (VALUES (ISNULL(eb.final_pax, eb.expected_pax)), (eb.guaranteed_pax)) AS t(x)) END, rb.num_guests) AS num_guests,
              b.num_children AS child_count, b.booking_number,
+             b.ota_prepaid_amount, b.channel AS ota_channel,
              b.check_in_date, b.check_out_date,
              eb.title AS event_title, eb.event_type, ev.name AS venue_name,
              eb.start_at AS event_start_at, eb.end_at AS event_end_at, eb.pricing_breakdown AS event_breakdown,
@@ -2285,6 +2297,7 @@ async function listInvoices(lodgeId, { stream = null, from = null, to = null } =
              COALESCE(b.num_guests, CASE WHEN eb.id IS NULL THEN NULL
                  ELSE (SELECT MAX(x) FROM (VALUES (ISNULL(eb.final_pax, eb.expected_pax)), (eb.guaranteed_pax)) AS t(x)) END, rb.num_guests) AS num_guests,
              b.num_children AS child_count, b.booking_number,
+             b.ota_prepaid_amount, b.channel AS ota_channel,
              b.check_in_date, b.check_out_date,
              eb.title AS event_title, eb.event_type, ev.name AS venue_name,
              eb.start_at AS event_start_at, eb.end_at AS event_end_at, eb.pricing_breakdown AS event_breakdown,
@@ -3601,6 +3614,8 @@ async function reviseInvoice(
   return { invoiceId: Number(old.id), extra, refund };
 }
 
+const { pushAfter } = require('../channelManager/channel.hooks');
+
 module.exports = {
   cleanExtraCharges,
   listExtraChargeSuggestions,
@@ -3610,7 +3625,8 @@ module.exports = {
   pastWindowViolation,
   windowViolation,
   reviseInvoice,
-  settleRoomCheckout,
+  // A check-out frees the rest of the room's nights, which the online platforms should see.
+  settleRoomCheckout: pushAfter(settleRoomCheckout),
   scopeBooking,
   previewServiceBill,
   issueServiceInvoice,
@@ -3656,7 +3672,7 @@ module.exports = {
   nightlyAmounts,
   listBillableBookings,
   previewBill,
-  issueInvoice,
+  issueInvoice: pushAfter(issueInvoice),
   getInvoice,
   listInvoices,
   voidInvoice,

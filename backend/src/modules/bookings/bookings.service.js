@@ -226,6 +226,8 @@ function normalizeRoomInputs(input) {
       checkInDate,
       checkOutDate,
       basePriceOverride: r.basePriceOverride ?? null,
+      // Per-night amounts an OTA already sold the room at; priced as given.
+      otaNights: r.otaNights ?? null,
       switchableCharges: pricingService.normalizeSelections(r.switchableCharges ?? input.switchableCharges ?? []),
     };
   });
@@ -275,12 +277,46 @@ async function loadAndCheckRooms(pool, lodgeId, rooms) {
   return byId;
 }
 
+// Tells the channel manager which nights' stock changed. Loaded on first use,
+// not at the top, because the channel module itself requires this file.
+async function queueChannelPush(lodgeId, rooms) {
+  try {
+    const sync = require('../channelManager/channel.sync');
+    const range = sync.rangeOf(rooms);
+    if (range) await sync.enqueueRange(lodgeId, range.from, range.to);
+  } catch {
+    // Best effort: a booking is never held up by the channel manager.
+  }
+}
+
+// A stay an OTA already sold: its nightly amounts are the price, so no rate
+// card or season is applied on top.
+function otaStay(otaNights) {
+  const nights = otaNights.map((n) => ({
+    date: n.date,
+    lines: [{ label: 'OTA rate', amount: round2(n.amount), isBase: true }],
+    total: round2(n.amount),
+  }));
+  const grossTotal = round2(nights.reduce((sum, n) => sum + n.total, 0));
+  return {
+    nights,
+    charges: [{ label: 'OTA rate', amount: grossTotal, isBase: true }],
+    grossTotal,
+    discountAmount: 0,
+    totalPrice: grossTotal,
+  };
+}
+
 // Prices every room with the same code the simulator runs, then takes the
 // booking's concession off across them in proportion. Clamped, like priceStay,
 // because it also serves the live quote.
 async function priceBooking(lodgeId, rooms, discountAmount = 0) {
   const quotes = [];
   for (const r of rooms) {
+    if (r.otaNights) {
+      quotes.push(otaStay(r.otaNights));
+      continue;
+    }
     quotes.push(
       await priceStay(
         lodgeId,
@@ -378,6 +414,33 @@ async function insertBookingRoom(transaction, lodgeId, bookingId, room) {
   const bookingRoomId = result.recordset[0].id;
   await writeRoomCharges(transaction, bookingRoomId, room.switchableCharges);
   return bookingRoomId;
+}
+
+// Puts a freshly inserted room straight into the house — the second half of a
+// mid-stay room move. Gets its own in-room ordering PIN where the lodge has one.
+async function startRoomStay(transaction, lodgeId, bookingRoomId) {
+  const lodge = (
+    await new sql.Request(transaction)
+      .input('lodgeId', sql.BigInt, lodgeId)
+      .query('SELECT serves_food, food_room_service FROM dbo.lodges WHERE id = @lodgeId')
+  ).recordset[0];
+  let pin = null;
+  if (lodge?.serves_food && lodge?.food_room_service) {
+    const taken = new Set(
+      (
+        await new sql.Request(transaction)
+          .input('lodgeId', sql.BigInt, lodgeId)
+          .query(`SELECT br.food_pin FROM dbo.booking_rooms br JOIN dbo.bookings b ON b.id = br.booking_id
+                  WHERE b.lodge_id = @lodgeId AND br.food_pin IS NOT NULL`)
+      ).recordset.map((r) => r.food_pin)
+    );
+    pin = newFoodPin(taken);
+  }
+  await new sql.Request(transaction)
+    .input('id', sql.BigInt, bookingRoomId)
+    .input('foodPin', sql.NVarChar, pin)
+    .query(`UPDATE dbo.booking_rooms SET status = 'CHECKED_IN', actual_check_in_at = SYSDATETIMEOFFSET(), food_pin = @foodPin
+            WHERE id = @id`);
 }
 
 // bed_id holds the first bed the booking has, in any of its rooms, and
@@ -1042,7 +1105,7 @@ async function listBookings(lodgeId, { fromDate, toDate } = {}) {
   }
 
   const result = await request.query(`
-    SELECT b.id, b.booking_number, b.guest_name, b.guest_phone, b.num_guests, b.id_proof_type, b.id_proof_document,
+    SELECT b.id, b.booking_number, b.source, b.channel, b.external_booking_id, b.cm_booking_id, b.guest_name, b.guest_phone, b.num_guests, b.id_proof_type, b.id_proof_document,
            b.id_proof_number,
            b.check_in_date, b.check_out_date, b.status, b.total_price,
            b.actual_check_in_at, b.actual_check_out_at,
@@ -1079,6 +1142,11 @@ async function listBookings(lodgeId, { fromDate, toDate } = {}) {
   return result.recordset.map((row) => ({
     id: row.id,
     bookingNumber: row.booking_number ?? null,
+    source: row.source ?? 'DIRECT',
+    channel: row.channel ?? null,
+    // The platform's own numbers for this booking (what the OTA calls it).
+    externalBookingId: row.external_booking_id ?? null,
+    cmBookingId: row.cm_booking_id ?? null,
     guestName: row.guest_name,
     guestPhone: row.guest_phone,
     numGuests: row.num_guests,
@@ -1139,7 +1207,7 @@ async function getTapeChart(lodgeId, startDate, endDate) {
       -- One row per ROOM of a booking, not per booking: each room has its own
       -- dates and status, and the chart draws a strip per room. The id column
       -- is still the booking's, so every strip of one booking opens the same record.
-      SELECT b.id, b.booking_number, br.room_id, br.id AS booking_room_id, b.guest_name, b.guest_phone, b.id_proof_number,
+      SELECT b.id, b.booking_number, b.source, b.channel, b.external_booking_id, b.cm_booking_id, br.room_id, br.id AS booking_room_id, b.guest_name, b.guest_phone, b.id_proof_number,
              br.check_in_date, br.check_out_date, br.status, br.total_price,
              (SELECT COUNT(*) FROM dbo.booking_rooms x WHERE x.booking_id = b.id AND x.status <> 'CANCELLED') AS room_count,
              -- The beds this booking holds in THIS room (bed_id plus the
@@ -1225,6 +1293,10 @@ async function getTapeChart(lodgeId, startDate, endDate) {
     drafts,
     bookings: bookingsResult.recordset.map((b) => ({
       id: b.id,
+      source: b.source ?? 'DIRECT',
+      channel: b.channel ?? null,
+      externalBookingId: b.external_booking_id ?? null,
+      cmBookingId: b.cm_booking_id ?? null,
       roomId: b.room_id,
       bookingRoomId: b.booking_room_id,
       // How many rooms the booking holds, so a strip can say it is one of
@@ -1289,6 +1361,25 @@ function mapBooking(row, charges = [], guests = [], vehicles = [], extra = {}) {
   return {
     id: row.id,
     bookingNumber: row.booking_number ?? null,
+    // 'OTA' for a booking an online channel sent in; the list endpoints select
+    // columns by name and don't carry these yet.
+    source: row.source ?? 'DIRECT',
+    channel: row.channel ?? null,
+    externalBookingId: row.external_booking_id ?? null,
+    cmBookingId: row.cm_booking_id ?? null,
+    // What the OTA sent with the booking. Null on a desk booking.
+    specialRequests: row.special_requests ?? null,
+    payAtHotel: row.pah == null ? null : Boolean(row.pah),
+    otaCommission: row.ota_commission == null ? null : Number(row.ota_commission),
+    // What the guest already paid the OTA; the bill counts it as paid.
+    otaPrepaidAmount: row.ota_prepaid_amount == null ? null : Number(row.ota_prepaid_amount),
+    mealPlan: row.meal_plan ?? null,
+    guestEmail: row.guest_email ?? null,
+    guestAddress: row.guest_address ?? null,
+    otaBookedOn: row.ota_booked_on ?? null,
+    otaTax: row.ota_tax == null ? null : Number(row.ota_tax),
+    otaTcs: row.ota_tcs == null ? null : Number(row.ota_tcs),
+    otaTds: row.ota_tds == null ? null : Number(row.ota_tds),
     roomId: row.room_id,
     roomNumber: row.room_number,
     categoryName: row.category_name,
@@ -2111,6 +2202,35 @@ async function createBooking(lodgeId, userId, input) {
 
     const bookingId = insertResult.recordset[0].id;
 
+    // A booking an OTA sent in carries where it came from. Same transaction, so
+    // the unique (channel, external id) index rejects a duplicate delivery
+    // before anything of it is kept.
+    if (input.ota) {
+      await new sql.Request(transaction)
+        .input('id', sql.BigInt, bookingId)
+        .input('channel', sql.NVarChar(50), input.ota.channel)
+        .input('externalId', sql.NVarChar(100), input.ota.externalBookingId)
+        .input('cmId', sql.NVarChar(100), input.ota.cmBookingId ?? null)
+        .input('pah', sql.Bit, input.ota.pah ? 1 : 0)
+        .input('commission', sql.Decimal(10, 2), input.ota.commission ?? null)
+        .input('requests', sql.NVarChar(sql.MAX), input.ota.specialRequests ?? null)
+        // Prepaid on the OTA = the whole stay was already paid there.
+        .input('prepaid', sql.Decimal(10, 2), input.ota.pah ? null : totalPrice)
+        .input('mealPlan', sql.NVarChar(10), input.ota.mealPlan ?? null)
+        .input('email', sql.NVarChar(200), input.ota.guestEmail ?? null)
+        .input('address', sql.NVarChar(500), input.ota.guestAddress ?? null)
+        .input('bookedOn', sql.NVarChar(30), input.ota.bookedOn ?? null)
+        .input('tax', sql.Decimal(10, 2), input.ota.tax ?? null)
+        .input('tcs', sql.Decimal(10, 2), input.ota.tcs ?? null)
+        .input('tds', sql.Decimal(10, 2), input.ota.tds ?? null)
+        .query(`UPDATE dbo.bookings
+                SET source = 'OTA', channel = @channel, external_booking_id = @externalId, cm_booking_id = @cmId,
+                    pah = @pah, ota_commission = @commission, special_requests = @requests,
+                    ota_prepaid_amount = @prepaid, meal_plan = @mealPlan, guest_email = @email, guest_address = @address,
+                    ota_booked_on = @bookedOn, ota_tax = @tax, ota_tcs = @tcs, ota_tds = @tds
+                WHERE id = @id`);
+    }
+
     // Same transaction as the booking row itself: a customer-record write
     // failing here rolls the booking back too, consistent with everything
     // else in this function — there's no "booking saved but customer record
@@ -2153,6 +2273,9 @@ async function createBooking(lodgeId, userId, input) {
     }
 
     await transaction.commit();
+
+    // Stock changed: tell the channel manager (a no-op for a lodge without one).
+    void queueChannelPush(lodgeId, priced.rooms);
 
     if (!input.skipAdvanceReceipt) await autoIssueAdvanceReceipt(lodgeId, userId, bookingId, input);
 
@@ -2997,6 +3120,7 @@ async function updateBooking(lodgeId, bookingId, input, userId = null) {
     requested = currentRooms.map((r) => ({ bookingRoomId: Number(r.id), roomId: Number(r.room_id) }));
     const primary = requested[0];
     if (input.roomId != null) primary.roomId = input.roomId;
+    if (input.moveDate != null) primary.moveDate = input.moveDate;
     if (bedsGiven) primary.bedIds = flatBeds(input);
     if (input.basePriceOverride !== undefined) primary.basePriceOverride = input.basePriceOverride;
     if (input.switchableCharges != null) primary.switchableCharges = input.switchableCharges;
@@ -3088,6 +3212,7 @@ async function updateBooking(lodgeId, bookingId, input, userId = null) {
       checkOutDate,
       bedIds,
       moved,
+      otaNights: d.otaNights ?? null,
       // Absent leaves the agreed rate as it is — a save that only moves the
       // dates must not quietly re-price the stay at rack rate. Blank arrives as
       // null and puts it back on the category's own price.
@@ -3110,7 +3235,48 @@ async function updateBooking(lodgeId, bookingId, input, userId = null) {
             ? match.charges
             : [],
       extrasGiven: d.switchableCharges != null,
+      rateGiven: d.basePriceOverride !== undefined,
+      moveDate: d.moveDate ?? null,
+      // A guest already in the room being sent to another one: the nights spent
+      // so far were in the old room and must stay priced there.
+      splitFrom: match && !sameRoom && match.status === 'CHECKED_IN' ? match : null,
     };
+  }).flatMap((r) => {
+    const match = r.splitFrom;
+    if (!match) return [r];
+    const moveDate = r.moveDate ?? todayIsoIST();
+    if (moveDate >= r.checkOutDate) throw new ApiError('The move date must be before check-out.', 400);
+    // Moved on the arrival day: no night was spent in the old room, so the
+    // plain swap (whole stay at the new room's price) is the right answer.
+    if (moveDate <= toIsoDate(match.check_in_date)) return [r];
+    return [
+      // The nights already spent stay on the old room, priced as agreed, and
+      // that room is let go from the move date.
+      {
+        ...r,
+        roomId: Number(match.room_id),
+        checkOutDate: moveDate,
+        bedIds: match.beds,
+        moved: false,
+        closeNow: true,
+        extrasGiven: false,
+        switchableCharges: match.charges,
+        basePriceOverride: match.base_price_override != null ? Number(match.base_price_override) : null,
+        rateSnapshot: match.rate_snapshot != null ? Number(match.rate_snapshot) : null,
+      },
+      // The rest of the stay on the new room at its own category's rate, unless
+      // reception typed one for it.
+      {
+        ...r,
+        bookingRoomId: null,
+        checkInDate: moveDate,
+        moved: true,
+        afterMove: true,
+        rateSnapshot: null,
+        basePriceOverride: r.rateGiven ? r.basePriceOverride : null,
+        switchableCharges: r.extrasGiven ? r.switchableCharges : [],
+      },
+    ];
   });
 
   const removed = currentRooms.filter((r) => !matched.has(Number(r.id)));
@@ -3290,7 +3456,8 @@ async function updateBooking(lodgeId, bookingId, input, userId = null) {
 
     for (const room of priced.rooms) {
       if (room.bookingRoomId == null) {
-        await insertBookingRoom(transaction, lodgeId, bookingId, room);
+        const newId = await insertBookingRoom(transaction, lodgeId, bookingId, room);
+        if (room.afterMove) await startRoomStay(transaction, lodgeId, newId);
         continue;
       }
       await new sql.Request(transaction)
@@ -3322,6 +3489,13 @@ async function updateBooking(lodgeId, bookingId, input, userId = null) {
           WHERE id = @id
         `);
       await writeRoomCharges(transaction, room.bookingRoomId, room.switchableCharges);
+      if (room.closeNow) {
+        await new sql.Request(transaction).input('id', sql.BigInt, room.bookingRoomId).query(`
+          UPDATE dbo.booking_rooms
+          SET status = 'CHECKED_OUT', actual_check_out_at = SYSDATETIMEOFFSET(), food_pin = NULL
+          WHERE id = @id AND status = 'CHECKED_IN'
+        `);
+      }
     }
 
     // Full replace, not a diff — the same "delete then re-insert" shape
@@ -3385,6 +3559,11 @@ async function updateBooking(lodgeId, bookingId, input, userId = null) {
     }
 
     await transaction.commit();
+    // Both where the stay was and where it is now.
+    void queueChannelPush(lodgeId, [
+      ...currentRooms.map((r) => ({ checkInDate: toIsoDate(r.check_in_date), checkOutDate: toIsoDate(r.check_out_date) })),
+      ...resolved,
+    ]);
   } catch (err) {
     await transaction.rollback();
     throw err;
@@ -3459,7 +3638,7 @@ async function updateBooking(lodgeId, bookingId, input, userId = null) {
 async function cancelBooking(
   lodgeId,
   bookingId,
-  { reason = null, refundAmount = null, refundPaymentMethod = null, cancellationCharge = null, cancellationChargePaymentMethod = null } = {}
+  { reason = null, refundAmount = null, refundPaymentMethod = null, cancellationCharge = null, cancellationChargePaymentMethod = null, notify = true } = {}
 ) {
   const pool = await getPool();
   const refund = refundAmount != null ? round2(Number(refundAmount)) : null;
@@ -3535,6 +3714,7 @@ async function cancelBooking(
     throw new ApiError('Booking not found or cannot be cancelled.', 409);
   }
   const booking = await getBooking(lodgeId, bookingId);
+  void queueChannelPush(lodgeId, [booking]);
 
   // Undoes what createBooking() added to this guest's customer record — a
   // cancelled booking was never a stay, so it shouldn't keep counting as one.
@@ -3548,7 +3728,9 @@ async function cancelBooking(
   // the same response instead of only reaching the log. Still never throws —
   // notifyBookingCancelled catches everything itself — so a WhatsApp outage
   // cannot turn into an error for a cancellation that has already committed.
-  const whatsapp = await cancellationNotice.notifyBookingCancelled(lodgeId, booking);
+  // An OTA cancellation is the guest's own, made on the OTA; the lodge sends no
+  // notice of its own for it.
+  const whatsapp = notify ? await cancellationNotice.notifyBookingCancelled(lodgeId, booking) : null;
   return { ...booking, whatsapp };
 }
 

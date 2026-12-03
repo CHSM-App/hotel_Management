@@ -11,6 +11,7 @@ import HousekeepingPanel from './HousekeepingPanel';
 import LaundryPanel from './LaundryPanel';
 import BarSetup from './BarSetup';
 import { useOpenIssues } from './useOpenIssues';
+import { useOnlineAttention } from './useOnlineAttention';
 import { useCheckoutAlerts } from './useCheckoutAlerts';
 import { useCheckinAlerts } from './useCheckinAlerts';
 import { useWorkOrderAlerts } from './useWorkOrderAlerts';
@@ -676,6 +677,11 @@ export default function OwnerDashboard() {
   // now feeds both).
   const canSeeHousekeeping = visibleFeatures.some((f) => f.key === 'housekeeping');
   const { count: issueCount, issues: housekeepingIssues } = useOpenIssues(session?.token, canSeeHousekeeping);
+  // Online bookings the desk still has to place, or pushes to Aiosell that keep failing.
+  // Only for properties Vengurla Tech has switched online bookings on for.
+  const canSeeRooms = visibleFeatures.some((f) => f.key === 'rooms') && Boolean(me?.lodge?.settings?.channelManager);
+  const { count: onlineCount, pushFailing: onlinePushFailing } = useOnlineAttention(session?.token, canSeeRooms);
+  const onlineBadge = onlineCount + (onlinePushFailing ? 1 : 0);
 
   // Each alert category checks its own permission — a role sees only the
   // sections it can actually act on, not every category bundled behind one
@@ -837,6 +843,13 @@ export default function OwnerDashboard() {
               {linkCopied === 'copied' ? 'Copied!' : linkCopied === 'failed' ? 'Press Ctrl+C' : 'Copy public link'}
             </button>
           ) : null}
+          {me?.lodge?.settings?.aiIdScan && (
+            <span className="dash-topbar__link-copy" title="AI ID scan credit left (Claude tokens)">
+              <span className="ai-credit__long">AI scan credit: </span>
+              <span className="ai-credit__short">AI </span>
+              {Number(me.lodge.settings.aiScanRemaining || 0).toLocaleString()}
+            </span>
+          )}
           {canSeeStaffAlerts && <StaffAlertsBell alerts={staffAlerts} />}
           {me?.user ? (
             <ProfileMenu
@@ -949,6 +962,14 @@ export default function OwnerDashboard() {
                         <Icon name={feature.icon} />
                         <span className="dash-sidebar__item-label">{feature.title}</span>
                         {feature.soon && <span className="dash-sidebar__soon">Soon</span>}
+                        {feature.key === 'rooms' && onlineBadge > 0 && (
+                          <span
+                            className="dash-sidebar__count"
+                            aria-label={onlineCount > 0 ? `${onlineCount} online ${onlineCount === 1 ? 'booking needs' : 'bookings need'} attention` : 'Online prices are not reaching the booking sites'}
+                          >
+                            {onlineBadge}
+                          </span>
+                        )}
                         {feature.key === 'housekeeping' && issueCount > 0 && (
                           <span className="dash-sidebar__count" aria-label={`${issueCount} open ${issueCount === 1 ? 'issue' : 'issues'}`}>
                             {issueCount}
@@ -1016,7 +1037,7 @@ export default function OwnerDashboard() {
           {!error && me && (
             <>
               {activeFeature && activeFeature.key === 'rooms' && (
-                <RoomsAndRates />
+                <RoomsAndRates showOnline={Boolean(me.lodge.settings?.channelManager)} />
               )}
 
               {activeFeature && activeFeature.key === 'otherServices' && (
@@ -1172,7 +1193,7 @@ export default function OwnerDashboard() {
               {activeFeature && activeFeature.key === 'whatsappSettings' && (
                 <WhatsAppSettingsPanel
                   lodge={me?.lodge}
-                  onChange={(settings) => setMe((m) => ({ ...m, lodge: { ...m.lodge, settings } }))}
+                  onChange={(settings) => setMe((m) => ({ ...m, lodge: { ...m.lodge, settings: { ...m.lodge.settings, ...settings } } }))}
                 />
               )}
 

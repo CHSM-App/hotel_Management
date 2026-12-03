@@ -38,6 +38,8 @@ abstract class AssetsRepository {
 
   Future<CoveragePeriod> addCoverage(int assetId, Map<String, dynamic> body);
 
+  Future<CoveragePeriod> updateCoverage(int assetId, int periodId, Map<String, dynamic> body);
+
   Future<void> deleteCoverage(int assetId, int periodId);
 
   Future<List<WorkOrder>> workOrders({int? assetId, String? status});

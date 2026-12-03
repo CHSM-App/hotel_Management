@@ -77,6 +77,7 @@ import { ForeignGuestCard } from './FormC';
 import './chartSections.css';
 import './tapeChart.css';
 import './Bookings.css';
+import OtaBadge, { OtaChip, OtaRef } from './OtaBadge';
 
 const ID_PROOF_TYPES = ['AADHAAR', 'PAN', 'PASSPORT', 'DRIVING_LICENSE', 'VOTER_ID', 'OTHER'];
 // A deposit is handed over part cash, part UPI as often as a final bill is —
@@ -197,6 +198,9 @@ function searchFields(booking) {
     booking.guestPhone,
     booking.invoiceNumber,
     booking.bookingNumber,
+    // What the online platform calls this booking.
+    booking.externalBookingId,
+    booking.cmBookingId,
     booking.idProofNumber,
     ...(booking.coGuestNames || []),
     ...(booking.coGuestIdNumbers || []),
@@ -4029,6 +4033,8 @@ export default function Bookings({
           // separate blocks.
           const classes = ['tape-tile'];
           classes.push(TILE_CLASS[booking.status] || 'tape-tile--booked');
+          // One mark per stay, on its first night, rather than on every tile.
+          if (booking.source === 'OTA' && d === booking.checkInDate) classes.push('tape-tile--ota');
           if (d === booking.checkInDate) classes.push('tape-tile--start');
           // A stay that ended early stops where it stopped: the strip is capped
           // on its last occupied night, not on the checkout date it was sold
@@ -4097,7 +4103,9 @@ export default function Bookings({
               onMouseLeave={booking.roomCount > 1 ? hideTileHoverSoon : () => setHoverTile(null)}
               onBlur={() => setHoverTile(null)}
               aria-label={`${room.roomNumber} ${STATUS_LABEL[booking.status]} on ${formatDateLong(d)}`}
-            />
+            >
+              {classes.includes('tape-tile--ota') && <OtaChip channel={booking.channel} />}
+            </button>
           );
         })}
         {renderMonthDividers()}
@@ -4534,6 +4542,10 @@ export default function Bookings({
                 {TILE_STATUS_LABEL[hoverTile.booking.status] || 'Reserved'}
               </span>
               <strong>{hoverTile.booking.guestName}</strong>
+              <OtaBadge booking={hoverTile.booking} />
+              {hoverTile.booking.externalBookingId && (
+                <span className="tape-tooltip__meta">Ref {hoverTile.booking.externalBookingId}</span>
+              )}
               <span className="tape-tooltip__meta">
                 Room {hoverTile.room.roomNumber} · {hoverTile.room.categoryName}
               </span>
@@ -5921,6 +5933,7 @@ export default function Bookings({
                   <div className="stay-modal__identity">
                     <div className="stay-modal__name">
                       <h3 id="stayModalTitle">{bookingDetail.guestName}</h3>
+                      <OtaBadge booking={bookingDetail} />
                       <span className={`sdm-status sdm-status--${String(bookingDetail.status).toLowerCase()}`}>
                         {STATUS_LABEL[bookingDetail.status]}
                       </span>
@@ -5934,6 +5947,7 @@ export default function Bookings({
                         </>
                       )}
                     </p>
+                    <OtaRef booking={bookingDetail} withItinerary />
                   </div>
                   <button type="button" className="bookings-panel__close" onClick={closeDetail} aria-label="Close" title="Close">
                     ×

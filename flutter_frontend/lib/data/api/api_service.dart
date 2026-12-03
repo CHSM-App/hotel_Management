@@ -18,6 +18,7 @@ import '../../domain/models/enquiry.dart';
 import '../../domain/models/event_booking.dart';
 import '../../domain/models/accounts.dart';
 import '../../domain/models/payroll.dart';
+import '../../domain/models/channel_manager.dart';
 import '../../domain/models/expense.dart';
 import '../../domain/models/food_order.dart';
 import '../../domain/models/guest_match.dart';
@@ -2159,6 +2160,11 @@ class ApiService {
     return CoveragePeriod.fromJson(_map(res.data)['period'] as Map<String, dynamic>);
   }
 
+  Future<CoveragePeriod> updateAssetCoverage(int assetId, int periodId, Map<String, dynamic> body) async {
+    final res = await _dio.patch('/assets/$assetId/coverage/$periodId', data: body);
+    return CoveragePeriod.fromJson(_map(res.data)['period'] as Map<String, dynamic>);
+  }
+
   Future<void> deleteAssetCoverage(int assetId, int periodId) async {
     await _dio.delete('/assets/$assetId/coverage/$periodId');
   }
@@ -3136,6 +3142,48 @@ class ApiService {
   );
 
   Future<CreditMonth> creditMonth() async => CreditMonth.fromJson(_map((await _dio.get('/credit/reports/summary')).data));
+
+  // ── Online bookings (Aiosell): the owner's setup and what needs the desk ──
+
+  Future<ChannelState> channelState() async => ChannelState.fromJson(_map((await _dio.get('/channel')).data));
+
+  Future<ChannelAttentionCount> channelAttentionCount() async =>
+      ChannelAttentionCount.fromJson(_map((await _dio.get('/channel/attention-count')).data));
+
+  Future<ChannelState> setChannelEnabled(bool enabled) async =>
+      ChannelState.fromJson(_map((await _dio.put('/channel/connection', data: {'isEnabled': enabled})).data));
+
+  Future<ChannelState> saveChannelRoomMaps(List<ChannelRoomMap> maps) async => ChannelState.fromJson(
+    _map((await _dio.put('/channel/room-maps', data: {'maps': [for (final m in maps) m.toJson()]})).data),
+  );
+
+  /// Room types and rate plans as Aiosell has them, to fill the map from.
+  Future<List<ChannelRoomMap>> channelPropertyRooms() async {
+    final rooms = _map((await _dio.get('/channel/property-details')).data)['rooms'] as List? ?? const [];
+    return [
+      for (final r in rooms)
+        ChannelRoomMap(
+          roomCode: (r as Map)['roomCode']?.toString() ?? '',
+          rateplanCodes: ((r['rateplanCodes'] as List?) ?? const []).join(', '),
+        ),
+    ];
+  }
+
+  /// Tries an online booking again with what the platform sent. Returns whether it was placed.
+  Future<bool> retryChannelEvent(int id) async =>
+      _map((await _dio.post('/channel/events/$id/retry')).data)['placed'] == true;
+
+  Future<void> resolveChannelEvent(int id) async {
+    await _dio.post('/channel/events/$id/resolve');
+  }
+
+  Future<void> retryChannelPush() async {
+    await _dio.post('/channel/retry-push');
+  }
+
+  /// Asks Aiosell for bookings we may have missed. Returns { checked, added, cancelled, failed }.
+  Future<Map<String, dynamic>> reconcileChannel() async =>
+      Map<String, dynamic>.from(_map((await _dio.post('/channel/reconcile')).data)['counts'] as Map);
 
   /// Dio hands back `dynamic`; every one of these routes answers with an
   /// object. Narrowed in one place so no call site has to cast.

@@ -113,6 +113,16 @@ class TapeChartBooking {
   final String? status;
   final num? totalPrice;
 
+  /// 'OTA' for a booking an online platform sent in, else 'DIRECT'; [channel] is
+  /// the platform ('booking.com', 'goibibo'...) and the two ids are what that
+  /// platform calls the booking.
+  final String source;
+  final String? channel;
+  final String? externalBookingId;
+  final String? cmBookingId;
+
+  bool get isOta => source == 'OTA';
+
   const TapeChartBooking({
     required this.id,
     required this.roomId,
@@ -131,6 +141,10 @@ class TapeChartBooking {
     this.checkOutDate,
     this.status,
     this.totalPrice,
+    this.source = 'DIRECT',
+    this.channel,
+    this.externalBookingId,
+    this.cmBookingId,
   });
 
   factory TapeChartBooking.fromJson(Map<String, dynamic> json) =>
@@ -152,6 +166,10 @@ class TapeChartBooking {
         checkOutDate: asStringOrNull(json['checkOutDate']),
         status: asStringOrNull(json['status']),
         totalPrice: asNumOrNull(json['totalPrice']),
+        source: asStringOrNull(json['source']) ?? 'DIRECT',
+        channel: asStringOrNull(json['channel']),
+        externalBookingId: asStringOrNull(json['externalBookingId']),
+        cmBookingId: asStringOrNull(json['cmBookingId']),
       );
 
   static List<String> _stringList(dynamic value) =>
@@ -165,6 +183,8 @@ class TapeChartBooking {
     guestPhone,
     invoiceNumber,
     bookingNumber,
+    externalBookingId,
+    cmBookingId,
     idProofNumber,
     ...coGuestNames,
     ...coGuestIdNumbers,

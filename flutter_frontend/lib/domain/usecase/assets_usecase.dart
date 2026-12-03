@@ -48,6 +48,9 @@ class AssetsUsecase {
   Future<CoveragePeriod> addCoverage(int assetId, Map<String, dynamic> body) =>
       repository.addCoverage(assetId, body);
 
+  Future<CoveragePeriod> updateCoverage(int assetId, int periodId, Map<String, dynamic> body) =>
+      repository.updateCoverage(assetId, periodId, body);
+
   Future<void> deleteCoverage(int assetId, int periodId) =>
       repository.deleteCoverage(assetId, periodId);
 

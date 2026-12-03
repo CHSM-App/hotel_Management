@@ -38,6 +38,8 @@ const quotationsRoutes = require('./modules/quotations/quotations.routes');
 const syncRoutes = require('./modules/sync/sync.routes');
 const publicRoutes = require('./modules/public/public.routes');
 const billingIntegrationRoutes = require('./modules/billing/billingIntegration.routes');
+const aiosellRoutes = require('./modules/channelManager/channel.routes');
+const channelAdminRoutes = require('./modules/channelManager/channel.admin.routes');
 const { errorHandler } = require('./middleware/errorHandler');
 const { UPLOAD_DIR: ROOM_IMAGE_DIR } = require('./middleware/roomImageUpload');
 const { UPLOAD_DIR: MENU_IMAGE_DIR } = require('./middleware/menuImageUpload');
@@ -310,6 +312,8 @@ const API_ROUTES = [
   ['/sync', syncRoutes],
   ['/public', publicRoutes],
   ['/internal/billing', billingIntegrationRoutes],
+  ['/integrations/aiosell', aiosellRoutes],
+  ['/channel', channelAdminRoutes],
 ];
 
 for (const [prefix, router] of API_ROUTES) {

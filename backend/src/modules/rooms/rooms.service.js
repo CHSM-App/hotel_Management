@@ -737,14 +737,17 @@ async function setBedCount(lodgeId, roomId, targetCount) {
   return listBeds(lodgeId, roomId);
 }
 
+const { pushAfter } = require('../channelManager/channel.hooks');
+
 module.exports = {
   // Shared with bookings, which lists the same rooms on the booking form.
   parseBeds,
   listRooms,
-  createRooms,
-  updateRoom,
-  setRoomActive,
-  deleteRoom,
+  // Adding, editing, switching off or removing a room changes what can be sold online.
+  createRooms: pushAfter(createRooms),
+  updateRoom: pushAfter(updateRoom),
+  setRoomActive: pushAfter(setRoomActive),
+  deleteRoom: pushAfter(deleteRoom),
   addRoomImages,
   deleteRoomImage,
   computePrice,

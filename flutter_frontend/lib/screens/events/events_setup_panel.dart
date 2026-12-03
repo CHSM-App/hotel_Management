@@ -649,7 +649,6 @@ class _VenueDialog extends ConsumerStatefulWidget {
 class _VenueDialogState extends ConsumerState<_VenueDialog> {
   late final _name = TextEditingController(text: widget.venue?.name ?? '');
   late final _capacity = TextEditingController(text: widget.venue?.capacityPax?.toString() ?? '');
-  late final _charge = TextEditingController(text: widget.venue?.baseCharge == null ? '' : widget.venue!.baseCharge.toString());
   late final List<RoomImage> _existingPhotos = List.of(widget.venue?.images ?? const []);
   final List<XFile> _newPhotos = [];
   late final List<_RateDraft> _rates = [for (final r in widget.venue?.rates ?? const <VenueRate>[]) _RateDraft.from(r)];
@@ -661,7 +660,6 @@ class _VenueDialogState extends ConsumerState<_VenueDialog> {
   void dispose() {
     _name.dispose();
     _capacity.dispose();
-    _charge.dispose();
     for (final r in _rates) {
       r.dispose();
     }
@@ -698,6 +696,10 @@ class _VenueDialogState extends ConsumerState<_VenueDialog> {
       setState(() => _error = 'Enter a name for the venue.');
       return;
     }
+    if (_rates.isEmpty) {
+      setState(() => _error = 'Add at least one rate: per hour, per day, or a fixed block.');
+      return;
+    }
     final rates = <VenueRate>[];
     for (final draft in _rates) {
       final rate = draft.toRate();
@@ -710,7 +712,6 @@ class _VenueDialogState extends ConsumerState<_VenueDialog> {
     final formMap = <String, dynamic>{
       'name': _name.text.trim(),
       'capacityPax': _capacity.text.trim(),
-      'baseCharge': (num.tryParse(_charge.text.trim()) ?? 0).toString(),
       // The whole rate card, as one JSON field next to the photos.
       'rates': jsonEncode([for (final r in rates) r.toJson()]),
     };
@@ -748,17 +749,9 @@ class _VenueDialogState extends ConsumerState<_VenueDialog> {
           NeuField(controller: _name, label: 'Name', hint: 'Lotus Lawn', required: true, forceCapitalizeWords: true, dense: true),
           const SizedBox(height: AppTheme.s8),
           NeuField(controller: _capacity, label: 'Capacity (optional)', hint: '200', keyboardType: TextInputType.number, dense: true),
-          const SizedBox(height: AppTheme.s8),
-          NeuField(
-            controller: _charge,
-            label: _rates.isEmpty ? 'Hire charge (per day)' : 'Default hire charge (per day, used when no rate fits)',
-            hint: '25000',
-            keyboardType: TextInputType.number,
-            dense: true,
-          ),
           const SectionDivider(),
           const Text(
-            'RATES',
+            'RATES *',
             style: TextStyle(color: AppTheme.muted, fontSize: 12, fontWeight: FontWeight.w600, letterSpacing: 0.4),
           ),
           const SizedBox(height: 2),
@@ -928,7 +921,7 @@ class _AddonDialogState extends ConsumerState<_AddonDialog> {
 /// A rate card line being edited in the venue dialog.
 class _RateDraft {
   final int? id;
-  final TextEditingController label;
+  String label; // only an old hand-typed name; the server names new rates
   final TextEditingController amount;
   final TextEditingController hours;
   VenueRateType type;
@@ -936,14 +929,14 @@ class _RateDraft {
 
   _RateDraft()
     : id = null,
-      label = TextEditingController(),
+      label = '',
       amount = TextEditingController(),
       hours = TextEditingController(),
       type = VenueRateType.hour;
 
   _RateDraft.from(VenueRate r)
     : id = r.id,
-      label = TextEditingController(text: r.label),
+      label = r.label,
       amount = TextEditingController(text: _text(r.amount)),
       hours = TextEditingController(text: r.blockHours == null ? '' : _text(r.blockHours!)),
       type = r.type;
@@ -952,26 +945,20 @@ class _RateDraft {
 
   /// Null, with [problem] set, when the line is not fit to save.
   VenueRate? toRate() {
-    final name = label.text.trim();
-    if (name.isEmpty) {
-      problem = 'Name each rate, e.g. "4 hours only".';
-      return null;
-    }
     final price = num.tryParse(amount.text.trim());
     if (price == null || price < 0) {
-      problem = 'Enter a price for "$name".';
+      problem = 'Enter a price for each rate.';
       return null;
     }
     final blockHours = type == VenueRateType.block ? num.tryParse(hours.text.trim()) : null;
     if (type == VenueRateType.block && (blockHours == null || blockHours <= 0)) {
-      problem = 'Enter how many hours "$name" covers.';
+      problem = 'Enter how many hours each fixed block covers.';
       return null;
     }
-    return VenueRate(id: id, label: name, type: type, amount: price, blockHours: blockHours);
+    return VenueRate(id: id, label: label, type: type, amount: price, blockHours: blockHours);
   }
 
   void dispose() {
-    label.dispose();
     amount.dispose();
     hours.dispose();
   }
@@ -988,7 +975,6 @@ class _RateEditor extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final name = NeuField(controller: draft.label, label: 'Name', hint: '4 hours only', dense: true);
     final type = SegmentedButton<VenueRateType>(
       showSelectedIcon: false,
       style: const ButtonStyle(visualDensity: VisualDensity.compact),
@@ -996,6 +982,7 @@ class _RateEditor extends StatelessWidget {
       selected: {draft.type},
       onSelectionChanged: (picked) {
         draft.type = picked.first;
+        draft.label = '';
         onChanged();
       },
     );
@@ -1033,9 +1020,7 @@ class _RateEditor extends StatelessWidget {
             return Row(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
-                Expanded(flex: 3, child: name),
-                gap,
-                type,
+                Expanded(flex: 3, child: type),
                 gap,
                 Expanded(flex: 2, child: price),
                 if (hours != null) ...[gap, Expanded(child: hours)],
@@ -1048,10 +1033,8 @@ class _RateEditor extends StatelessWidget {
             children: [
               Row(
                 crossAxisAlignment: CrossAxisAlignment.end,
-                children: [Expanded(child: name), remove],
+                children: [Expanded(child: type), remove],
               ),
-              gap,
-              type,
               gap,
               Row(
                 children: [

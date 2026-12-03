@@ -82,4 +82,12 @@ async function deleteSeason(lodgeId, seasonId) {
   }
 }
 
-module.exports = { listSeasons, createSeason, updateSeason, deleteSeason };
+const { pushAfter } = require('../channelManager/channel.hooks');
+
+// A season changes the price on the nights it covers, so the online platforms are told.
+module.exports = {
+  listSeasons,
+  createSeason: pushAfter(createSeason),
+  updateSeason: pushAfter(updateSeason),
+  deleteSeason: pushAfter(deleteSeason),
+};

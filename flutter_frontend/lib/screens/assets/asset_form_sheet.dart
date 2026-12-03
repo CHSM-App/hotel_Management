@@ -95,7 +95,8 @@ class _AssetFormScreenState extends ConsumerState<AssetFormScreen> {
   late final _brand = TextEditingController(text: widget.asset?.brand ?? '');
   late final _model = TextEditingController(text: widget.asset?.model ?? '');
   late final _serialNumber = TextEditingController(text: widget.asset?.serialNumber ?? '');
-  late final _purchaseDate = TextEditingController(text: widget.asset?.purchaseDate ?? '');
+  // The API sends a full timestamp; the field holds the date only (yyyy-MM-dd).
+  late final _purchaseDate = TextEditingController(text: (widget.asset?.purchaseDate ?? '').split('T').first);
   late final _purchaseCost = TextEditingController(text: widget.asset?.purchaseCost?.toString() ?? '');
   // Forwarded onto the expense this purchase auto-generates — never stored
   // on the asset itself (see paymentMethodSchema in assets.schema.js), so
@@ -106,7 +107,7 @@ class _AssetFormScreenState extends ConsumerState<AssetFormScreen> {
   final _referenceNumber = TextEditingController();
   late final _floor = TextEditingController(text: widget.asset?.floor ?? '');
   late final _department = TextEditingController(text: widget.asset?.department ?? '');
-  late final _warrantyExpiry = TextEditingController(text: widget.asset?.warrantyExpiry ?? '');
+  late final _warrantyExpiry = TextEditingController(text: (widget.asset?.warrantyExpiry ?? '').split('T').first);
   late final _quantity = TextEditingController(text: widget.asset?.quantity?.toString() ?? '');
 
   final List<_BulkUnit> _units = [_BulkUnit()];

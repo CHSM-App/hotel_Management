@@ -4,22 +4,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../domain/models/income.dart';
 import '../../presentation/providers/view_model_provider.dart';
 import '../../widgets/format.dart';
-import '../../widgets/neu.dart';
 import '../theme.dart';
 import 'report_insights.dart';
+import 'report_kit.dart';
 import 'report_widgets.dart';
-
-/// Category donut slice colors, in assignment order — mirrors
-/// IncomeReportPanel.jsx's CATEGORY_COLORS (brand, accent, then four more
-/// fixed hues), reusing AppTheme's own tokens where one already fits.
-const _kCategoryColors = <Color>[
-  AppTheme.accent,
-  AppTheme.draft,
-  Color(0xFF2FA0A0),
-  AppTheme.checkout,
-  Color(0xFF7A5FD1),
-  Color(0xFF3A8FC7),
-];
 
 /// Reports > Other Income — mirrors IncomeReportPanel.jsx's read-only view
 /// over the full income history, filtered to [fromDate]/[toDate] — held by
@@ -43,9 +31,7 @@ class IncomeReportTab extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final async = ref.watch(reportsViewModelProvider).incomeReport;
 
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(AppTheme.s16, AppTheme.s4, AppTheme.s16, AppTheme.s32),
-      physics: const AlwaysScrollableScrollPhysics(),
+    return InsightPage(
       children: [
         switch (async) {
           null || AsyncLoading() => const ReportLoading(),
@@ -108,101 +94,49 @@ class _Loaded extends StatelessWidget {
     }
     final monthDates = [for (var m = 1; m <= 12; m++) '$year-${m.toString().padLeft(2, '0')}-01'];
 
-    final donutSlices = [
-      for (var i = 0; i < categoryEntries.length && i < 6; i++)
-        DonutSlice(
-          label: categoryEntries[i].key,
-          value: categoryEntries[i].value,
-          color: _kCategoryColors[i % _kCategoryColors.length],
-        ),
-    ];
-
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        StatGrid(
-          items: [
-            StatItem(label: 'Total income', value: formatPrice(total), accent: true),
-            StatItem(label: 'Received so far', value: formatPrice(received)),
-            StatItem(label: 'Outstanding', value: formatPrice(total - received)),
-            StatItem(label: 'Top category', value: topCategory?.key ?? '—'),
-          ],
-        ),
+        MetricGrid([
+          Metric(
+            label: 'Total income', value: formatPrice(total), icon: Icons.savings_rounded, hero: true, link: 'income',
+            current: comparison.current, prior: comparison.prior, riseIsBad: false,
+          ),
+          Metric(label: 'Received so far', value: formatPrice(received), icon: Icons.check_circle_rounded, color: AppTheme.vacant, link: 'acc-money'),
+          Metric(label: 'Outstanding', value: formatPrice(total - received), icon: Icons.hourglass_bottom_rounded, color: AppTheme.checkout, link: 'income'),
+          Metric(label: 'Top category', value: topCategory?.key ?? '—', icon: Icons.category_rounded, note: topCategory == null ? null : formatPrice(topCategory.value)),
+        ]),
         const SizedBox(height: AppTheme.s16),
+        if (income.isEmpty)
+          const Padding(padding: EdgeInsets.only(bottom: AppTheme.s16), child: Text('Nothing recorded for these dates.'))
+        else ...[
+          SplitRow(
+            main: ReportTrendChart(
+              title: 'Income by month, $year',
+              values: monthlyTotals,
+              firstLabel: formatShortDate(monthDates.first),
+              midLabel: formatShortDate(monthDates[5]),
+              lastLabel: formatShortDate(monthDates.last),
+              formatValue: formatPrice,
+            ),
+            side: PieCard(title: "Where it's coming from", link: 'income', entries: [for (final c in categoryEntries) (c.key, c.value)]),
+          ),
+          const SizedBox(height: AppTheme.s16),
+          ChartGrid([
+            BarsCard(title: 'Top categories', link: 'income', rows: [for (final c in categoryEntries.take(8)) (c.key, c.value)]),
+            if (payerEntries.isNotEmpty)
+              ReportRankList(
+                title: 'Top payers',
+                rows: [for (final v in payerEntries.take(8)) (v.key, '${v.value.$2} time${v.value.$2 == 1 ? '' : 's'}', formatPrice(v.value.$1))],
+              ),
+          ]),
+        ],
         ReportFindings([
           ...trendInsights(comparison, spending: false),
           if (total - received > 0)
             ReportInsight(tone: 'warn', title: '${formatPrice(total - received)} not received yet', body: 'Follow up with the payers.'),
         ]),
-        if (income.isNotEmpty) ...[
-          const SizedBox(height: AppTheme.s16),
-          ReportTrendChart(
-            title: 'Income by month, $year',
-            values: monthlyTotals,
-            firstLabel: formatShortDate(monthDates.first),
-            midLabel: formatShortDate(monthDates[5]),
-            lastLabel: formatShortDate(monthDates.last),
-            formatValue: formatPrice,
-          ),
-        ],
-        if (donutSlices.isNotEmpty) ...[
-          const SizedBox(height: AppTheme.s16),
-          ReportDonut(
-            title: "Where it's coming from",
-            slices: donutSlices,
-            centerLabel: formatPrice(total),
-            centerSub: 'Total',
-            formatValue: formatPrice,
-          ),
-        ],
-        if (categoryEntries.isNotEmpty) ...[
-          const SizedBox(height: AppTheme.s16),
-          ReportBarList(
-            title: 'Top categories',
-            rows: [for (final c in categoryEntries.take(8)) (c.key, c.value)],
-            formatValue: formatPrice,
-          ),
-        ],
-        if (payerEntries.isNotEmpty) ...[
-          const SizedBox(height: AppTheme.s16),
-          ReportRankList(
-            title: 'Top payers',
-            rows: [
-              for (final p in payerEntries.take(8))
-                (p.key, '${p.value.$2} entr${p.value.$2 == 1 ? 'y' : 'ies'}', formatPrice(p.value.$1)),
-            ],
-          ),
-        ],
-        const SizedBox(height: AppTheme.s16),
-        ReportDetails(
-          title: 'All income',
-          child: income.isEmpty
-              ? const NeuNotice(icon: Icons.savings_outlined, message: 'No income logged yet.')
-              : ReportDataTable(
-                  columns: const [
-                    ReportTableColumn('Date', width: 90),
-                    ReportTableColumn('Title', width: 140),
-                    ReportTableColumn('Category', width: 110),
-                    ReportTableColumn('Payer', width: 110),
-                    ReportTableColumn('Amount', width: 90, align: TextAlign.right),
-                    ReportTableColumn('Received', width: 90, align: TextAlign.right),
-                    ReportTableColumn('Status', width: 90),
-                  ],
-                  rows: [
-                    for (final e in income)
-                      [
-                        formatIsoDate(e.incomeDate),
-                        e.title,
-                        e.categoryName,
-                        e.payerName ?? '—',
-                        formatPrice(e.amount),
-                        e.amountReceived != null ? formatPrice(e.amountReceived) : '—',
-                        kIncomeStatusLabel[e.paymentStatus] ?? 'Received',
-                      ],
-                  ],
-                  totals: ['Total', '', '', '', formatPrice(total), formatPrice(received), ''],
-                ),
-        ),
+        const RegisterLinks(['income', 'acc-money']),
       ],
     );
   }

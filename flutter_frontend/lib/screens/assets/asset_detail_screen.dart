@@ -924,6 +924,10 @@ class _CoverageSection extends ConsumerWidget {
                 final saved = await showCoverageForm(context, assetId: asset.id, renewFrom: period);
                 if (saved == true) onChanged();
               },
+              onEdit: () async {
+                final saved = await showCoverageForm(context, assetId: asset.id, editing: period);
+                if (saved == true) onChanged();
+              },
               onDelete: () async {
                 final confirmed = await showDialog<bool>(
                   context: context,
@@ -952,9 +956,10 @@ class _CoverageCard extends StatelessWidget {
   final CoveragePeriod period;
   final bool isLatestOfType;
   final VoidCallback onRenew;
+  final VoidCallback onEdit;
   final VoidCallback onDelete;
 
-  const _CoverageCard({required this.period, required this.isLatestOfType, required this.onRenew, required this.onDelete});
+  const _CoverageCard({required this.period, required this.isLatestOfType, required this.onRenew, required this.onEdit, required this.onDelete});
 
   @override
   Widget build(BuildContext context) {
@@ -986,6 +991,12 @@ class _CoverageCard extends StatelessWidget {
               const SizedBox(width: AppTheme.s8),
               TextButton(
                 style: TextButton.styleFrom(padding: EdgeInsets.zero, minimumSize: Size.zero, tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+                onPressed: onEdit,
+                child: const Text('Edit', style: TextStyle(fontSize: 12.5)),
+              ),
+              const SizedBox(width: AppTheme.s8),
+              TextButton(
+                style: TextButton.styleFrom(padding: EdgeInsets.zero, minimumSize: Size.zero, tapTargetSize: MaterialTapTargetSize.shrinkWrap),
                 onPressed: onDelete,
                 child: const Text('Delete', style: TextStyle(fontSize: 12.5, color: AppTheme.danger)),
               ),
@@ -1014,28 +1025,31 @@ class _CoverageCard extends StatelessWidget {
 /// showAssetFormSheet, so it gets its own back gesture and full-height room
 /// for the form instead of being squeezed into an AlertDialog. Resolves to
 /// `true` once a period has been saved.
-Future<bool?> showCoverageForm(BuildContext context, {required int assetId, CoveragePeriod? renewFrom}) {
+Future<bool?> showCoverageForm(BuildContext context, {required int assetId, CoveragePeriod? renewFrom, CoveragePeriod? editing}) {
   return Navigator.of(context).push<bool>(
-    MaterialPageRoute(builder: (_) => _CoverageFormScreen(assetId: assetId, renewFrom: renewFrom)),
+    MaterialPageRoute(builder: (_) => _CoverageFormScreen(assetId: assetId, renewFrom: renewFrom, editing: editing)),
   );
 }
 
 class _CoverageFormScreen extends ConsumerStatefulWidget {
   final int assetId;
   final CoveragePeriod? renewFrom;
-  const _CoverageFormScreen({required this.assetId, this.renewFrom});
+  // Corrects this period in place (PATCH) instead of adding a new one.
+  final CoveragePeriod? editing;
+  const _CoverageFormScreen({required this.assetId, this.renewFrom, this.editing});
 
   @override
   ConsumerState<_CoverageFormScreen> createState() => _CoverageFormScreenState();
 }
 
 class _CoverageFormScreenState extends ConsumerState<_CoverageFormScreen> {
-  late String _type = widget.renewFrom?.coverageType ?? 'WARRANTY';
-  late int? _vendorId = widget.renewFrom?.vendorId;
-  late final _startDate = TextEditingController();
-  late final _endDate = TextEditingController();
-  late final _cost = TextEditingController();
-  late final _note = TextEditingController();
+  late String _type = widget.editing?.coverageType ?? widget.renewFrom?.coverageType ?? 'WARRANTY';
+  late int? _vendorId = widget.editing?.vendorId ?? widget.renewFrom?.vendorId;
+  late final _startDate = TextEditingController(text: _isoDay(widget.editing?.startDate));
+  late final _endDate = TextEditingController(text: _isoDay(widget.editing?.endDate));
+  late final _cost = TextEditingController(text: widget.editing?.cost?.toString() ?? '');
+  late final _note = TextEditingController(text: widget.editing?.coverageNote ?? '');
+  static String _isoDay(String? iso) => (iso == null || iso.length < 10) ? '' : iso.substring(0, 10);
   // Forwarded onto the expense a costed coverage period auto-generates —
   // never stored on the coverage row itself (see paymentMethodSchema in
   // assets.schema.js).
@@ -1096,7 +1110,8 @@ class _CoverageFormScreenState extends ConsumerState<_CoverageFormScreen> {
       });
       return;
     }
-    final ok = await ref.read(assetsViewModelProvider.notifier).addCoverage(widget.assetId, {
+    final vm = ref.read(assetsViewModelProvider.notifier);
+    final body = <String, dynamic>{
       'coverageType': _type,
       'vendorId': _vendorId,
       'startDate': _startDate.text.trim(),
@@ -1107,12 +1122,16 @@ class _CoverageFormScreenState extends ConsumerState<_CoverageFormScreen> {
       'amountPaid': _paymentStatus == 'PARTIAL' ? _amountPaid.text.trim() : '',
       'referenceNumber': _paymentStatus != 'PENDING' ? _referenceNumber.text.trim() : '',
       'coverageNote': _note.text.trim(),
-    });
+    };
+    final editing = widget.editing;
+    final ok = editing != null
+        ? await vm.updateCoverage(widget.assetId, editing.id, body)
+        : await vm.addCoverage(widget.assetId, body);
     if (!mounted) return;
     if (ok) {
       Navigator.pop(context, true);
     } else {
-      setState(() => _error = ref.read(assetsViewModelProvider).error ?? 'Could not add coverage.');
+      setState(() => _error = ref.read(assetsViewModelProvider).error ?? 'Could not save coverage.');
     }
   }
 
@@ -1130,7 +1149,7 @@ class _CoverageFormScreenState extends ConsumerState<_CoverageFormScreen> {
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(
-              renewing ? 'Renew coverage' : 'Add coverage',
+              widget.editing != null ? 'Edit coverage' : renewing ? 'Renew coverage' : 'Add coverage',
               overflow: TextOverflow.ellipsis,
               maxLines: 1,
             ),

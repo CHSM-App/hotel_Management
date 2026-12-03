@@ -14,6 +14,7 @@ import '../../widgets/desk_table.dart';
 import '../../widgets/page_kit.dart';
 import '../../widgets/neu.dart';
 import '../expenses/expense_form_screen.dart';
+import '../reports/report_links.dart';
 import '../theme.dart';
 import 'accounts_export.dart';
 import 'accounts_kit.dart';
@@ -74,6 +75,13 @@ class _LedgerPageState extends ConsumerState<LedgerPage> {
   void initState() {
     super.initState();
     _apply('This month');
+    // Reached from a report: start on the dates it was showing.
+    final range = ref.read(reportRangeProvider);
+    if (range != null) {
+      _from = DateTime.parse(range.from);
+      _to = DateTime.parse(range.to);
+      _preset = 'Custom';
+    }
   }
 
   @override
@@ -265,7 +273,9 @@ class _LedgerPageState extends ConsumerState<LedgerPage> {
     );
 
     return Scaffold(
-      backgroundColor: Colors.transparent,
+      // Embedded in the Accounts tab the shell paints behind it; opened from an
+      // overview card it is its own route, and a transparent one shows black.
+      backgroundColor: widget.embedded ? Colors.transparent : AppTheme.bg,
       appBar: widget.embedded ? null : AppBar(title: Text(widget.title)),
       // The same round "+" the Expenses list has, on every ledger.
       floatingActionButton: !_canAdd

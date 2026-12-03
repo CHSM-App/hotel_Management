@@ -3547,6 +3547,10 @@ IF OBJECT_ID('dbo.ai_scan_log', 'U') IS NULL
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'ix_ai_scan_log_lodge_created')
     EXEC('CREATE INDEX ix_ai_scan_log_lodge_created ON dbo.ai_scan_log (lodge_id, created_at)');
 
+-- AI scan credit in Claude tokens (200). Mirrors the migration.
+IF COL_LENGTH('dbo.lodge_settings', 'ai_scan_credits') IS NULL
+    EXEC('ALTER TABLE dbo.lodge_settings ADD ai_scan_credits BIGINT NOT NULL CONSTRAINT df_lodge_settings_ai_scan_credits DEFAULT 0');
+
 -- Bar module (163). Separate from the restaurant on purpose: own menu, orders,
 -- bills and stock, so no restaurant report (food-orders, GST, collections,
 -- P&L) ever sees a bar sale. Stock is kept only in ml; bottles are derived.
@@ -4424,4 +4428,144 @@ GO
 
 IF COL_LENGTH('dbo.food_order_items', 'stock_id') IS NULL
 ALTER TABLE dbo.food_order_items ADD stock_id BIGINT NULL;
+GO
+
+-- 197_channel_manager.sql
+--
+-- Aiosell channel manager, inbound side: OTA bookings arrive on a webhook and
+-- become ordinary bookings. A lodge's Aiosell hotel code maps to the lodge,
+-- each Aiosell room type maps to one of the lodge's room categories, and every
+-- delivery is logged (card data stripped) so a repeat is recognised.
+-- schema.sql carries the same change.
+
+IF OBJECT_ID('dbo.channel_connections', 'U') IS NULL
+CREATE TABLE dbo.channel_connections (
+    lodge_id      BIGINT NOT NULL PRIMARY KEY REFERENCES dbo.lodges(id),
+    hotel_code    NVARCHAR(100) NOT NULL,
+    is_enabled    BIT NOT NULL CONSTRAINT df_channel_connections_enabled DEFAULT 1,
+    last_sync_at  DATETIMEOFFSET NULL,
+    created_at    DATETIMEOFFSET NOT NULL CONSTRAINT df_channel_connections_created DEFAULT SYSDATETIMEOFFSET(),
+    CONSTRAINT uq_channel_connections_hotel_code UNIQUE (hotel_code)
+);
+GO
+
+IF OBJECT_ID('dbo.channel_room_maps', 'U') IS NULL
+CREATE TABLE dbo.channel_room_maps (
+    id                 BIGINT IDENTITY(1,1) PRIMARY KEY,
+    lodge_id           BIGINT NOT NULL REFERENCES dbo.lodges(id),
+    aiosell_room_code  NVARCHAR(100) NOT NULL,
+    category_id        BIGINT NOT NULL REFERENCES dbo.room_categories(id),
+    -- Comma-separated Aiosell rate plan codes this room type is sold under; the rate is pushed to each.
+    rateplan_codes     NVARCHAR(500) NULL,
+    CONSTRAINT uq_channel_room_maps UNIQUE (lodge_id, aiosell_room_code)
+);
+GO
+
+IF OBJECT_ID('dbo.channel_events', 'U') IS NULL
+CREATE TABLE dbo.channel_events (
+    id                   BIGINT IDENTITY(1,1) PRIMARY KEY,
+    lodge_id             BIGINT NULL REFERENCES dbo.lodges(id),
+    hotel_code           NVARCHAR(100) NULL,
+    channel              NVARCHAR(50) NULL,
+    external_booking_id  NVARCHAR(100) NULL,
+    action               NVARCHAR(20) NULL,
+    payload              NVARCHAR(MAX) NULL
+        CONSTRAINT ck_channel_events_payload CHECK (payload IS NULL OR ISJSON(payload) = 1),
+    status               NVARCHAR(20) NOT NULL
+        CONSTRAINT ck_channel_events_status CHECK (status IN ('APPLIED', 'IGNORED', 'FAILED', 'NEEDS_ATTENTION')),
+    message              NVARCHAR(500) NULL,
+    booking_id           BIGINT NULL REFERENCES dbo.bookings(id),
+    received_at          DATETIMEOFFSET NOT NULL CONSTRAINT df_channel_events_received DEFAULT SYSDATETIMEOFFSET()
+);
+GO
+
+-- Date ranges whose stock or price changed and still have to be pushed to Aiosell.
+IF OBJECT_ID('dbo.channel_push_queue', 'U') IS NULL
+CREATE TABLE dbo.channel_push_queue (
+    id          BIGINT IDENTITY(1,1) PRIMARY KEY,
+    lodge_id    BIGINT NOT NULL REFERENCES dbo.lodges(id),
+    date_from   DATE NOT NULL,
+    date_to     DATE NOT NULL,
+    created_at  DATETIMEOFFSET NOT NULL CONSTRAINT df_channel_push_queue_created DEFAULT SYSDATETIMEOFFSET()
+);
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'ix_channel_events_lodge_status' AND object_id = OBJECT_ID('dbo.channel_events'))
+CREATE INDEX ix_channel_events_lodge_status ON dbo.channel_events (lodge_id, status, id DESC);
+GO
+
+IF COL_LENGTH('dbo.bookings', 'source') IS NULL
+    EXEC('ALTER TABLE dbo.bookings ADD source NVARCHAR(10) NOT NULL CONSTRAINT df_bookings_source DEFAULT ''DIRECT''');
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = 'ck_bookings_source')
+    EXEC('ALTER TABLE dbo.bookings ADD CONSTRAINT ck_bookings_source CHECK (source IN (''DIRECT'', ''OTA''))');
+GO
+IF COL_LENGTH('dbo.bookings', 'channel') IS NULL
+    EXEC('ALTER TABLE dbo.bookings ADD channel NVARCHAR(50) NULL, external_booking_id NVARCHAR(100) NULL, cm_booking_id NVARCHAR(100) NULL, pah BIT NULL, ota_commission DECIMAL(10,2) NULL, special_requests NVARCHAR(MAX) NULL');
+GO
+
+-- One OTA booking id per channel per lodge: a duplicate delivery cannot make a second stay.
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'ux_bookings_external' AND object_id = OBJECT_ID('dbo.bookings'))
+    EXEC('CREATE UNIQUE INDEX ux_bookings_external ON dbo.bookings (lodge_id, channel, external_booking_id) WHERE external_booking_id IS NOT NULL');
+GO
+
+-- 198_ota_followups.sql
+--
+-- Follow-ups to the Aiosell channel manager (197):
+--   * bookings.ota_prepaid_amount: what the guest already paid the OTA, so the
+--     bill does not ask for it again. Not an advance: no receipt, not cash the
+--     lodge holds (the OTA pays the lodge later, less its commission).
+--   * channel_connections.last_error / last_error_at / last_error_count: why the
+--     last push to Aiosell failed, shown on the Online bookings tab.
+--   * channel_events can be marked RESOLVED once the desk has dealt with it.
+-- schema.sql carries the same change.
+
+IF COL_LENGTH('dbo.bookings', 'ota_prepaid_amount') IS NULL
+    EXEC('ALTER TABLE dbo.bookings ADD ota_prepaid_amount DECIMAL(10,2) NULL');
+GO
+
+IF COL_LENGTH('dbo.channel_connections', 'last_error') IS NULL
+    EXEC('ALTER TABLE dbo.channel_connections ADD last_error NVARCHAR(500) NULL, last_error_at DATETIMEOFFSET NULL, error_count INT NOT NULL CONSTRAINT df_channel_connections_errors DEFAULT 0');
+GO
+
+IF EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = 'ck_channel_events_status')
+    EXEC('ALTER TABLE dbo.channel_events DROP CONSTRAINT ck_channel_events_status');
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = 'ck_channel_events_status')
+    EXEC('ALTER TABLE dbo.channel_events ADD CONSTRAINT ck_channel_events_status CHECK (status IN (''APPLIED'', ''IGNORED'', ''FAILED'', ''NEEDS_ATTENTION'', ''RESOLVED''))');
+GO
+
+-- 199_channel_manager_switch.sql
+--
+-- Online bookings (Aiosell) become an add-on that Vengurla Tech switches on per
+-- property, like the AI ID scan: it lives in dbo.lodge_settings, OFF by default,
+-- so no existing lodge gets it until someone turns it on. A property that has
+-- it off is skipped by the webhook, the push and the catch-up. Turning it off
+-- keeps the connection, the room map and the history.
+-- schema.sql carries the same change.
+
+IF COL_LENGTH('dbo.lodge_settings', 'channel_manager') IS NULL
+    EXEC('ALTER TABLE dbo.lodge_settings ADD channel_manager BIT NOT NULL CONSTRAINT df_lodge_settings_channel_manager DEFAULT 0');
+GO
+
+-- A lodge that was already connected before this switch existed keeps working.
+INSERT INTO dbo.lodge_settings (lodge_id)
+SELECT c.lodge_id FROM dbo.channel_connections c
+WHERE NOT EXISTS (SELECT 1 FROM dbo.lodge_settings s WHERE s.lodge_id = c.lodge_id);
+GO
+UPDATE s SET channel_manager = 1
+FROM dbo.lodge_settings s JOIN dbo.channel_connections c ON c.lodge_id = s.lodge_id
+WHERE c.is_enabled = 1 AND s.channel_manager = 0;
+GO
+
+-- 201_ota_booking_details.sql
+--
+-- What an online platform sends with a booking that was being thrown away: the
+-- meal plan the rate plan carries (breakfast or not), the guest's email and
+-- address, when it was booked, and the tax figures the platform reported.
+-- Kept as sent. Nothing here is used to price or bill the stay.
+-- schema.sql carries the same change.
+
+IF COL_LENGTH('dbo.bookings', 'meal_plan') IS NULL
+    EXEC('ALTER TABLE dbo.bookings ADD meal_plan NVARCHAR(10) NULL, guest_email NVARCHAR(200) NULL, guest_address NVARCHAR(500) NULL, ota_booked_on NVARCHAR(30) NULL, ota_tax DECIMAL(10,2) NULL, ota_tcs DECIMAL(10,2) NULL, ota_tds DECIMAL(10,2) NULL');
 GO

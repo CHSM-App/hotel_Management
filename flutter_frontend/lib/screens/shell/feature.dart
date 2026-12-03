@@ -66,6 +66,7 @@ class Feature {
     'hasBar' => me.lodge.hasBar,
     'hasHousekeeping' => me.lodge.hasHousekeeping,
     'hasOtherServices' => me.lodge.hasOtherServices,
+    'channelManager' => me.lodge.channelManager,
     _ => true,
   };
 }
@@ -347,6 +348,15 @@ const kFeatures = <Feature>[
     icon: Icons.sell_rounded,
     permission: 'expenses.manage',
     capability: 'hasExpenses',
+    group: 'Accounts',
+  ),
+  // Online-platform bookings and their sales, for properties that take them.
+  Feature(
+    key: 'acc-online',
+    title: 'Indirect Sales',
+    icon: Icons.public_rounded,
+    permission: 'expenses.manage',
+    capability: 'channelManager',
     group: 'Accounts',
   ),
   // Expenses lives under Accounts: the list (add, edit, delete), a day-wise

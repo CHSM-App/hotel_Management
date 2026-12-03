@@ -63,7 +63,33 @@ async function run() {
   try {
     const r = () => new sql.Request(tx).input('lodgeId', sql.BigInt, lodgeId);
 
-    await r().query('UPDATE dbo.food_orders SET booking_id = NULL WHERE lodge_id = @lodgeId AND booking_id IS NOT NULL');
+    // Scopes: this lodge's bookings / event bookings / booking-linked invoices.
+    const BK = 'SELECT id FROM dbo.bookings WHERE lodge_id = @lodgeId';
+    const EV = 'SELECT id FROM dbo.event_bookings WHERE lodge_id = @lodgeId';
+    const INV = `SELECT id FROM dbo.invoices WHERE lodge_id = @lodgeId AND (booking_id IS NOT NULL OR event_booking_id IS NOT NULL)`;
+
+    // Nullable links on records that outlive the booking: detach, don't delete.
+    const detach = (table, col, scope) =>
+      r().query(`UPDATE dbo.${table} SET ${col} = NULL WHERE ${col} IN (${scope})`);
+    await detach('food_orders', 'booking_id', BK);
+    await detach('food_orders', 'invoice_id', INV);
+    await detach('food_orders', 'voided_invoice_id', INV);
+    await detach('laundry_orders', 'booking_id', BK);
+    await detach('service_usages', 'booking_id', BK);
+    await detach('service_usages', 'invoice_id', INV);
+    await detach('service_usages', 'voided_invoice_id', INV);
+    await detach('bar_orders', 'invoice_id', INV);
+    await detach('bar_orders', 'voided_invoice_id', INV);
+    await detach('lodge_enquiries', 'converted_booking_id', BK);
+    await detach('lodge_enquiries', 'converted_event_booking_id', EV);
+    await detach('credit_entries', 'invoice_id', INV);
+    await detach('acc_guest_payments', 'invoice_id', INV);
+
+    // Rows that only exist for a booking / invoice.
+    await r().query(`DELETE FROM dbo.feedback_requests WHERE booking_id IN (${BK}) OR event_booking_id IN (${EV})`);
+    await r().query(`DELETE FROM dbo.guest_foreign_details WHERE booking_id IN (${BK})`);
+    await r().query(`DELETE FROM dbo.room_settlements WHERE booking_id IN (${BK}) OR invoice_id IN (${INV})`);
+    await r().query(`DELETE FROM dbo.invoice_revisions WHERE invoice_id IN (${INV})`);
 
     await r().query(`DELETE bs FROM dbo.bill_shares bs
       JOIN dbo.invoices i ON i.id = bs.invoice_id

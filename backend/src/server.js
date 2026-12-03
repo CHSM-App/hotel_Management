@@ -27,6 +27,8 @@ const app = require('./app');
 const { getPool, closePool } = require('./config/connection');
 const { drift } = require('./config/migrations');
 const cron = require('node-cron');
+const channelSync = require('./modules/channelManager/channel.sync');
+const channelService = require('./modules/channelManager/channel.service');
 const { sendDueStayReminders } = require('./modules/bookings/stayReminders.service');
 const { sendDueFeedbackRequests } = require('./modules/bookings/feedbackRequests.service');
 const { sendDueBirthdayWishes } = require('./modules/customers/birthdayWishes.service');
@@ -121,6 +123,24 @@ cron.schedule(
   '0 */2 * * *',
   () => {
     sendDueFeedbackRequests().catch((err) => logger.error({ err }, 'Feedback request sweep failed'));
+  },
+  { timezone: 'Asia/Kolkata' }
+);
+
+// Aiosell channel manager: every minute, push whatever stock or price change
+// is waiting (a no-op when the queue is empty or Aiosell isn't configured), and
+// once a night re-queue a year ahead so a missed push heals itself.
+cron.schedule('* * * * *', () => {
+  channelSync.drainQueue().catch((err) => logger.error({ err }, 'Aiosell push sweep failed'));
+});
+// Every 3 hours, ask Aiosell for reservations we may have missed.
+cron.schedule('15 */3 * * *', () => {
+  channelService.reconcileAll().catch((err) => logger.error({ err }, 'Aiosell reconcile sweep failed'));
+});
+cron.schedule(
+  '30 3 * * *',
+  () => {
+    channelSync.queueFullResync().catch((err) => logger.error({ err }, 'Aiosell resync failed'));
   },
   { timezone: 'Asia/Kolkata' }
 );

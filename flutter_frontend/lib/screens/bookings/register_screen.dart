@@ -15,6 +15,7 @@ import 'id_proof_viewer_screen.dart';
 import 'take_booking_screen.dart';
 import '../../widgets/adaptive_grid.dart';
 import '../../widgets/h_scroll_table.dart';
+import '../../widgets/ota_widgets.dart';
 import '../../widgets/page_kit.dart';
 
 /// The guest register: every stay whose dates overlap a range, searchable and
@@ -268,6 +269,9 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
       if ((b.roomNumber ?? '').toLowerCase().contains(query)) return true;
       if ((b.invoiceNumber ?? '').toLowerCase().contains(query)) return true;
       if ((b.bookingNumber ?? '').toLowerCase().contains(query)) return true;
+      // What the online platform calls the booking.
+      if ((b.externalBookingId ?? '').toLowerCase().contains(query)) return true;
+      if ((b.cmBookingId ?? '').toLowerCase().contains(query)) return true;
       if ((b.guestPhone ?? '').contains(query)) return true;
       return b.coGuestNames.any((n) => n.toLowerCase().contains(query));
     }).toList();
@@ -1030,6 +1034,10 @@ Widget _bookingRow(BuildContext context, Booking b, VoidCallback onTap) {
                 w: FontWeight.w700,
               ),
             ),
+            if (b.isOta) ...[
+              const SizedBox(width: 6),
+              OtaPill(isOta: true, channel: b.channel),
+            ],
             if (b.hasIdProofDocument) _IdChip(booking: b),
           ],
         ),
@@ -1205,6 +1213,10 @@ class _RegisterCard extends StatelessWidget {
                               overflow: TextOverflow.ellipsis,
                             ),
                           ),
+                          if (b.isOta) ...[
+                            const SizedBox(width: 6),
+                            OtaPill(isOta: true, channel: b.channel),
+                          ],
                           if (b.hasIdProofDocument) _IdChip(booking: b),
                           const SizedBox(width: AppTheme.s8),
                           Container(

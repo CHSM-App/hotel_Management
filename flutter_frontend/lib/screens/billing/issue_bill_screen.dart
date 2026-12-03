@@ -10,6 +10,7 @@ import '../../widgets/extra_charges_editor.dart';
 import '../../widgets/format.dart';
 import '../../widgets/neu.dart';
 import '../../widgets/payment_row.dart';
+import '../../domain/models/ota_channel.dart';
 import '../theme.dart';
 import 'bill_credit_section.dart';
 import 'bill_receipt_screen.dart';
@@ -333,12 +334,17 @@ class _Body extends ConsumerWidget {
                       strong: true,
                     ),
 
-                    if (preview.advancePaid > 0)
+                    if (preview.otaPrepaidAmount > 0)
+                      _Row(
+                        label: 'Paid via ${channelInfo(preview.otaChannel).name} (prepaid)',
+                        value: -preview.otaPrepaidAmount,
+                      ),
+                    if (preview.advancePaid - preview.otaPrepaidAmount > 0)
                       _Row(
                         label: preview.advanceReceiptNumbers == null
                             ? 'Less advance'
                             : 'Less advance (Rec. ${preview.advanceReceiptNumbers})',
-                        value: -preview.advancePaid,
+                        value: -(preview.advancePaid - preview.otaPrepaidAmount),
                       ),
 
                     const SizedBox(height: AppTheme.s8),

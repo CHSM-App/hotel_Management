@@ -124,6 +124,12 @@ class Lodge {
   /// Support-enabled: the booking form may read ID cards with AI.
   final bool aiIdScan;
 
+  /// AI ID scan credit left, in Claude tokens (0 when the scan is off).
+  final int aiScanRemaining;
+
+  /// Online bookings (Aiosell) switched on for this property by Vengurla Tech.
+  final bool channelManager;
+
   const Lodge({
     required this.id,
     required this.name,
@@ -160,6 +166,8 @@ class Lodge {
     this.canEditBilledStays = false,
     this.canAddPastBookings = false,
     this.aiIdScan = false,
+    this.aiScanRemaining = 0,
+    this.channelManager = false,
   });
 
   factory Lodge.fromJson(Map<String, dynamic> json) => Lodge(
@@ -198,6 +206,10 @@ class Lodge {
     canEditBilledStays: asBool(json['canEditBilledStays']),
     canAddPastBookings: asBool(json['canAddPastBookings']),
     aiIdScan: json['settings'] is Map && asBool((json['settings'] as Map)['aiIdScan']),
+    aiScanRemaining: json['settings'] is Map
+        ? (((json['settings'] as Map)['aiScanRemaining'] as num?)?.toInt() ?? 0)
+        : 0,
+    channelManager: json['settings'] is Map && asBool((json['settings'] as Map)['channelManager']),
   );
 }
 

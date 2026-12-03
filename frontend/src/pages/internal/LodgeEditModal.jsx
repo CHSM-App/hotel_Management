@@ -84,7 +84,11 @@ function formFromLodge(lodge, owner) {
       waAutoBill: lodge.settings?.waAutoBill ?? true,
       waAutoReceipt: lodge.settings?.waAutoReceipt ?? false,
       aiIdScan: lodge.settings?.aiIdScan ?? false,
+      aiScanBalance: lodge.settings?.aiScanRemaining ?? 0,
+      channelManager: lodge.settings?.channelManager ?? false,
     },
+    // The property's Aiosell hotel code (online bookings). Only shown while the switch is on.
+    aiosellHotelCode: lodge.aiosellHotelCode ?? '',
     isActive: !!lodge.is_active,
     showLogoOnReceipt: !!lodge.show_logo_on_receipt,
     ownerName: owner?.name ?? '',
@@ -213,6 +217,7 @@ export default function LodgeEditModal({ lodge, owner, stats, onSaved, onClose }
         hasHousekeeping: form.hasRooms || form.hasEvents ? form.hasHousekeeping : false,
         hasLaundry: form.hasRooms || form.hasEvents ? form.hasLaundry : false,
         gstin: form.isGstRegistered ? form.gstin : '',
+        settings: { ...form.settings, aiScanBalance: Math.max(0, Math.floor(Number(form.settings.aiScanBalance) || 0)) },
       };
       // No OWNER login exists on this property yet (possible right after a
       // registration that skipped it) — omit rather than send blanks the
@@ -544,6 +549,41 @@ export default function LodgeEditModal({ lodge, owner, stats, onSaved, onClose }
             checked={form.settings.aiIdScan}
             onChange={updateSetting('aiIdScan')}
           />
+          {form.settings.aiIdScan && (
+            <div className="field">
+              <label htmlFor="edit-ai-scan-credits">AI scan credit balance (Claude tokens)</label>
+              <input
+                id="edit-ai-scan-credits"
+                type="number"
+                min="0"
+                step="1000"
+                value={form.settings.aiScanBalance}
+                onChange={(e) => setForm((f) => ({ ...f, settings: { ...f.settings, aiScanBalance: e.target.value } }))}
+              />
+              <small>
+                Enter the balance the hotel should have left. Used so far:{' '}
+                {(lodge.settings?.aiScanUsed ?? 0).toLocaleString()} tokens. Scans stop at 0.
+              </small>
+            </div>
+          )}
+          <Check
+            id="edit-channel-manager"
+            label="Online bookings (Aiosell)"
+            note="Bookings from Booking.com, MakeMyTrip, Agoda and other sites arrive in the property automatically, and its free rooms and prices are sent back. Switch it on only for properties that have signed up with Aiosell; the tab stays hidden from the owner until then."
+            checked={form.settings.channelManager}
+            onChange={updateSetting('channelManager')}
+          />
+          {form.settings.channelManager && (
+            <div className="field">
+              <label htmlFor="edit-aiosell-hotel-code">Aiosell hotel code</label>
+              <input
+                id="edit-aiosell-hotel-code"
+                value={form.aiosellHotelCode}
+                onChange={(e) => setForm((f) => ({ ...f, aiosellHotelCode: e.target.value }))}
+              />
+              <small>The code Aiosell gave this property. Every booking they send carries it. Only you can change it.</small>
+            </div>
+          )}
           {WA_MESSAGES.map(({ key, title, note }) => (
             <Check
               key={key}

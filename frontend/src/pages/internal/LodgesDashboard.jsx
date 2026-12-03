@@ -63,6 +63,7 @@ const COLUMNS = [
   { key: 'type', label: 'Type', get: (l) => describeType(l) },
   { key: 'checkin_mode', label: 'Check-in', get: (l) => (l.has_rooms ? CHECKIN_LABEL[l.checkin_mode] || l.checkin_mode : '') },
   { key: 'is_gst_registered', label: 'GST', get: (l) => (l.is_gst_registered ? 1 : 0) },
+  { key: 'ai_scan_remaining', label: 'AI scan credit', get: (l) => (l.ai_id_scan ? Number(l.ai_scan_remaining) : -1) },
   { key: 'created_at', label: 'Onboarded on', get: (l) => l.created_at },
 ];
 
@@ -415,6 +416,15 @@ export default function LodgesDashboard() {
                         <span className={`badge ${lodge.is_gst_registered ? 'badge--on' : 'badge--off'}`}>
                           {lodge.is_gst_registered ? 'Registered' : 'Non-GST'}
                         </span>
+                      </td>
+                      <td className="dash-col-secondary">
+                        {lodge.ai_id_scan ? (
+                          <span className={`badge ${Number(lodge.ai_scan_remaining) > 0 ? 'badge--on' : 'badge--inactive'}`}>
+                            {Number(lodge.ai_scan_remaining).toLocaleString()} tokens
+                          </span>
+                        ) : (
+                          '—'
+                        )}
                       </td>
                       <td className="dash-col-secondary">{formatDate(lodge.created_at)}</td>
                       <td className="dash-table__actions">

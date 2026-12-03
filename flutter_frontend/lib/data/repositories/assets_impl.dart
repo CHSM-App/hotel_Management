@@ -66,6 +66,10 @@ class AssetsImpl implements AssetsRepository {
       api.addAssetCoverage(assetId, body);
 
   @override
+  Future<CoveragePeriod> updateCoverage(int assetId, int periodId, Map<String, dynamic> body) =>
+      api.updateAssetCoverage(assetId, periodId, body);
+
+  @override
   Future<void> deleteCoverage(int assetId, int periodId) =>
       api.deleteAssetCoverage(assetId, periodId);
 

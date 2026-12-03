@@ -51,12 +51,12 @@ test('the advance line shows the advance, and only prints when there was one', (
   // come back is advance + balance_collected, pinned by the test above — this
   // one only holds the line to advancePaid alone.
   assert.ok(
-    src.includes('invoice.advancePaid > 0 &&'),
-    'the advance line is no longer guarded on advancePaid > 0'
+    src.includes('deskAdvance(invoice) > 0 &&'),
+    'the advance line is no longer guarded on the advance the desk took'
   );
   assert.ok(
-    src.includes('value={invoice.advancePaid}'),
-    'the advance line no longer renders advancePaid as its value'
+    src.includes('value={deskAdvance(invoice)}') && src.includes('invoice.advancePaid - (invoice.otaPrepaidAmount || 0)'),
+    'the advance line is no longer advancePaid less what the guest prepaid the online platform'
   );
 });
 

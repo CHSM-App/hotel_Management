@@ -46,6 +46,13 @@ test('no more guests than photos', () => {
   assert.strictEqual(normalizeScan({ guests: [good, good, good] }, 2).length, 2);
 });
 
+test('the scan is blocked once used tokens reach the credit', () => {
+  const src = require('fs').readFileSync(require.resolve('../src/modules/bookings/idScan.service'), 'utf8');
+  assert.match(src, /getAiScanUsed\(pool, lodgeId\)\) >= settings\.aiScanCredits/);
+  assert.doesNotMatch(src, /AI_SCAN_MONTHLY_CAP/);
+  assert.match(src, /Insufficient AI scan credits/);
+});
+
 test('answers 503 without an API key', async () => {
   const saved = process.env.ANTHROPIC_API_KEY;
   delete process.env.ANTHROPIC_API_KEY;

@@ -386,6 +386,7 @@ class _WorkOrderFormScreenState extends ConsumerState<_WorkOrderFormScreen> {
   late String _issueType = widget.workOrder?.issueType ?? 'BREAKDOWN';
   late String _status = widget.workOrder?.status ?? 'OPEN';
   late int? _vendorId = widget.workOrder?.vendorId;
+  late bool _isWarrantyClaim = widget.workOrder?.isWarrantyClaim ?? false;
   late final _description = TextEditingController(text: widget.workOrder?.description ?? '');
   late final _assignedTo = TextEditingController(text: widget.workOrder?.assignedToName ?? '');
   late final _partsCost = TextEditingController(text: widget.workOrder?.partsCost?.toString() ?? '');
@@ -481,6 +482,7 @@ class _WorkOrderFormScreenState extends ConsumerState<_WorkOrderFormScreen> {
         'amountPaid': _paymentStatus == 'PARTIAL' ? _amountPaid.text.trim() : '',
         'referenceNumber': _paymentStatus != 'PENDING' ? _referenceNumber.text.trim() : '',
         'resolutionNote': _resolutionNote.text.trim(),
+        'isWarrantyClaim': _isWarrantyClaim,
       });
     } else if (_bulk) {
       ok = await vm.saveWorkOrdersBulk({
@@ -837,6 +839,14 @@ class _WorkOrderFormScreenState extends ConsumerState<_WorkOrderFormScreen> {
                       const SizedBox(height: AppTheme.s8),
                       NeuField(dense: true, controller: _amountPaid, label: 'Amount paid so far', keyboardType: TextInputType.number),
                     ],
+                    const SizedBox(height: AppTheme.s8),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      title: const Text('This repair is a warranty claim', style: TextStyle(fontSize: 13.5)),
+                      value: _isWarrantyClaim,
+                      onChanged: (v) => setState(() => _isWarrantyClaim = v),
+                    ),
                     const SizedBox(height: AppTheme.s8),
                     NeuField(dense: true, controller: _resolutionNote, label: 'Resolution note (optional)', maxLength: 400),
                   ],

@@ -1,6 +1,6 @@
 const sharp = require('sharp');
 const { getPool, sql } = require('../../config/connection');
-const { getSettings } = require('../../config/lodgeSettings');
+const { getSettings, getAiScanUsed } = require('../../config/lodgeSettings');
 const { logger } = require('../../config/logger');
 const { ApiError } = require('../../middleware/errorHandler');
 const { ID_PROOF_TYPES } = require('./bookings.schema');
@@ -63,18 +63,6 @@ function normalizeScan(raw, imageCount) {
   });
 }
 
-async function monthlyUsage(pool, lodgeId) {
-  const { recordset } = await pool
-    .request()
-    .input('lodgeId', sql.BigInt, lodgeId)
-    .query(`
-      SELECT ISNULL(SUM(image_count), 0) AS n FROM dbo.ai_scan_log
-      WHERE lodge_id = @lodgeId AND status = 'OK'
-        AND created_at >= DATEFROMPARTS(YEAR(SYSDATETIMEOFFSET()), MONTH(SYSDATETIMEOFFSET()), 1)
-    `);
-  return recordset[0].n;
-}
-
 async function logScan(pool, lodgeId, userId, imageCount, usage, status) {
   try {
     await pool
@@ -97,14 +85,16 @@ async function scanIds({ lodgeId, userId, files }) {
   const apiKey = process.env.ANTHROPIC_API_KEY;
   if (!apiKey) throw new ApiError('AI scan is not set up on the server.', 503);
   if (!files.length) throw new ApiError('Choose at least one ID photo.', 400);
-  if (!(await getSettings(lodgeId)).aiIdScan) {
+  const settings = await getSettings(lodgeId);
+  if (!settings.aiIdScan) {
     throw new ApiError('AI ID scan is not enabled for this property.', 403);
   }
 
   const pool = await getPool();
-  const cap = Number(process.env.AI_SCAN_MONTHLY_CAP) || 300;
-  if ((await monthlyUsage(pool, lodgeId)) + files.length > cap) {
-    throw new ApiError('This month’s AI scan limit is reached. Please enter the IDs by hand.', 429);
+  // Credit is in Claude tokens. A scan's cost is only known after the call, so
+  // the last scan may overshoot a little; every scan after it is blocked.
+  if ((await getAiScanUsed(pool, lodgeId)) >= settings.aiScanCredits) {
+    throw new ApiError('Insufficient AI scan credits. Please ask VengurlaTech to add credits, or enter the IDs by hand.', 429);
   }
 
   // Smaller images = fewer tokens; 1568px is where Claude stops downscaling.

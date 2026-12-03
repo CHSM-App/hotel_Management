@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/constant.dart';
 import '../../domain/models/me.dart';
+import '../../presentation/providers/channel_provider.dart';
 import '../theme.dart';
 import 'feature.dart';
 
@@ -223,12 +225,21 @@ class _SidebarNavState extends State<_SidebarNav> {
 
   Widget _item(Feature f) => KeyedSubtree(
     key: _keyFor(f.key),
-    child: _SidebarItem(
-      feature: f,
-      selected: f.key == widget.activeKey,
-      collapsed: widget.collapsed,
-      badgeCount: f.key == 'housekeeping' ? widget.issueCount : 0,
-      onTap: () => widget.onSelect(f.key),
+    // Rooms & Rates carries the red count of online bookings that need the desk
+    // (zero for a hotel without online bookings), read here so it needs no
+    // plumbing through the shell.
+    child: Consumer(
+      builder: (context, ref, _) => _SidebarItem(
+        feature: f,
+        selected: f.key == widget.activeKey,
+        collapsed: widget.collapsed,
+        badgeCount: f.key == 'housekeeping'
+            ? widget.issueCount
+            : f.key == 'rooms'
+            ? ref.watch(onlineBadgeProvider)
+            : 0,
+        onTap: () => widget.onSelect(f.key),
+      ),
     ),
   );
 

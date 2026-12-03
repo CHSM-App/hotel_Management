@@ -3,6 +3,7 @@ import { amountInWords } from './numberToWords';
 import { API_BASE } from '../../lib/api';
 import { roomSections } from './multiRoom';
 import { formatHeadCount } from './stayFormat';
+import { channelInfo } from './otaChannels';
 import './BillDocument.css';
 
 const DOCUMENT_LABEL = {
@@ -127,6 +128,12 @@ const SAC_VENUE = '997212';
 // heading rather than on every row. formatPrice is right for the app — a rate
 // card reads better as "₹1,300" than "₹1,300.00" — but a bill that mixes
 // "₹5,200" and "₹117.51" in one column looks like it was assembled by hand.
+// The advance the desk took: what is held against the bill, less what the guest
+// already paid the online platform (printed on its own line).
+function deskAdvance(invoice) {
+  return Math.round((invoice.advancePaid - (invoice.otaPrepaidAmount || 0)) * 100) / 100;
+}
+
 function amt(value) {
   const n = Number(value) || 0;
   const sign = n < 0 ? '-' : '';
@@ -623,10 +630,16 @@ const BillDocument = forwardRef(function BillDocument({ invoice }, ref) {
             <span>G. Total</span>
             <span className="bill-doc__amt">{amt(invoice.totalAmount)}</span>
           </div>
-          {invoice.advancePaid > 0 && (
+          {invoice.otaPrepaidAmount > 0 && (
+            <div className="bill-doc__totals-line">
+              <span>Paid via {channelInfo(invoice.otaChannel).name} (prepaid)</span>
+              <span className="bill-doc__amt">{amt(invoice.otaPrepaidAmount)}</span>
+            </div>
+          )}
+          {deskAdvance(invoice) > 0 && (
             <div className="bill-doc__totals-line">
               <span>Advance{invoice.advanceReceiptNumbers ? ` (Rec. No. ${invoice.advanceReceiptNumbers})` : ''}</span>
-              <span className="bill-doc__amt">{amt(invoice.advancePaid)}</span>
+              <span className="bill-doc__amt">{amt(deskAdvance(invoice))}</span>
             </div>
           )}
           {invoice.balanceCollected > 0 && (
@@ -1386,14 +1399,17 @@ const BillDocument = forwardRef(function BillDocument({ invoice, lang = 'en' }, 
           )}
           {invoice.roundOff !== 0 && <Money label={T.roundOff} value={invoice.roundOff} />}
           <Money label={T.grandTotal} value={invoice.totalAmount} strong rule />
-          {invoice.advancePaid > 0 && (
+          {invoice.otaPrepaidAmount > 0 && (
+            <Money label={`Paid via ${channelInfo(invoice.otaChannel).name} (prepaid)`} value={invoice.otaPrepaidAmount} />
+          )}
+          {deskAdvance(invoice) > 0 && (
             <Money
               label={
                 invoice.advanceReceiptNumbers
                   ? `${T.lessAdvance} (${T.recNo} ${invoice.advanceReceiptNumbers})`
                   : T.lessAdvance
               }
-              value={invoice.advancePaid}
+              value={deskAdvance(invoice)}
             />
           )}
           <Money

@@ -4,6 +4,7 @@ import 'bar.dart';
 import 'invoice.dart';
 import 'lodge_service.dart';
 import 'me.dart';
+import 'ota_channel.dart';
 
 /// A thermal receipt as plain lines, independent of how it is drawn: the same
 /// document becomes ESC/POS text for a printer, a bordered picture, or a narrow
@@ -285,7 +286,8 @@ class ReceiptDocs {
         RNote('incl. SGST ${_rs(sgst)}'),
       ],
       RRow('TOTAL:', _rs(inv.totalAmount), bold: true, big: true),
-      if (inv.advancePaid > 0) RRow('Advance paid:', _rs(inv.advancePaid)),
+      if (inv.otaPrepaidAmount > 0) RRow('Paid via ${channelInfo(inv.otaChannel).name}:', _rs(inv.otaPrepaidAmount)),
+      if (inv.advancePaid - inv.otaPrepaidAmount > 0) RRow('Advance paid:', _rs(inv.advancePaid - inv.otaPrepaidAmount)),
       ..._payments([for (final p in inv.paymentLines) (method: p.method, amount: p.amount, reference: p.reference)], inv.totalAmount),
       if (inv.creditAmount > 0) ...[
         RRow('ON CREDIT:', _rs(inv.creditAmount), bold: true),

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../domain/models/tape_chart.dart';
 import '../../widgets/format.dart';
+import '../../widgets/ota_widgets.dart';
 import '../theme.dart';
 import 'booking_actions.dart';
 
@@ -111,6 +112,22 @@ class _QuickPeekSheet extends StatelessWidget {
                   fontWeight: FontWeight.w700,
                 ),
               ),
+              if (tapped.isOta) ...[
+                const SizedBox(height: 4),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    OtaPill(isOta: true, channel: tapped.channel),
+                    if ((tapped.externalBookingId ?? '').isNotEmpty)
+                      Text(
+                        'Ref ${tapped.externalBookingId}',
+                        style: const TextStyle(color: AppTheme.muted, fontSize: 12),
+                      ),
+                  ],
+                ),
+              ],
               const SizedBox(height: 2),
               Text(
                 'Room ${room?.roomNumber ?? tapped.roomId}'

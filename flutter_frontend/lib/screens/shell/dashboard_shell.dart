@@ -23,16 +23,19 @@ import '../customers/customers_screen.dart';
 import '../events/events_screen.dart';
 import '../accounts/accounts_home.dart';
 import '../accounts/ledger_page.dart';
+import '../accounts/online_sales_page.dart';
 import '../accounts/payroll_screen.dart';
 import '../expenses/expenses_screen.dart';
 import '../enquiries/enquiries_screen.dart';
 import '../food/food_billing_screen.dart';
 import '../food/menu_setup_screen.dart';
+import '../../presentation/providers/channel_provider.dart';
 import '../housekeeping/housekeeping_screen.dart';
 import '../income/income_screen.dart';
 import '../laundry/laundry_screen.dart';
 import '../placeholder_screen.dart';
 import '../profile/profile_screen.dart';
+import '../reports/report_links.dart';
 import '../reports/reports_screen.dart';
 import '../rooms/rooms_rates_screen.dart';
 import '../services/services_screen.dart';
@@ -108,6 +111,11 @@ class _DashboardShellState extends ConsumerState<DashboardShell> {
   Timer? _issueCountTimer;
   bool _issuePollingStarted = false;
 
+  // Online bookings that need the desk: a count on Rooms & Rates, polled every
+  // minute, only for a property that has online bookings switched on.
+  Timer? _onlineTimer;
+  bool _onlinePollingStarted = false;
+
   // The staff alerts bell's own polling — started once, the same way the
   // housekeeping badge's timer above is, right after `me` first loads.
   bool _staffAlertsStarted = false;
@@ -116,6 +124,7 @@ class _DashboardShellState extends ConsumerState<DashboardShell> {
   void dispose() {
     _headerActions.dispose();
     _issueCountTimer?.cancel();
+    _onlineTimer?.cancel();
     super.dispose();
   }
 
@@ -171,6 +180,14 @@ class _DashboardShellState extends ConsumerState<DashboardShell> {
         _features(me).any((f) => f.key == 'housekeeping')) {
       _issuePollingStarted = true;
       WidgetsBinding.instance.addPostFrameCallback((_) => _startIssuePolling());
+    }
+
+    if (!_onlinePollingStarted && me != null && me.lodge.channelManager && _features(me).any((f) => f.key == 'rooms')) {
+      _onlinePollingStarted = true;
+      _onlineTimer = Timer.periodic(
+        const Duration(seconds: 60),
+        (_) => ref.invalidate(channelAttentionCountProvider),
+      );
     }
 
     if (!_staffAlertsStarted && me != null) {
@@ -236,6 +253,7 @@ class _DashboardShellState extends ConsumerState<DashboardShell> {
                     : null,
                 onToggleFocus: compact ? null : _toggleFocus,
                 lodgeName: me?.lodge.name,
+                aiCredit: (me != null && me.lodge.aiIdScan) ? me.lodge.aiScanRemaining : null,
                 userName: me?.user.name,
                 userRole: me?.user.roleName,
                 onProfileTap: me == null
@@ -412,6 +430,8 @@ class _DashboardShellState extends ConsumerState<DashboardShell> {
   }
 
   void _select(String key) => setState(() {
+    // Dates carried over from a report apply to the move they came with only.
+    ref.read(reportRangeProvider.notifier).state = null;
     _section = key;
     _railHover = false;
     // Every section change drops whatever icon is up there right away,
@@ -622,6 +642,8 @@ class _DashboardShellState extends ConsumerState<DashboardShell> {
         return const AccountsHome();
       case 'acc-sales':
         return const LedgerPage(key: ValueKey('acc-sales'), kind: 'sales', title: 'Sales', hint: 'What you sold', embedded: true);
+      case 'acc-online':
+        return const OnlineSalesPage();
       case 'acc-money':
         return const LedgerPage(key: ValueKey('acc-money'), kind: 'money', title: 'Money In & Out', hint: 'Every payment', embedded: true);
       case 'acc-payroll':
@@ -631,13 +653,13 @@ class _DashboardShellState extends ConsumerState<DashboardShell> {
       case 'acc-pnl':
         return ReportsScreen(key: const ValueKey('acc-pnl'), only: 'profitLoss', headerActions: _headerActions);
       case 'report-overview':
-        return ReportsScreen(key: const ValueKey('report-overview'), only: 'overview', headerActions: _headerActions);
+        return ReportsScreen(key: const ValueKey('report-overview'), only: 'overview', headerActions: _headerActions, onOpenSection: _select);
       case 'report-sales':
-        return ReportsScreen(key: const ValueKey('report-sales'), only: 'sales', headerActions: _headerActions);
+        return ReportsScreen(key: const ValueKey('report-sales'), only: 'sales', headerActions: _headerActions, onOpenSection: _select);
       case 'report-finance':
-        return ReportsScreen(key: const ValueKey('report-finance'), only: 'finance', headerActions: _headerActions);
+        return ReportsScreen(key: const ValueKey('report-finance'), only: 'finance', headerActions: _headerActions, onOpenSection: _select);
       case 'report-assets':
-        return ReportsScreen(key: const ValueKey('report-assets'), only: 'assets', headerActions: _headerActions);
+        return ReportsScreen(key: const ValueKey('report-assets'), only: 'assets', headerActions: _headerActions, onOpenSection: _select);
       case 'staff':
         return const StaffRolesScreen();
       case 'billNumbering':
@@ -861,6 +883,9 @@ class _TopBar extends StatelessWidget {
   /// property name. Shown from a laptop up, where the rail may be icons only
   /// and no longer says whose property this is.
   final String? lodgeName;
+
+  /// AI ID scan credit left (Claude tokens); null when the scan is off.
+  final int? aiCredit;
   final String? userName;
   final String? userRole;
   final VoidCallback? onProfileTap;
@@ -872,6 +897,7 @@ class _TopBar extends StatelessWidget {
     this.bell,
     this.onToggleFocus,
     this.lodgeName,
+    this.aiCredit,
     this.userName,
     this.userRole,
     this.onProfileTap,
@@ -934,6 +960,22 @@ class _TopBar extends StatelessWidget {
                 tooltip: 'Maximize view (F11)',
                 icon: const Icon(Icons.fullscreen_rounded, color: Colors.white, size: 24),
                 onPressed: onToggleFocus,
+              ),
+            if (aiCredit != null && AppTheme.atLeast(context, Tier.laptop))
+              Tooltip(
+                message: 'AI ID scan credit left (Claude tokens)',
+                child: Container(
+                  margin: const EdgeInsets.only(left: AppTheme.s8),
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: aiCredit! > 0 ? 0.12 : 0.28),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    'AI scan credit: $aiCredit',
+                    style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
+                  ),
+                ),
               ),
             if (bell != null) bell!,
             if (AppTheme.atLeast(context, Tier.laptop) && userName != null)

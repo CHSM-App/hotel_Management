@@ -13,6 +13,7 @@ import './forms.css';
 import './InventoryPanel.css';
 import './GuestRegister.css';
 import PageLoader from '../../components/PageLoader';
+import OtaBadge from './OtaBadge';
 
 // Coloured as the tape chart colours the same states, so a stay recognised by
 // its red tile on the chart is recognised by a red badge here. A cancelled stay
@@ -437,6 +438,8 @@ export default function GuestRegister({ onOpenDraft, onBillStay }) {
       (b.roomNumbers || b.roomNumber).toLowerCase().includes(query) ||
       (b.invoiceNumber || '').toLowerCase().includes(query) ||
       (b.bookingNumber || '').toLowerCase().includes(query) ||
+      (b.externalBookingId || '').toLowerCase().includes(query) ||
+      (b.cmBookingId || '').toLowerCase().includes(query) ||
       (b.guestPhone || '').includes(query) ||
       // A party is booked under one name but the desk is as likely to be asked
       // for anyone travelling on it — the person at the counter is not always
@@ -1045,7 +1048,8 @@ export default function GuestRegister({ onOpenDraft, onBillStay }) {
                       </td>
                       <td>
                         <div className="guest-register__cell-main">
-                          {b.guestName}
+                          {b.guestName} <OtaBadge booking={b} />
+                          {b.externalBookingId && <span className="guest-register__muted"> {b.externalBookingId}</span>}
                           {/* The register's other half: whether a scan was
                               actually taken, not just which document was named. */}
                           {b.hasIdProofDocument && (

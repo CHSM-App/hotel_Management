@@ -4,7 +4,8 @@ const bcrypt = require('bcryptjs');
 const { getPool, sql } = require('../../config/connection');
 const { ApiError } = require('../../middleware/errorHandler');
 const { logger } = require('../../config/logger');
-const { SETTINGS_COLS, SETTINGS_JOIN, settingsFromRow, saveSettings } = require('../../config/lodgeSettings');
+const { SETTINGS_COLS, SETTINGS_JOIN, settingsFromRow, saveSettings, getAiScanUsed } = require('../../config/lodgeSettings');
+const { setHotelCode, getHotelCode } = require('../channelManager/channel.connection');
 const { suggestBookingCode } = require('./bookingCode');
 const { UPLOAD_DIR: LOGO_DIR } = require('../../middleware/logoUpload');
 const { UPLOAD_DIR: HERO_IMAGE_DIR } = require('../../middleware/heroImageUpload');
@@ -122,6 +123,12 @@ async function createLodgeWithOwner(input) {
   }
 }
 
+// Credit totals for the admin screens: tokens used so far and what is left.
+async function withAiScanBalance(pool, id, settings) {
+  const aiScanUsed = await getAiScanUsed(pool, id);
+  return { ...settings, aiScanUsed, aiScanRemaining: Math.max(0, settings.aiScanCredits - aiScanUsed) };
+}
+
 async function listLodges() {
   const pool = await getPool();
 
@@ -134,8 +141,17 @@ async function listLodges() {
       l.has_assets, l.has_expenses, l.has_other_services, l.has_housekeeping, l.has_laundry, l.has_bar,
       l.can_edit_billed_stays, l.can_add_past_bookings,
       l.logo_path, l.show_logo_on_receipt,
-      u.name AS owner_name, u.phone AS owner_phone, u.email AS owner_email
+      u.name AS owner_name, u.phone AS owner_phone, u.email AS owner_email,
+      ISNULL(ls.ai_id_scan, 0) AS ai_id_scan,
+      -- AI scan credit left, in Claude tokens (never below 0).
+      CASE WHEN ISNULL(ls.ai_scan_credits, 0) - ISNULL(au.used, 0) < 0 THEN 0
+           ELSE ISNULL(ls.ai_scan_credits, 0) - ISNULL(au.used, 0) END AS ai_scan_remaining
     FROM dbo.lodges l
+    ${SETTINGS_JOIN}
+    OUTER APPLY (
+      SELECT SUM(CAST(ISNULL(input_tokens, 0) AS BIGINT) + ISNULL(output_tokens, 0)) AS used
+      FROM dbo.ai_scan_log WHERE lodge_id = l.id AND status = 'OK'
+    ) au
     OUTER APPLY (
       SELECT TOP 1 name, phone, email
       FROM dbo.users
@@ -218,7 +234,11 @@ async function getLodgeDetail(id) {
   }
 
   return {
-    lodge: { ...lodgeRows[0], settings: settingsFromRow(settingsRows?.[0]) },
+    lodge: {
+      ...lodgeRows[0],
+      settings: await withAiScanBalance(pool, id, settingsFromRow(settingsRows?.[0])),
+      aiosellHotelCode: await getHotelCode(id),
+    },
     staff,
     stats: statsRows[0],
     invoiceSeries,
@@ -411,6 +431,7 @@ async function updateLodge(id, input) {
 
   // New-style switches live in dbo.lodge_settings, not on dbo.lodges.
   if (input.settings) await saveSettings(pool, id, input.settings);
+  if (input.aiosellHotelCode !== undefined) await setHotelCode(id, input.aiosellHotelCode);
 
   // The owner's own login row, not a column on dbo.lodges — only touched when
   // the caller actually sent one of these two fields, so an edit that never

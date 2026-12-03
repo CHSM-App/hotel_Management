@@ -186,25 +186,8 @@ class _VoucherFormScreenState extends ConsumerState<VoucherFormScreen> {
   }
 
   Future<void> _cancelVoucher() async {
-    final reason = TextEditingController();
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Cancel this voucher?'),
-        content: NeuField(dense: true, controller: reason, label: 'Reason', required: true),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Keep it')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Cancel voucher')),
-        ],
-      ),
-    );
-    final why = reason.text.trim();
-    reason.dispose();
-    if (confirmed != true) return;
-    if (why.isEmpty) {
-      setState(() => _error = 'Say why this voucher is cancelled.');
-      return;
-    }
+    final why = await showAppDialog<String>(context, builder: (_) => const _CancelDialog());
+    if (why == null) return;
     setState(() {
       _saving = true;
       _error = null;
@@ -345,23 +328,31 @@ class _VoucherFormScreenState extends ConsumerState<VoucherFormScreen> {
                   ),
               ],
               const SizedBox(height: AppTheme.s16),
-              FormActions(
-                saveChild: Text(_saving ? 'Saving…' : 'Save'),
-                onSave: _saving ? null : _save,
-                onCancel: _saving ? null : () => Navigator.of(context).pop(false),
-              ),
-              if (_editing) ...[
-                const SizedBox(height: AppTheme.s12),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: NeuButton(
-                    outlineColor: AppTheme.danger,
-                    outlineTextColor: AppTheme.danger,
-                    onPressed: _saving ? null : _cancelVoucher,
-                    child: const Text('Cancel this voucher'),
-                  ),
-                ),
-              ],
+              Builder(builder: (context) {
+                final wide = !AppTheme.isPhone(context);
+                final actions = FormActions(
+                  saveChild: Text(_saving ? 'Saving…' : 'Save'),
+                  onSave: _saving ? null : _save,
+                  onCancel: _saving ? null : () => Navigator.of(context).pop(false),
+                );
+                if (!_editing) return actions;
+                final cancelVoucher = NeuButton(
+                  outlineColor: AppTheme.danger,
+                  outlineTextColor: AppTheme.danger,
+                  expand: !wide,
+                  onPressed: _saving ? null : _cancelVoucher,
+                  child: const Text('Cancel this voucher'),
+                );
+                // Desktop: the destructive action on the left, Cancel / Save on the right.
+                if (wide) {
+                  return Row(children: [cancelVoucher, const SizedBox(width: AppTheme.s12), Expanded(child: actions)]);
+                }
+                return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  actions,
+                  const SizedBox(height: AppTheme.s12),
+                  cancelVoucher,
+                ]);
+              }),
             ],
           ),
         ),
@@ -467,6 +458,61 @@ class _ReceiveDialogState extends ConsumerState<_ReceiveDialog> {
             saveChild: Text(_busy ? 'Saving…' : 'Receive'),
             onSave: _busy ? null : _save,
             onCancel: _busy ? null : () => Navigator.pop(context, false),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Asks why a voucher is cancelled; pops the reason, or null on "Keep it".
+class _CancelDialog extends StatefulWidget {
+  const _CancelDialog();
+
+  @override
+  State<_CancelDialog> createState() => _CancelDialogState();
+}
+
+class _CancelDialogState extends State<_CancelDialog> {
+  final _reason = TextEditingController();
+  String? _error;
+
+  @override
+  void dispose() {
+    _reason.dispose();
+    super.dispose();
+  }
+
+  void _confirm() {
+    final why = _reason.text.trim();
+    if (why.isEmpty) {
+      setState(() => _error = 'Say why this voucher is cancelled.');
+      return;
+    }
+    Navigator.pop(context, why);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.all(AppTheme.s16),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text(
+            'Cancel this voucher?',
+            style: TextStyle(color: AppTheme.heading, fontSize: 18, fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: AppTheme.s12),
+          NeuField(dense: true, controller: _reason, label: 'Reason', required: true),
+          if (_error != null) ...[const SizedBox(height: AppTheme.s12), AccBanner(_error!)],
+          const SizedBox(height: AppTheme.s16),
+          FormActions(
+            saveChild: const Text('Cancel voucher'),
+            onSave: _confirm,
+            onCancel: () => Navigator.pop(context),
+            cancelLabel: 'Keep it',
           ),
         ],
       ),

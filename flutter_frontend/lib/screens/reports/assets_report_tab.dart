@@ -5,21 +5,9 @@ import '../../domain/models/asset.dart';
 import '../../presentation/providers/view_model_provider.dart';
 import '../../presentation/view_models/reports_viewmodel.dart';
 import '../../widgets/format.dart';
-import '../../widgets/neu.dart';
 import '../theme.dart';
+import 'report_kit.dart';
 import 'report_widgets.dart';
-
-/// Category donut slice colors, in assignment order — mirrors
-/// AssetsReportPanel.jsx's CATEGORY_COLORS (brand, accent, then four more
-/// fixed hues), reusing AppTheme's own tokens where one already fits.
-const _kCategoryColors = <Color>[
-  AppTheme.accent,
-  AppTheme.draft,
-  Color(0xFF2FA0A0),
-  AppTheme.checkout,
-  Color(0xFF7A5FD1),
-  Color(0xFF3A8FC7),
-];
 
 /// Reports > Assets — mirrors AssetsReportPanel.jsx's read-only view over the
 /// asset register and its work orders, filtered to [fromDate]/[toDate] —
@@ -36,20 +24,22 @@ class AssetsReportTab extends ConsumerWidget {
   final String fromDate;
   final String toDate;
 
-  const AssetsReportTab({super.key, required this.fromDate, required this.toDate});
+  /// The Maintenance tab: repairs rather than the value on the register.
+  final bool maintenance;
+
+  const AssetsReportTab({super.key, required this.fromDate, required this.toDate, this.maintenance = false});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final async = ref.watch(reportsViewModelProvider).assetsReport;
 
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(AppTheme.s16, AppTheme.s4, AppTheme.s16, AppTheme.s32),
-      physics: const AlwaysScrollableScrollPhysics(),
+    return InsightPage(
       children: [
         switch (async) {
           null || AsyncLoading() => const ReportLoading(),
           AsyncError(:final error) => ReportError(message: error.toString()),
           AsyncData(:final value) => _Loaded(
+            maintenance: maintenance,
             data: AssetsReportData(
               assets: [
                 for (final a in value.assets)
@@ -86,7 +76,9 @@ bool _expiringSoon(String? dateStr) {
 class _Loaded extends StatelessWidget {
   final AssetsReportData data;
 
-  const _Loaded({required this.data});
+  final bool maintenance;
+
+  const _Loaded({required this.data, required this.maintenance});
 
   @override
   Widget build(BuildContext context) {
@@ -127,27 +119,67 @@ class _Loaded extends StatelessWidget {
     }
     final vendorEntries = byVendor.entries.toList()..sort((a, b) => b.value.$1.compareTo(a.value.$1));
 
-    final donutSlices = [
-      for (var i = 0; i < categoryEntries.length && i < 6; i++)
-        DonutSlice(
-          label: categoryEntries[i].key,
-          value: categoryEntries[i].value,
-          color: _kCategoryColors[i % _kCategoryColors.length],
-        ),
-    ];
+    Map<String, num> count<T>(Iterable<T> items, String Function(T) name) {
+      final map = <String, num>{};
+      for (final i in items) {
+        map[name(i)] = (map[name(i)] ?? 0) + 1;
+      }
+      return map;
+    }
+
+    String units(num v, String word) => '${v.round()} $word${v.round() == 1 ? '' : 's'}';
+
+    if (maintenance) {
+      final byIssue = count<WorkOrder>(data.workOrders, (w) => kIssueTypeLabel[w.issueType] ?? w.issueType);
+      final byState = count<WorkOrder>(data.workOrders, (w) => kWorkOrderStatusLabel[w.status] ?? w.status);
+      final costByAsset = <String, num>{};
+      for (final w in data.workOrders) {
+        costByAsset[w.assetName] = (costByAsset[w.assetName] ?? 0) + _repairCost(w);
+      }
+      final costly = costByAsset.entries.where((e) => e.value > 0).toList()..sort((a, b) => b.value.compareTo(a.value));
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          MetricGrid([
+            Metric(label: 'Repair spend', value: formatPrice(repairSpend), icon: Icons.build_rounded, hero: true, link: 'assets'),
+            Metric(label: 'Work orders', value: '${data.workOrders.length}', icon: Icons.assignment_rounded, link: 'assets'),
+            Metric(label: 'Still open', value: '$openWorkOrders', icon: Icons.pending_actions_rounded, color: AppTheme.checkout, link: 'assets'),
+            Metric(label: 'Warranty/AMC ending', value: '$expiringSoon', icon: Icons.verified_user_rounded, color: AppTheme.reserved, note: 'Within 30 days', link: 'assets'),
+          ]),
+          const SizedBox(height: AppTheme.s16),
+          ChartGrid([
+            PieCard(title: 'Work orders by status', format: (v) => units(v, 'order'), entries: [for (final e in byState.entries) (e.key, e.value)]),
+            PieCard(title: 'Work orders by issue', format: (v) => units(v, 'order'), entries: [for (final e in byIssue.entries) (e.key, e.value)]),
+            BarsCard(title: 'Costliest to repair', rows: [for (final e in costly.take(8)) (e.key, e.value)], color: AppTheme.checkout),
+          ]),
+          ReportFindings([
+            if (openWorkOrders > 0)
+              ReportInsight(tone: 'info', title: '$openWorkOrders repairs still open', body: 'Check their progress under Assets.'),
+          ]),
+          const RegisterLinks(['assets']),
+        ],
+      );
+    }
 
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        StatGrid(
-          items: [
-            StatItem(label: 'Purchase value', value: formatPrice(purchaseValue), accent: true),
-            StatItem(label: 'Repair spend', value: formatPrice(repairSpend)),
-            StatItem(label: 'Open work orders', value: '$openWorkOrders'),
-            StatItem(label: 'Warranty/AMC expiring', value: '$expiringSoon'),
-          ],
-        ),
+        MetricGrid([
+          Metric(label: 'Purchase value', value: formatPrice(purchaseValue), icon: Icons.inventory_2_rounded, hero: true, link: 'assets'),
+          Metric(label: 'Assets bought', value: '${data.assets.length}', icon: Icons.add_box_rounded, link: 'assets'),
+          Metric(label: 'Under repair', value: '${byStatus['UNDER_REPAIR']}', icon: Icons.build_rounded, color: AppTheme.checkout, link: 'assets'),
+          Metric(label: 'Warranty/AMC ending', value: '$expiringSoon', icon: Icons.verified_user_rounded, color: AppTheme.reserved, note: 'Within 30 days', link: 'assets'),
+        ]),
         const SizedBox(height: AppTheme.s16),
+        ChartGrid([
+          PieCard(title: 'Purchase value by category', link: 'assets', entries: [for (final c in categoryEntries) (c.key, c.value)]),
+          if (data.assets.isNotEmpty) PieCard(title: 'Assets by status', format: (v) => units(v, 'asset'), entries: statusRows),
+          if (vendorEntries.isNotEmpty)
+            ReportRankList(
+              title: 'Top vendors (purchases + repairs)',
+              rows: [for (final v in vendorEntries.take(8)) (v.key, '${v.value.$2} entr${v.value.$2 == 1 ? 'y' : 'ies'}', formatPrice(v.value.$1))],
+            ),
+        ]),
         ReportFindings([
           if (expiringSoon > 0)
             ReportInsight(
@@ -159,101 +191,8 @@ class _Loaded extends StatelessWidget {
                   .map((a) => a.name)
                   .join(', '),
             ),
-          if (openWorkOrders > 0)
-            ReportInsight(tone: 'info', title: '$openWorkOrders repairs still open', body: 'Check their progress under Assets.'),
         ]),
-        if (data.assets.isNotEmpty) ...[
-          const SizedBox(height: AppTheme.s16),
-          ReportBarList(
-            title: 'By status',
-            rows: statusRows,
-            formatValue: (v) => '${v.round()} asset${v.round() == 1 ? '' : 's'}',
-          ),
-        ],
-        if (donutSlices.isNotEmpty) ...[
-          const SizedBox(height: AppTheme.s16),
-          ReportDonut(
-            title: 'Purchase value by category',
-            slices: donutSlices,
-            centerLabel: formatPrice(purchaseValue),
-            centerSub: 'Total',
-            formatValue: formatPrice,
-          ),
-        ],
-        if (categoryEntries.isNotEmpty) ...[
-          const SizedBox(height: AppTheme.s16),
-          ReportBarList(
-            title: 'Top categories',
-            rows: [for (final c in categoryEntries.take(8)) (c.key, c.value)],
-            formatValue: formatPrice,
-          ),
-        ],
-        if (vendorEntries.isNotEmpty) ...[
-          const SizedBox(height: AppTheme.s16),
-          ReportRankList(
-            title: 'Top vendors (purchases + repairs)',
-            rows: [
-              for (final v in vendorEntries.take(8))
-                (v.key, '${v.value.$2} entr${v.value.$2 == 1 ? 'y' : 'ies'}', formatPrice(v.value.$1)),
-            ],
-          ),
-        ],
-        const SizedBox(height: AppTheme.s16),
-        ReportDetails(
-          title: 'Asset register',
-          child: data.assets.isEmpty
-              ? const NeuNotice(icon: Icons.inventory_2_outlined, message: 'No assets on the register yet.')
-              : ReportDataTable(
-                  columns: const [
-                    ReportTableColumn('Asset', width: 140),
-                    ReportTableColumn('Category', width: 110),
-                    ReportTableColumn('Status', width: 90),
-                    ReportTableColumn('Purchased', width: 90),
-                    ReportTableColumn('Cost', width: 90, align: TextAlign.right),
-                    ReportTableColumn('Vendor', width: 110),
-                  ],
-                  rows: [
-                    for (final a in data.assets)
-                      [
-                        a.name,
-                        a.categoryName,
-                        kAssetStatusLabel[a.status] ?? a.status,
-                        formatIsoDate(a.purchaseDate),
-                        a.purchaseCost != null ? formatPrice(a.purchaseCost) : '—',
-                        a.vendorName ?? '—',
-                      ],
-                  ],
-                  totals: ['Total', '', '', '', formatPrice(purchaseValue), ''],
-                ),
-        ),
-        const SizedBox(height: AppTheme.s16),
-        ReportDetails(
-          title: 'Work orders',
-          child: data.workOrders.isEmpty
-              ? const NeuNotice(icon: Icons.build_outlined, message: 'No work orders logged yet.')
-              : ReportDataTable(
-                  columns: const [
-                    ReportTableColumn('Asset', width: 130),
-                    ReportTableColumn('Issue', width: 100),
-                    ReportTableColumn('Status', width: 90),
-                    ReportTableColumn('Opened', width: 90),
-                    ReportTableColumn('Vendor', width: 110),
-                    ReportTableColumn('Cost', width: 90, align: TextAlign.right),
-                  ],
-                  rows: [
-                    for (final wo in data.workOrders)
-                      [
-                        wo.assetName,
-                        kIssueTypeLabel[wo.issueType] ?? wo.issueType,
-                        kWorkOrderStatusLabel[wo.status] ?? wo.status,
-                        formatIsoDate(wo.openedAt),
-                        wo.vendorName ?? '—',
-                        formatPrice(_repairCost(wo)),
-                      ],
-                  ],
-                  totals: ['Total', '', '', '', '', formatPrice(repairSpend)],
-                ),
-        ),
+        const RegisterLinks(['assets']),
       ],
     );
   }

@@ -293,6 +293,10 @@ class BillPreview {
   /// dropped (mirrors the web's own `preview.lateCheckoutAgreed`).
   final num lateCheckoutAgreed;
   final num advancePaid;
+
+  /// How much of [advancePaid] the guest already paid an online platform, and which one.
+  final num otaPrepaidAmount;
+  final String? otaChannel;
   final String? advanceReceiptNumbers;
   final bool isGstRegistered;
   final BillSide? gst;
@@ -343,6 +347,8 @@ class BillPreview {
     this.lateCheckoutMinutes = 0,
     this.lateCheckoutAgreed = 0,
     this.advancePaid = 0,
+    this.otaPrepaidAmount = 0,
+    this.otaChannel,
     this.advanceReceiptNumbers,
     this.isGstRegistered = false,
     this.gst,
@@ -378,6 +384,8 @@ class BillPreview {
     lateCheckoutMinutes: asInt(json['lateCheckoutMinutes']),
     lateCheckoutAgreed: asNum(json['lateCheckoutAgreed']),
     advancePaid: asNum(json['advancePaid']),
+    otaPrepaidAmount: asNum(json['otaPrepaidAmount']),
+    otaChannel: asStringOrNull(json['otaChannel']),
     advanceReceiptNumbers: asStringOrNull(json['advanceReceiptNumbers']),
     isGstRegistered: asBool(json['isGstRegistered']),
     gst: json['gst'] == null
@@ -908,6 +916,10 @@ class Invoice {
   final String? checkOutDate;
   final num totalAmount;
   final num advancePaid;
+
+  /// How much of [advancePaid] the guest already paid an online platform, and which one.
+  final num otaPrepaidAmount;
+  final String? otaChannel;
   final num balanceCollected;
 
   /// The part of the balance left to be paid later, and by whom. Zero on an ordinary bill.
@@ -1024,6 +1036,8 @@ class Invoice {
     this.checkOutDate,
     this.totalAmount = 0,
     this.advancePaid = 0,
+    this.otaPrepaidAmount = 0,
+    this.otaChannel,
     this.balanceCollected = 0,
     this.creditAmount = 0,
     this.creditPartyName,
@@ -1108,6 +1122,8 @@ class Invoice {
     checkOutDate: asStringOrNull(json['checkOutDate']),
     totalAmount: asNum(json['totalAmount']),
     advancePaid: asNum(json['advancePaid']),
+    otaPrepaidAmount: asNum(json['otaPrepaidAmount']),
+    otaChannel: asStringOrNull(json['otaChannel']),
     balanceCollected: asNum(json['balanceCollected']),
     creditAmount: asNum(json['creditAmount']),
     creditPartyName: asStringOrNull(json['creditPartyName']),

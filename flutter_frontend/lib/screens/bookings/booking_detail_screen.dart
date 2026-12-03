@@ -14,6 +14,7 @@ import '../../presentation/providers/view_model_provider.dart';
 import '../../widgets/adaptive_grid.dart';
 import '../../widgets/format.dart';
 import '../../widgets/neu.dart';
+import '../../widgets/ota_widgets.dart';
 import '../billing/bill_pdf.dart';
 import '../theme.dart';
 import 'advance_receipt_screen.dart';
@@ -267,6 +268,7 @@ class _BookingDetailScreenState extends ConsumerState<BookingDetailScreen> {
                       onViewGuestIdProof: (g) =>
                           _viewIdProof('ID proof · ${g.name}', guestId: g.id),
                     );
+                    final online = booking.isOta ? _OnlineBookingSection(booking: booking) : null;
                     final advance = _AdvanceSection(booking: booking);
                     final vehicles = _VehiclesSection(booking: booking);
                     final charges = _ChargesSection(booking: booking);
@@ -330,6 +332,7 @@ class _BookingDetailScreenState extends ConsumerState<BookingDetailScreen> {
                     final left = <Widget?>[
                       stay,
                       guest,
+                      online,
                       extras,
                       if (billed) ...[charges, food, services],
                     ];
@@ -683,6 +686,13 @@ class _TopBar extends StatelessWidget {
                           fontSize: 12,
                         ),
                       ),
+                      if (booking.isOta) ...[
+                        const SizedBox(height: 4),
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: OtaPill(isOta: true, channel: booking.channel),
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -1421,6 +1431,16 @@ class _AdvanceSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cancelled = booking.status == 'CANCELLED';
+    // What the guest already paid the online platform: counted as paid on the
+    // bill, but never cash the desk holds, so it sits on its own line.
+    final prepaid = (booking.otaPrepaidAmount ?? 0) > 0
+        ? _Fact(
+            label: 'Paid on ${channelInfo(booking.channel).name}',
+            value: formatPrice(booking.otaPrepaidAmount),
+            note: 'prepaid by the guest',
+            wide: true,
+          )
+        : null;
 
     return _Section(
       number: 3,
@@ -1430,7 +1450,10 @@ class _AdvanceSection extends StatelessWidget {
           ? Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const _EmptyBox(message: 'No advance taken.'),
+                if (prepaid != null)
+                  _FactBox(facts: [prepaid])
+                else
+                  const _EmptyBox(message: 'No advance taken.'),
                 if (cancelled &&
                     (booking.cancelReason != null ||
                         (booking.cancellationCharge ?? 0) > 0)) ...[
@@ -1456,6 +1479,7 @@ class _AdvanceSection extends StatelessWidget {
             )
           : _FactBox(
               facts: [
+                ?prepaid,
                 _Fact(
                   label: booking.paidInFull ? 'Paid in full' : 'Taken',
                   value: formatPrice(booking.advanceAmount),
@@ -1487,6 +1511,77 @@ class _AdvanceSection extends StatelessWidget {
                   ),
               ],
             ),
+    );
+  }
+}
+
+// ── Online booking (OTA) ─────────────────────────────────────────────────────
+
+/// What an online platform sent with this booking: how the guest pays, the
+/// platform's commission, meal plan, the guest's own requests and contact
+/// details, and the tax figures it reported. The same card the web's stay
+/// details shows. Only built for a booking that came from a platform.
+class _OnlineBookingSection extends StatelessWidget {
+  final Booking booking;
+
+  const _OnlineBookingSection({required this.booking});
+
+  @override
+  Widget build(BuildContext context) {
+    final name = channelInfo(booking.channel).name;
+    final requests = (booking.specialRequests ?? '').trim();
+    final meal = mealPlanLabel(booking.mealPlan);
+    final tax = booking.otaTax == null
+        ? null
+        : [
+            formatPrice(booking.otaTax),
+            if ((booking.otaTcs ?? 0) > 0) 'TCS ${formatPrice(booking.otaTcs)}',
+            if ((booking.otaTds ?? 0) > 0) 'TDS ${formatPrice(booking.otaTds)}',
+          ].join(' · ');
+
+    return _Section(
+      number: 2,
+      icon: Icons.public_rounded,
+      title: 'Online booking',
+      trailing: OtaPill(isOta: true, channel: booking.channel),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          OtaRef(
+            channel: booking.channel,
+            externalBookingId: booking.externalBookingId,
+            cmBookingId: booking.cmBookingId,
+            withItinerary: true,
+          ),
+          const SizedBox(height: AppTheme.s8),
+          _FactBox(
+            facts: [
+              _Fact(
+                label: 'Payment',
+                value: booking.payAtHotel == true
+                    ? 'Pay at the hotel: collect the full amount'
+                    : 'Already paid to $name',
+                wide: true,
+              ),
+              if (booking.otaCommission != null)
+                _Fact(label: 'Platform commission', value: formatPrice(booking.otaCommission)),
+              if (meal != null) _Fact(label: 'Meal plan', value: meal),
+              _Fact(
+                label: 'Guest requests',
+                value: requests.isEmpty ? 'None' : requests,
+                wide: true,
+              ),
+              if ((booking.guestEmail ?? '').isNotEmpty)
+                _Fact(label: 'Guest email', value: booking.guestEmail!, wide: true),
+              if ((booking.guestAddress ?? '').isNotEmpty)
+                _Fact(label: 'Guest address', value: booking.guestAddress!, wide: true),
+              if ((booking.otaBookedOn ?? '').isNotEmpty)
+                _Fact(label: 'Booked online on', value: booking.otaBookedOn!),
+              if (tax != null) _Fact(label: 'Tax reported by the platform', value: tax, wide: true),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }
@@ -2293,10 +2388,15 @@ class _BillSectionState extends State<_BillSection> {
                 value: formatPrice(invoice.totalAmount),
                 strong: true,
               ),
-              if (invoice.advancePaid > 0)
+              if (invoice.otaPrepaidAmount > 0)
+                _MoneyLine(
+                  label: 'Paid via ${channelInfo(invoice.otaChannel).name} (prepaid)',
+                  value: '− ${formatPrice(invoice.otaPrepaidAmount)}',
+                ),
+              if (invoice.advancePaid - invoice.otaPrepaidAmount > 0)
                 _MoneyLine(
                   label: 'Advance already paid',
-                  value: '− ${formatPrice(invoice.advancePaid)}',
+                  value: '− ${formatPrice(invoice.advancePaid - invoice.otaPrepaidAmount)}',
                 ),
               if (invoice.balanceCollected > 0)
                 _MoneyLine(

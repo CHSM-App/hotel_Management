@@ -206,4 +206,13 @@ async function deleteCategory(lodgeId, categoryId) {
     .query('DELETE FROM dbo.room_categories WHERE id = @categoryId');
 }
 
-module.exports = { listCategories, createCategory, updateCategory, setCategoryActive, deleteCategory };
+const { pushAfter } = require('../channelManager/channel.hooks');
+
+// A category's price and whether it is on sale decide what the online platforms show.
+module.exports = {
+  listCategories,
+  createCategory: pushAfter(createCategory),
+  updateCategory: pushAfter(updateCategory),
+  setCategoryActive: pushAfter(setCategoryActive),
+  deleteCategory: pushAfter(deleteCategory),
+};

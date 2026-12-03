@@ -111,6 +111,31 @@ class _SheetTabState extends ConsumerState<_SheetTab> {
 
   Future<void> _pay(SalaryRow r) async {
     try {
+      // A saved salary that doesn't cut the advance this employee still owes:
+      // say so before paying it in full, rather than letting it slip through.
+      if (r.entryId != null && r.advanceOutstanding > 0 && r.advanceRecovered == 0) {
+        final choice = await showDialog<String>(
+          context: context,
+          builder: (_) => AlertDialog(
+            backgroundColor: AppTheme.bg,
+            title: Text('${r.name} has an advance', style: const TextStyle(color: AppTheme.heading)),
+            content: Text(
+              '${formatPrice(r.advanceOutstanding)} advance is still owed, and this salary does not cut it. '
+              'Cut it from this salary, or pay the full ${formatPrice(r.remaining)} anyway?',
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(context, 'cancel'), child: const Text('Cancel')),
+              TextButton(onPressed: () => Navigator.pop(context, 'pay'), child: const Text('Pay in full')),
+              TextButton(onPressed: () => Navigator.pop(context, 'cut'), child: const Text('Cut advance')),
+            ],
+          ),
+        );
+        if (!mounted || choice == null || choice == 'cancel') return;
+        if (choice == 'cut') {
+          await _edit(r);
+          return;
+        }
+      }
       var entryId = r.entryId;
       num remaining = r.remaining;
       // Saved only to be able to pay it; dropped again if Pay is cancelled.

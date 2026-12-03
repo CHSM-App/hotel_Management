@@ -95,6 +95,10 @@ export function idProofLabel(type) {
 export function outstandingBeforeTax(booking) {
   if (!booking) return 0;
   const total =
-    booking.totalPrice + (booking.lateCheckoutCharge || 0) - (booking.advanceAmount || 0);
+    booking.totalPrice +
+    (booking.lateCheckoutCharge || 0) -
+    (booking.advanceAmount || 0) -
+    // What the guest already paid the online platform is not asked for again.
+    (booking.otaPrepaidAmount || 0);
   return Math.round(total * 100) / 100;
 }

@@ -6,19 +6,8 @@ import '../../presentation/providers/view_model_provider.dart';
 import '../../widgets/format.dart';
 import '../theme.dart';
 import 'report_insights.dart';
+import 'report_kit.dart';
 import 'report_widgets.dart';
-
-/// Category donut slice colors, in assignment order — mirrors
-/// ExpensesReportPanel.jsx's CATEGORY_COLORS (brand, accent, then four more
-/// fixed hues), reusing AppTheme's own tokens where one already fits.
-const _kCategoryColors = <Color>[
-  AppTheme.accent,
-  AppTheme.draft,
-  Color(0xFF2FA0A0),
-  AppTheme.checkout,
-  Color(0xFF7A5FD1),
-  Color(0xFF3A8FC7),
-];
 
 /// Reports > Expenses — mirrors ExpensesReportPanel.jsx's read-only view over
 /// the full expense history, filtered to [fromDate]/[toDate] — held by
@@ -42,9 +31,7 @@ class ExpensesReportTab extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final async = ref.watch(reportsViewModelProvider).expensesReport;
 
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(AppTheme.s16, AppTheme.s4, AppTheme.s16, AppTheme.s32),
-      physics: const AlwaysScrollableScrollPhysics(),
+    return InsightPage(
       children: [
         switch (async) {
           null || AsyncLoading() => const ReportLoading(),
@@ -108,77 +95,63 @@ class _Loaded extends StatelessWidget {
     }
     final monthDates = [for (var m = 1; m <= 12; m++) '$year-${m.toString().padLeft(2, '0')}-01'];
 
-    final donutSlices = [
-      for (var i = 0; i < categoryEntries.length && i < 6; i++)
-        DonutSlice(
-          label: categoryEntries[i].key,
-          value: categoryEntries[i].value,
-          color: _kCategoryColors[i % _kCategoryColors.length],
-        ),
-    ];
-
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        StatGrid(
-          items: [
-            StatItem(label: 'Total spend', value: formatPrice(total), accent: true),
-            StatItem(label: 'Paid so far', value: formatPrice(paid)),
-            StatItem(label: 'Outstanding', value: formatPrice(total - paid)),
-            StatItem(label: 'Top category', value: topCategory?.key ?? '—'),
-          ],
-        ),
+        MetricGrid([
+          Metric(
+            label: 'Total spend', value: formatPrice(total), icon: Icons.receipt_long_rounded, hero: true, link: 'expenses',
+            current: comparison.current, prior: comparison.prior, riseIsBad: true,
+          ),
+          Metric(label: 'Paid so far', value: formatPrice(paid), icon: Icons.check_circle_rounded, color: AppTheme.vacant, link: 'acc-money'),
+          Metric(label: 'Outstanding', value: formatPrice(total - paid), icon: Icons.hourglass_bottom_rounded, color: AppTheme.checkout, link: 'expenses'),
+          Metric(label: 'Top category', value: topCategory?.key ?? '—', icon: Icons.category_rounded, note: topCategory == null ? null : formatPrice(topCategory.value)),
+          // Pay has its own page under Accounts.
+          if (categoryEntries.any((c) => _isPay(c.key)))
+            Metric(
+              label: 'Salaries and wages',
+              value: formatPrice(categoryEntries.where((c) => _isPay(c.key)).fold<num>(0, (n, c) => n + c.value)),
+              icon: Icons.badge_rounded,
+              link: 'acc-payroll',
+            ),
+        ]),
         const SizedBox(height: AppTheme.s16),
+        if (expenses.isEmpty)
+          const Padding(padding: EdgeInsets.only(bottom: AppTheme.s16), child: Text('Nothing recorded for these dates.'))
+        else ...[
+          SplitRow(
+            main: ReportTrendChart(
+              title: 'Spend by month, $year',
+              values: monthlyTotals,
+              firstLabel: formatShortDate(monthDates.first),
+              midLabel: formatShortDate(monthDates[5]),
+              lastLabel: formatShortDate(monthDates.last),
+              formatValue: formatPrice,
+            ),
+            side: PieCard(title: "Where it's going", link: 'expenses', entries: [for (final c in categoryEntries) (c.key, c.value)]),
+          ),
+          const SizedBox(height: AppTheme.s16),
+          ChartGrid([
+            BarsCard(title: 'Top categories', link: 'expenses', rows: [for (final c in categoryEntries.take(8)) (c.key, c.value)]),
+            if (vendorEntries.isNotEmpty)
+              ReportRankList(
+                title: 'Top vendors',
+                rows: [for (final v in vendorEntries.take(8)) (v.key, '${v.value.$2} time${v.value.$2 == 1 ? '' : 's'}', formatPrice(v.value.$1))],
+              ),
+          ]),
+        ],
         ReportFindings([
           ...trendInsights(comparison, spending: true),
           if (total - paid > 0)
-            ReportInsight(tone: 'warn', title: '${formatPrice(total - paid)} still to pay', body: 'Open Accounts, Expense book, to pay it.'),
+            ReportInsight(tone: 'warn', title: '${formatPrice(total - paid)} still to pay', body: 'Open Accounts, Expenses, to pay it.'),
         ]),
-        if (expenses.isNotEmpty) ...[
-          const SizedBox(height: AppTheme.s16),
-          ReportTrendChart(
-            title: 'Spend by month, $year',
-            values: monthlyTotals,
-            firstLabel: formatShortDate(monthDates.first),
-            midLabel: formatShortDate(monthDates[5]),
-            lastLabel: formatShortDate(monthDates.last),
-            formatValue: formatPrice,
-          ),
-        ],
-        if (donutSlices.isNotEmpty) ...[
-          const SizedBox(height: AppTheme.s16),
-          ReportDonut(
-            title: "Where it's going",
-            slices: donutSlices,
-            centerLabel: formatPrice(total),
-            centerSub: 'Total',
-            formatValue: formatPrice,
-          ),
-        ],
-        if (categoryEntries.isNotEmpty) ...[
-          const SizedBox(height: AppTheme.s16),
-          ReportBarList(
-            title: 'Top categories',
-            rows: [for (final c in categoryEntries.take(8)) (c.key, c.value)],
-            formatValue: formatPrice,
-          ),
-        ],
-        if (vendorEntries.isNotEmpty) ...[
-          const SizedBox(height: AppTheme.s16),
-          ReportRankList(
-            title: 'Top vendors',
-            rows: [
-              for (final v in vendorEntries.take(8))
-                (v.key, '${v.value.$2} expense${v.value.$2 == 1 ? '' : 's'}', formatPrice(v.value.$1)),
-            ],
-          ),
-        ],
-        const SizedBox(height: AppTheme.s8),
-        Text(
-          'Every expense is listed in Accounts, Expense book, and in the PDF and Excel downloads.',
-          style: Theme.of(context).textTheme.bodySmall,
-        ),
+        const RegisterLinks(['expenses', 'acc-money']),
       ],
     );
   }
+}
+
+bool _isPay(String category) {
+  final c = category.toLowerCase();
+  return c.contains('salar') || c.contains('wage');
 }

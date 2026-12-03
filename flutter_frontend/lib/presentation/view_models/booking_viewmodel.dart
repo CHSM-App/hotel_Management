@@ -1948,6 +1948,9 @@ class BookingViewModel extends StateNotifier<BookingState> {
     List<VehicleDraft> vehicles = const [],
     // Null leaves the advance on file alone; a zero amount clears it.
     PaymentDraft? advance,
+    // ISO date. A guest already checked in is moved to a different room from
+    // this night; the nights before it stay priced in the old room.
+    String? moveDate,
   }) async {
     if (state.submitting) return null;
     final room = state.room;
@@ -1968,6 +1971,7 @@ class BookingViewModel extends StateNotifier<BookingState> {
           'rooms': _jsonList(MultiRoomLogic.roomsPayload(state))
         else ...{
           'roomId': '${room.id}',
+          if (moveDate != null) 'moveDate': moveDate,
           if (rate != null) 'basePriceOverride': '$rate',
           // Always sent for a dormitory room — state.bedIds was preloaded
           // with whatever this stay already held (see selectRoom's caller in

@@ -50,7 +50,7 @@ const RATE_TYPES = ['HOUR', 'DAY', 'BLOCK'];
 const venueRateSchema = z
   .object({
     id: z.coerce.number().int().positive().optional(),
-    label: z.string({ error: 'Name each rate.' }).trim().min(1, 'Name each rate.').max(60),
+    label: z.string().trim().max(60).optional(), // never typed: see nameRates
     rateType: z.enum(RATE_TYPES, { error: 'Choose per hour, per day or a fixed block.' }),
     amount: z.coerce.number({ error: 'Enter each rate as a number.' }).min(0, 'Enter each rate as a number.').max(9999999, 'That amount looks wrong — check it.'),
     blockHours: z.preprocess(
@@ -63,6 +63,23 @@ const venueRateSchema = z
     path: ['blockHours'],
   })
   .transform((r) => ({ ...r, blockHours: r.rateType === 'BLOCK' ? r.blockHours : undefined }));
+
+// Rates have no typed name. Each line is called "Per hour", "Per day" or
+// "4 hrs block", numbered ("Per hour 2") when a venue repeats one, because the
+// table keeps names unique per venue. A name an older rate already has is kept
+// on hour/day lines so past bookings still match it.
+function nameRates(rates) {
+  const seen = new Map();
+  return rates.map((r) => {
+    const base =
+      r.rateType === 'BLOCK'
+        ? `${r.blockHours} hr${r.blockHours === 1 ? '' : 's'} block`
+        : r.label || (r.rateType === 'HOUR' ? 'Per hour' : 'Per day');
+    const n = (seen.get(base) ?? 0) + 1;
+    seen.set(base, n);
+    return { ...r, label: n > 1 ? `${base} ${n}` : base };
+  });
+}
 
 // The venue form is multipart (photos), so the rate card arrives as one JSON
 // string; a JSON body may send the array itself. Absent leaves the card as it
@@ -77,7 +94,7 @@ const ratesField = z.preprocess(
       return value;
     }
   },
-  z.array(venueRateSchema, { error: 'The rates could not be read.' }).max(20, 'That is too many rates for one venue.').optional()
+  z.array(venueRateSchema, { error: 'The rates could not be read.' }).max(20, 'That is too many rates for one venue.').transform(nameRates).optional()
 );
 
 const duplicateLabels = (rates) => {

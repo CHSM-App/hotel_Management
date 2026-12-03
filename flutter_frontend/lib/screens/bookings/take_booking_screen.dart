@@ -965,6 +965,13 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
 
   /// Pick many ID photos, let the AI read them, and fill the form.
   Future<void> _scanIds() async {
+    // No credit left: say so straight away instead of uploading photos.
+    if ((_lodge?.aiScanRemaining ?? 0) <= 0) {
+      _warn(
+        'Insufficient credits for AI ID scan. Ask VengurlaTech to add credits, or enter the IDs by hand.',
+      );
+      return;
+    }
     final photos = await pickIdScanPhotos(context);
     if (photos.isEmpty || !mounted) return;
     if (photos.length > kMaxScanPhotos) {
@@ -983,6 +990,8 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
       if (mounted) _warn(apiErrorMessage(e));
     } finally {
       if (mounted) setState(() => _scanning = false);
+      // Refresh the credit shown in the top bar (and used by the check above).
+      ref.read(authViewModelProvider.notifier).loadMe();
     }
   }
 
@@ -1184,9 +1193,42 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
       if (v.type == null) return _say('Choose a type for each vehicle.');
     }
 
+    // A guest already in the room being sent to another one: ask from which
+    // night, so the nights spent so far stay priced in the old room.
+    String? moveDate;
+    if (_editing && !state0.isMultiRoom) {
+      final edit = widget.editBooking!;
+      final current = edit.rooms.where((r) => r.status == 'CHECKED_IN').firstOrNull;
+      final newRoom = state0.room;
+      if (current != null && newRoom != null && newRoom.id != current.roomId) {
+        final today = DateTime.now();
+        final inDate = DateTime.tryParse(current.checkInDate ?? '');
+        final outDate = DateTime.tryParse(current.checkOutDate ?? '');
+        if (inDate != null && outDate != null) {
+          final first = inDate.add(const Duration(days: 1));
+          final last = outDate.subtract(const Duration(days: 1));
+          if (!last.isBefore(first)) {
+            var initial = DateTime(today.year, today.month, today.day);
+            if (initial.isBefore(first)) initial = first;
+            if (initial.isAfter(last)) initial = last;
+            final picked = await showAppDatePicker(
+              context: context,
+              firstDate: first,
+              lastDate: last,
+              initialDate: initial,
+              helpText: 'Move to room ${newRoom.roomNumber} from',
+            );
+            if (picked == null || !mounted) return;
+            moveDate = BookingViewModel.iso(picked);
+          }
+        }
+      }
+    }
+
     final Booking? booking;
     if (_editing) {
       booking = await vm.updateBooking(
+        moveDate: moveDate,
         bookingId: widget.editBooking!.id,
         guestName: capitalizeWords(_name.text),
         guestPhone: phone,

@@ -234,6 +234,9 @@ const bookingRoomSchema = z.object({
   bedIds: z.array(z.coerce.number().int().positive('Choose a valid bed.')).optional(),
   checkInDate: dateField('Choose a valid check-in date.').optional(),
   checkOutDate: optionalDateField('Choose a valid check-out date.'),
+  // Edit only: the first night spent in a new room when a checked-in guest is
+  // moved. Defaults to today; nights before it stay priced in the old room.
+  moveDate: dateField('Choose a valid move date.').optional(),
   basePriceOverride: z.preprocess(
     (value) => (value === '' ? null : value),
     z
@@ -516,6 +519,9 @@ const updateBookingSchema = z
     // first room, for clients that only know one.
     rooms: roomsField().optional(),
     roomId: z.coerce.number().int().positive('Choose a valid room.').optional(),
+    // With the flat roomId: the first night in the new room for a guest already
+    // checked in (default today). Same meaning as moveDate on a rooms[] entry.
+    moveDate: dateField('Choose a valid move date.').optional(),
     // Omitted keeps the bed(s) this booking already holds. Explicit null (or
     // []) clears back to no bed; it needs the same three-way handling as
     // discountAmount and the advance fields below, so it can't just be

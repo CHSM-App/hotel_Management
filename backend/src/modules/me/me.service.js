@@ -6,7 +6,7 @@ const { ApiError } = require('../../middleware/errorHandler');
 const rolesService = require('../roles/roles.service');
 const whatsapp = require('../../config/whatsapp');
 const { logger } = require('../../config/logger');
-const { SETTINGS_COLS, SETTINGS_JOIN, settingsFromRow, saveSettings, getSettings } = require('../../config/lodgeSettings');
+const { SETTINGS_COLS, SETTINGS_JOIN, settingsFromRow, saveSettings, getSettings, getAiScanUsed } = require('../../config/lodgeSettings');
 const { issueOtp, verifyAndConsumeOtp } = require('./otp.service');
 const { UPLOAD_DIR: LOGO_DIR } = require('../../middleware/logoUpload');
 const { UPLOAD_DIR: HERO_IMAGE_DIR } = require('../../middleware/heroImageUpload');
@@ -96,7 +96,13 @@ async function getMe(userId) {
       showLogoOnReceipt: !!row.show_logo_on_receipt,
       heroImageUrl: row.hero_image_path ? `/lodge-hero-images/${row.hero_image_path}` : null,
       // Per-property switches kept in dbo.lodge_settings (WhatsApp auto/manual).
-      settings: settingsFromRow(row),
+      settings: {
+        ...settingsFromRow(row),
+        // Credit left for the AI ID scan, in Claude tokens (only when it is on).
+        aiScanRemaining: row.ai_id_scan
+          ? Math.max(0, Number(row.ai_scan_credits || 0) - (await getAiScanUsed(pool, row.lodge_id)))
+          : 0,
+      },
     },
   };
 }
@@ -325,7 +331,9 @@ async function getMySettings(lodgeId) {
 
 async function updateMySettings(lodgeId, patch) {
   // aiIdScan costs us money per scan, so only a super-admin edit may switch it.
-  const { aiIdScan, ...ownerPatch } = patch;
+  // channelManager is an add-on we sell, so it is stripped here too.
+  // aiScanBalance is the credit itself, so it is stripped as well.
+  const { aiIdScan, channelManager, aiScanBalance, ...ownerPatch } = patch;
   await saveSettings(await getPool(), lodgeId, ownerPatch);
   return getSettings(lodgeId);
 }

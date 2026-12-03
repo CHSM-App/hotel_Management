@@ -8,9 +8,12 @@ import '../../domain/models/expense.dart';
 import '../../domain/models/income.dart';
 import '../../domain/models/me.dart';
 import '../../domain/models/report.dart';
+import '../../presentation/providers/accounts_provider.dart';
 import '../../presentation/providers/view_model_provider.dart';
 import '../../presentation/view_models/reports_viewmodel.dart';
+import '../../widgets/format.dart';
 import '../../widgets/neu.dart';
+import '../accounts/accounts_kit.dart' show AccChip;
 import '../bookings/receipt_download.dart';
 import '../../widgets/pill_tabs.dart';
 import '../theme.dart';
@@ -28,6 +31,7 @@ import 'events_report_panel.dart';
 import 'expense_report_excel.dart';
 import 'expense_report_pdf.dart';
 import 'expenses_report_tab.dart';
+import 'finance_summary_panel.dart';
 import 'food_order_report_excel.dart';
 import 'food_order_report_pdf.dart';
 import 'food_orders_report_panel.dart';
@@ -43,7 +47,7 @@ import 'laundry_report_pdf.dart';
 import 'overview_report_panel.dart';
 import 'profit_loss_export.dart';
 import 'profit_loss_panel.dart';
-import 'report_widgets.dart';
+import 'report_links.dart';
 import 'services_report_excel.dart';
 import 'services_report_panel.dart';
 import 'services_report_pdf.dart';
@@ -104,10 +108,10 @@ class _ReportTab {
 /// section shows only the tabs the property and the login can use, and no
 /// tab strip at all when just one is left.
 const _kReportSections = <String, List<String>>{
-  'overview': ['overview'],
+  'overview': ['overview', 'revenue', 'payments'],
   'sales': ['bookings', 'events', 'food', 'bar', 'services', 'laundry'],
-  'finance': ['bills', 'profitLoss', 'expenses', 'income', 'gst'],
-  'assets': ['assets'],
+  'finance': ['financial', 'bills', 'profitLoss', 'expenses', 'income', 'gst'],
+  'assets': ['assets', 'maintenance'],
   // Own sidebar pages under Accounts, one tab each.
   'gst': ['gst'],
   'profitLoss': ['profitLoss'],
@@ -117,13 +121,16 @@ const _kReportSections = <String, List<String>>{
 const _kOwnPageTabs = {'gst', 'profitLoss'};
 
 const _kAllReportTabs = <_ReportTab>[
-  _ReportTab(key: 'overview', label: 'Overview'),
+  _ReportTab(key: 'overview', label: 'Summary'),
+  _ReportTab(key: 'revenue', label: 'Revenue'),
+  _ReportTab(key: 'payments', label: 'Payments & guests'),
   _ReportTab(key: 'bookings', label: 'Room Bookings', capability: 'hasRooms'),
   _ReportTab(key: 'events', label: 'Events & functions', capability: 'hasEvents'),
   _ReportTab(key: 'food', label: 'Restaurant', capability: 'servesFood'),
   _ReportTab(key: 'bar', label: 'Bar', capability: 'hasBar', permission: 'bar.report'),
   _ReportTab(key: 'services', label: 'Other services', capability: 'hasOtherServices'),
   _ReportTab(key: 'laundry', label: 'Laundry', capability: 'hasLaundry'),
+  _ReportTab(key: 'financial', label: 'Financial report'),
   _ReportTab(key: 'bills', label: 'Bills'),
   _ReportTab(key: 'gst', label: 'Tax & GST'),
   _ReportTab(
@@ -134,7 +141,8 @@ const _kAllReportTabs = <_ReportTab>[
   ),
   _ReportTab(key: 'expenses', label: 'Expenses', capability: 'hasExpenses', permission: 'expenses.manage'),
   _ReportTab(key: 'income', label: 'Other Income', capability: 'hasExpenses', permission: 'income.manage'),
-  _ReportTab(key: 'assets', label: 'Assets', capability: 'hasAssets', permission: 'assets.manage'),
+  _ReportTab(key: 'assets', label: 'Value', capability: 'hasAssets', permission: 'assets.manage'),
+  _ReportTab(key: 'maintenance', label: 'Maintenance', capability: 'hasAssets', permission: 'assets.manage'),
 ];
 
 /// Reports: the full tab set the website's Reports/Analysis page offers,
@@ -159,38 +167,25 @@ class ReportsScreen extends ConsumerStatefulWidget {
   /// null for any other host, which gets the local row as before.
   final ValueNotifier<Widget?>? headerActions;
 
-  const ReportsScreen({super.key, this.onBack, this.only, this.headerActions});
+  /// Moves the shell to another section: how a figure opens the page holding
+  /// its rows. Null leaves the figures unlinked.
+  final void Function(String key)? onOpenSection;
+
+  const ReportsScreen({super.key, this.onBack, this.only, this.headerActions, this.onOpenSection});
 
   @override
   ConsumerState<ReportsScreen> createState() => _ReportsScreenState();
 }
 
-/// Tabs whose data is fetched over the shared date range (and so need the
-/// range picker on screen); Expenses/Other Income/Assets report their full
-/// history instead, the same distinction ReportsPanel.jsx draws.
-const _kDateRangedTabs = {'overview', 'bookings', 'events', 'food', 'services', 'laundry', 'gst', 'profitLoss'};
-
-/// Tabs that load their full history once and filter it client-side —
-/// still shown with the same From/To range picker above the tab strip as
-/// the server-ranged tabs, just wired to a locally held range instead of
-/// the shared [ReportsState].
-const _kLocalRangedTabs = {'expenses', 'income', 'assets', 'bills', 'bar'};
-
 /// Tabs with a matching PDF/Excel builder, same parity as the web's own
 /// preview/export buttons for Bookings/Events/Food/GST/Expenses/Other
 /// Income/Assets, plus Profit & Loss.
-const _kDownloadableTabs = {'bills', 'profitLoss', 'bookings', 'events', 'food', 'bar', 'services', 'laundry', 'gst', 'expenses', 'income', 'assets'};
+const _kDownloadableTabs = {'financial', 'maintenance', 'bills', 'profitLoss', 'bookings', 'events', 'food', 'bar', 'services', 'laundry', 'gst', 'expenses', 'income', 'assets'};
 
 class _ReportsScreenState extends ConsumerState<ReportsScreen> {
   String _tab = 'overview';
+  bool _scrolled = false;
   _ReportFormat? _downloading;
-
-  /// Expenses/Other Income/Assets' own From/To — held here (not in
-  /// [ReportsState]) since it only filters an already-loaded list rather
-  /// than triggering a refetch, but shown in the same header spot as the
-  /// server-ranged tabs' picker.
-  String _localFromDate = startOfMonthIso();
-  String _localToDate = todayIso();
 
   List<_ReportTab> _visibleTabs(Me me) {
     final section = widget.only == null ? null : _kReportSections[widget.only];
@@ -201,11 +196,18 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
         .toList();
   }
 
-  /// Whether a date (or timestamp) falls inside the dates chosen above the tabs.
-  bool _inLocalRange(String date) {
+  /// Whether a date (or timestamp) falls inside the dates chosen above.
+  bool _inRange(String date) {
     if (date.length < 10) return false;
     final day = date.substring(0, 10);
-    return day.compareTo(_localFromDate) >= 0 && day.compareTo(_localToDate) <= 0;
+    final state = ref.read(reportsViewModelProvider);
+    return day.compareTo(state.fromDate) >= 0 && day.compareTo(state.toDate) <= 0;
+  }
+
+  /// Profit & Loss figures are for logins with both permissions only.
+  bool get _canProfit {
+    final user = ref.read(authViewModelProvider).me?.user;
+    return (user?.can('profitLoss.view') ?? false) && (user?.can('expenses.manage') ?? false);
   }
 
   bool _canDownload(ReportsState state) => switch (_tab) {
@@ -217,10 +219,11 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
     'laundry' => state.laundry is AsyncData,
     'gst' => state.gst is AsyncData,
     'profitLoss' => state.profitLoss is AsyncData,
+    'financial' => _canProfit && state.profitLoss is AsyncData,
     'bookings' => state.bookings is AsyncData,
     'expenses' => state.expensesReport is AsyncData,
     'income' => state.incomeReport is AsyncData,
-    'assets' => state.assetsReport is AsyncData,
+    'assets' || 'maintenance' => state.assetsReport is AsyncData,
     _ => false,
   };
 
@@ -242,7 +245,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
               ? await FoodOrderReportPdf.download(report)
               : await FoodOrderReportExcel.download(report);
         case 'bar':
-          final report = await loadBarReport(ref, _localFromDate, _localToDate);
+          final report = await loadBarReport(ref, state.fromDate, state.toDate);
           path = format == _ReportFormat.pdf
               ? await BarReportPdf.download(report, lodgeName: lodge?.name)
               : await BarReportExcel.download(report, lodgeName: lodge?.name);
@@ -263,25 +266,25 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
           path = format == _ReportFormat.pdf
               ? await GstReportPdf.download(report, lodgeName: lodge?.name, gstin: gstin)
               : await GstReportExcel.download(report, lodgeName: lodge?.name, gstin: gstin);
-        case 'profitLoss':
+        case 'profitLoss' || 'financial':
           final report = (state.profitLoss as AsyncData<ProfitLossReport>).value;
           final history = state.plHistory?.valueOrNull;
           path = format == _ReportFormat.pdf
               ? await ProfitLossPdf.download(report, history: history)
               : await ProfitLossExcel.download(report, history: history);
         case 'bills':
-          final data = await ref.read(billRegisterProvider((_localFromDate, _localToDate)).future);
+          final data = await ref.read(billRegisterProvider((state.fromDate, state.toDate)).future);
           // A file without the bar's bills must not pass for the whole register.
           if (data.barError != null) throw StateError('Bar counter bills could not be loaded: ${data.barError}');
           final lines = billLines(data.invoices, data.barBills);
           path = format == _ReportFormat.pdf
-              ? await BillsReportPdf.download(lines, _localFromDate, _localToDate, lodgeName: lodge?.name)
-              : await BillsReportExcel.download(lines, _localFromDate, _localToDate);
+              ? await BillsReportPdf.download(lines, state.fromDate, state.toDate, lodgeName: lodge?.name)
+              : await BillsReportExcel.download(lines, state.fromDate, state.toDate);
         case 'expenses':
           // The file covers the same dates as the page it is downloaded from.
           final expenses = [
             for (final e in (state.expensesReport as AsyncData<List<Expense>>).value)
-              if (_inLocalRange(e.expenseDate)) e,
+              if (_inRange(e.expenseDate)) e,
           ];
           path = format == _ReportFormat.pdf
               ? await ExpenseReportPdf.download(expenses, lodgeName: lodge?.name)
@@ -289,17 +292,17 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
         case 'income':
           final income = [
             for (final e in (state.incomeReport as AsyncData<List<IncomeEntry>>).value)
-              if (_inLocalRange(e.incomeDate)) e,
+              if (_inRange(e.incomeDate)) e,
           ];
           path = format == _ReportFormat.pdf
               ? await IncomeReportPdf.download(income, lodgeName: lodge?.name)
               : await IncomeReportExcel.download(income, lodgeName: lodge?.name);
-        case 'assets':
+        case 'assets' || 'maintenance':
           final all = (state.assetsReport as AsyncData<AssetsReportData>).value;
           // The same rule the Assets page uses: bought, or repair opened, in range.
           final data = AssetsReportData(
-            assets: [for (final a in all.assets) if (_inLocalRange(a.purchaseDate)) a],
-            workOrders: [for (final w in all.workOrders) if (_inLocalRange(w.openedAt)) w],
+            assets: [for (final a in all.assets) if (_inRange(a.purchaseDate)) a],
+            workOrders: [for (final w in all.workOrders) if (_inRange(w.openedAt)) w],
           );
           path = format == _ReportFormat.pdf
               ? await AssetReportPdf.download(data.assets, data.workOrders, lodgeName: lodge?.name)
@@ -366,8 +369,6 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
       _tab = tabs.first.key;
     }
 
-    final showRange = _kDateRangedTabs.contains(_tab);
-    final showLocalRange = _kLocalRangedTabs.contains(_tab);
     final showDownload = _kDownloadableTabs.contains(_tab);
     final canDownload = _canDownload(state);
 
@@ -384,77 +385,116 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
       });
     }
 
-    return Column(
-      children: [
-        if (widget.headerActions == null)
-          _ReportsTitleBar(
-            onBack: widget.onBack,
-            showDownload: showDownload,
-            canDownload: canDownload,
-            downloading: _downloading,
-            onDownload: (format) => _download(state, format),
-          ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(
-            AppTheme.s16,
-            AppTheme.s8,
-            AppTheme.s16,
-            AppTheme.s8,
-          ),
-          child: Column(
-            children: [
-              if (tabs.length > 1) ...[
-                _SubTabs(tabs: tabs, selected: _tab, onSelect: (t) => setState(() => _tab = t)),
-                const SizedBox(height: AppTheme.s12),
-              ],
-              if (showRange) ...[
-                _RangePicker(state: state),
-              ] else if (showLocalRange) ...[
-                ReportDateRangeFilter(
-                  fromDate: _localFromDate,
-                  toDate: _localToDate,
-                  onFromChanged: (v) => setState(() => _localFromDate = v),
-                  onToChanged: (v) => setState(() => _localToDate = v),
+    final open = widget.onOpenSection;
+    final gutter = AppTheme.gutter(context);
+    return ReportLinks(
+      allowed: openableSections(me),
+      open: open == null
+          ? null
+          : (key) {
+              final range = (from: state.fromDate, to: state.toDate);
+              // Read first: moving away disposes this screen.
+              final handoff = ref.read(reportRangeProvider.notifier);
+              open(key);
+              handoff.state = range;
+            },
+      child: Column(
+        children: [
+          if (widget.headerActions == null)
+            _ReportsTitleBar(
+              onBack: widget.onBack,
+              showDownload: showDownload,
+              canDownload: canDownload,
+              downloading: _downloading,
+              onDownload: (format) => _download(state, format),
+            ),
+          // The header casts a shadow once the page has scrolled under it.
+          AnimatedContainer(
+            duration: AppMotion.of(context),
+            decoration: BoxDecoration(
+              color: AppTheme.bg,
+              border: Border(bottom: BorderSide(color: _scrolled ? AppTheme.border : Colors.transparent)),
+              boxShadow: _scrolled ? AppTheme.subtle : const [],
+            ),
+            padding: const EdgeInsets.only(top: AppTheme.s8, bottom: AppTheme.s8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (tabs.length > 1) ...[
+                  Padding(
+                    padding: PillTabs.stripPadding(context),
+                    child: PillTabs(
+                      inset: gutter,
+                      selected: _tab,
+                      onSelect: (t) => setState(() {
+                        _tab = t;
+                        _scrolled = false;
+                      }),
+                      tabs: [for (final t in tabs) PillTab(t.key, t.label, _kTabIcons[t.key] ?? Icons.bar_chart_rounded)],
+                    ),
+                  ),
+                  const SizedBox(height: AppTheme.s8),
+                ],
+                Padding(
+                  padding: EdgeInsets.symmetric(horizontal: gutter),
+                  child: _RangeBar(state: state),
                 ),
               ],
-            ],
+            ),
           ),
-        ),
-        Expanded(
-          child: RefreshIndicator(
-            onRefresh: () {
-              ref.invalidate(billRegisterProvider);
-              return ref.read(reportsViewModelProvider.notifier).refresh();
-            },
-            color: AppTheme.accent,
-            child: (showRange && !state.validRange)
-                ? ListView(
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    children: const [
-                      NeuNotice(
-                        icon: Icons.date_range_rounded,
-                        message: 'Choose a valid date range.',
-                      ),
-                    ],
-                  )
-                : switch (_tab) {
-                    'bookings' => const BookingsReportPanel(),
-                    'events' => const EventsReportPanel(),
-                    'food' => const FoodOrdersReportPanel(),
-                    'bar' => BarReportPanel(fromDate: _localFromDate, toDate: _localToDate),
-                    'services' => const ServicesReportPanel(),
-                    'laundry' => const LaundryReportPanel(),
-                    'gst' => const GstReportPanel(),
-                    'profitLoss' => const ProfitLossPanel(),
-                    'expenses' => ExpensesReportTab(fromDate: _localFromDate, toDate: _localToDate),
-                    'income' => IncomeReportTab(fromDate: _localFromDate, toDate: _localToDate),
-                    'assets' => AssetsReportTab(fromDate: _localFromDate, toDate: _localToDate),
-                    'bills' => BillsReportPanel(fromDate: _localFromDate, toDate: _localToDate),
-                    _ => const OverviewReportPanel(),
-                  },
+          Expanded(
+            child: NotificationListener<ScrollNotification>(
+              onNotification: (n) {
+                if (n.metrics.axis == Axis.vertical) {
+                  final scrolled = n.metrics.pixels > 4;
+                  if (scrolled != _scrolled) setState(() => _scrolled = scrolled);
+                }
+                return false;
+              },
+              child: RefreshIndicator(
+                onRefresh: () {
+                  ref.invalidate(billRegisterProvider);
+                  ref.invalidate(accountsLedgerProvider);
+                  return ref.read(reportsViewModelProvider.notifier).refresh();
+                },
+                color: AppTheme.accent,
+                child: AnimatedSwitcher(
+                  duration: AppMotion.of(context),
+                  switchInCurve: AppMotion.enter,
+                  switchOutCurve: AppMotion.leave,
+                  child: KeyedSubtree(
+                    key: ValueKey(_tab),
+                    child: !state.validRange
+                        ? ListView(
+                            physics: const AlwaysScrollableScrollPhysics(),
+                            children: const [NeuNotice(icon: Icons.date_range_rounded, message: 'Choose a valid date range.')],
+                          )
+                        : switch (_tab) {
+                            'bookings' => const BookingsReportPanel(),
+                            'events' => const EventsReportPanel(),
+                            'food' => const FoodOrdersReportPanel(),
+                            'bar' => BarReportPanel(fromDate: state.fromDate, toDate: state.toDate),
+                            'services' => const ServicesReportPanel(),
+                            'laundry' => const LaundryReportPanel(),
+                            'gst' => const GstReportPanel(),
+                            'profitLoss' => const ProfitLossPanel(),
+                            'financial' => const FinanceSummaryPanel(),
+                            'expenses' => ExpensesReportTab(fromDate: state.fromDate, toDate: state.toDate),
+                            'income' => IncomeReportTab(fromDate: state.fromDate, toDate: state.toDate),
+                            'assets' => AssetsReportTab(fromDate: state.fromDate, toDate: state.toDate),
+                            'maintenance' => AssetsReportTab(fromDate: state.fromDate, toDate: state.toDate, maintenance: true),
+                            'bills' => BillsReportPanel(fromDate: state.fromDate, toDate: state.toDate),
+                            'revenue' => const OverviewReportPanel(view: OverviewView.revenue),
+                            'payments' => const OverviewReportPanel(view: OverviewView.payments),
+                            _ => const OverviewReportPanel(),
+                          },
+                  ),
+                ),
+              ),
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
@@ -584,145 +624,77 @@ class _DownloadActions extends StatelessWidget {
   }
 }
 
-class _SubTabs extends StatelessWidget {
-  final List<_ReportTab> tabs;
-  final String selected;
-  final ValueChanged<String> onSelect;
+const _kTabIcons = <String, IconData>{
+  'overview': Icons.dashboard_rounded,
+  'revenue': Icons.show_chart_rounded,
+  'payments': Icons.account_balance_wallet_rounded,
+  'bookings': Icons.bed_rounded,
+  'events': Icons.celebration_rounded,
+  'food': Icons.restaurant_rounded,
+  'bar': Icons.local_bar_rounded,
+  'services': Icons.room_service_rounded,
+  'laundry': Icons.local_laundry_service_rounded,
+  'financial': Icons.query_stats_rounded,
+  'bills': Icons.receipt_long_rounded,
+  'expenses': Icons.payments_rounded,
+  'income': Icons.savings_rounded,
+  'assets': Icons.inventory_2_rounded,
+  'maintenance': Icons.build_rounded,
+};
 
-  const _SubTabs({required this.tabs, required this.selected, required this.onSelect});
+String _isoDay(DateTime d) => d.toIso8601String().substring(0, 10);
 
-  static const _icons = {
-    'overview': Icons.dashboard_rounded,
-    'bookings': Icons.bed_rounded,
-    'events': Icons.celebration_rounded,
-    'food': Icons.restaurant_rounded,
-    'services': Icons.room_service_rounded,
-    'laundry': Icons.local_laundry_service_rounded,
-    'bills': Icons.receipt_long_rounded,
-    'gst': Icons.account_balance_rounded,
-    'profitLoss': Icons.trending_up_rounded,
-    'expenses': Icons.payments_rounded,
-    'income': Icons.savings_rounded,
-    'assets': Icons.inventory_2_rounded,
-  };
-
-  @override
-  Widget build(BuildContext context) {
-    return PillTabs(
-      selected: selected,
-      onSelect: onSelect,
-      tabs: [
-        for (final t in tabs) PillTab(t.key, t.label, _icons[t.key] ?? Icons.bar_chart_rounded),
-      ],
-    );
-  }
-}
-
-/// From/To date fields plus a month shortcut, the same three controls the
-/// web filter bar offers.
-class _RangePicker extends ConsumerWidget {
+/// The dates every report reads: the usual ranges one tap away, or pick two.
+class _RangeBar extends ConsumerWidget {
   final ReportsState state;
 
-  const _RangePicker({required this.state});
+  const _RangeBar({required this.state});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final vm = ref.read(reportsViewModelProvider.notifier);
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final presets = <(String, DateTime, DateTime)>[
+      ('Today', today, today),
+      ('This month', DateTime(now.year, now.month), today),
+      ('Last month', DateTime(now.year, now.month - 1), DateTime(now.year, now.month, 0)),
+      ('This year', DateTime(now.year), today),
+    ];
+    final on = [
+      for (final p in presets)
+        if (_isoDay(p.$2) == state.fromDate && _isoDay(p.$3) == state.toDate) p.$1,
+    ].firstOrNull;
 
-    return Row(
-      children: [
-        Expanded(
-          child: _DateField(
-            label: 'From',
-            value: state.fromDate,
-            onPick: (picked) => vm.setRange(picked, state.toDate),
-          ),
+    Future<void> custom() async {
+      final r = await showAppDateRangePicker(
+        context: context,
+        firstDate: DateTime(now.year - 10),
+        lastDate: DateTime(now.year + 1, 12, 31),
+        initialDateRange: DateTimeRange(
+          start: DateTime.tryParse(state.fromDate) ?? today,
+          end: DateTime.tryParse(state.toDate) ?? today,
         ),
-        const SizedBox(width: AppTheme.s8),
-        Expanded(
-          child: _DateField(
-            label: 'To',
-            value: state.toDate,
-            minDate: state.fromDate,
-            onPick: (picked) => vm.setRange(state.fromDate, picked),
-          ),
-        ),
-      ],
-    );
-  }
-}
+      );
+      if (r != null) vm.setRange(_isoDay(r.start), _isoDay(r.end));
+    }
 
-class _DateField extends StatelessWidget {
-  final String label;
-  final String value;
-  final String? minDate;
-  final ValueChanged<String> onPick;
-
-  const _DateField({
-    required this.label,
-    required this.value,
-    required this.onPick,
-    this.minDate,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final parsed = DateTime.tryParse(value);
-    return GestureDetector(
-      onTap: () async {
-        final now = DateTime.now();
-        final min = minDate != null ? DateTime.tryParse(minDate!) : null;
-        final picked = await showAppDatePicker(
-          context: context,
-          initialDate: parsed ?? now,
-          firstDate: min ?? DateTime(now.year - 5),
-          lastDate: DateTime(now.year + 1),
-        );
-        if (picked == null) return;
-        final iso =
-            '${picked.year}-${picked.month.toString().padLeft(2, '0')}-${picked.day.toString().padLeft(2, '0')}';
-        onPick(iso);
-      },
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: AppTheme.s12, vertical: 10),
-        decoration: BoxDecoration(
-          color: AppTheme.card,
-          borderRadius: BorderRadius.circular(AppTheme.rLarge),
-          border: Border.all(color: AppTheme.border),
-          boxShadow: AppTheme.subtle,
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 22,
-              height: 22,
-              decoration: BoxDecoration(
-                color: AppTheme.accent,
-                borderRadius: BorderRadius.circular(7),
-              ),
-              child: const Icon(Icons.calendar_today_rounded, size: 12, color: Colors.white),
-            ),
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          for (final p in presets) ...[
+            AccChip(label: p.$1, selected: on == p.$1, onTap: () => vm.setRange(_isoDay(p.$2), _isoDay(p.$3))),
             const SizedBox(width: AppTheme.s8),
-            Flexible(
-              child: Text(
-                parsed == null ? label : '${parsed.day} ${_monthShort(parsed.month)} ${parsed.year}',
-                style: TextStyle(
-                  color: parsed == null ? AppTheme.muted : AppTheme.heading,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w400,
-                ),
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
           ],
-        ),
+          AccChip(
+            icon: Icons.date_range_rounded,
+            label: on != null ? 'Custom' : '${formatIsoDate(state.fromDate)} – ${formatIsoDate(state.toDate)}',
+            selected: on == null,
+            onTap: custom,
+          ),
+        ],
       ),
     );
   }
-
-  static String _monthShort(int month) => const [
-    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
-  ][month - 1];
 }

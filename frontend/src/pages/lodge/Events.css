@@ -1212,32 +1212,30 @@
   white-space: nowrap;
 }
 
-/* A venue's rate card: name, type, price, (block hours,) remove — one line each. */
+/* A venue's rate card: [name + remove], type switch, price (+ block hours). */
 .venue-rate {
   display: grid;
-  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, 1fr) 40px;
-  grid-template-areas: 'name type price remove';
-  align-items: center;
   gap: 8px;
   margin-top: 8px;
+  padding: 10px;
+  border: 1px solid var(--field-border);
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.015);
 }
-
-.venue-rate--block {
-  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 0.9fr) minmax(0, 0.6fr) 40px;
-  grid-template-areas: 'name type price hours remove';
-}
-
-.venue-rate > :first-child { grid-area: name; }
-.venue-rate > select { grid-area: type; }
-.venue-rate__price { grid-area: price; }
-.venue-rate__hours { grid-area: hours; }
-.venue-rate > input,
-.venue-rate > select { width: 100%; min-width: 0; }
+.venue-rate__head { display: flex; gap: 8px; align-items: center; }
+.venue-rate__types { flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; padding: 2px; border: 1px solid var(--field-border); border-radius: 10px; background: #fff; }
+.venue-rate__types button { padding: 6px 4px; border: 0; border-radius: 8px; background: transparent; font-size: 13px; font-weight: 600; cursor: pointer; color: var(--text); }
+.venue-rate__types button.is-on { background: var(--brand); color: #fff; }
+.venue-rate__fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; }
+.venue-rate__field { display: grid; gap: 3px; min-width: 0; }
+.venue-rate__field--wide { grid-column: 1 / -1; }
+.venue-rate__field label { font-size: 12px; }
+.venue-rate__field input { width: 100%; min-width: 0; }
 
 .venue-rate__remove {
-  grid-area: remove;
-  width: 40px;
-  height: 40px;
+  flex: none;
+  width: 32px;
+  height: 32px;
   border: 1px solid var(--field-border);
   border-radius: 8px;
   background: transparent;
@@ -1267,21 +1265,6 @@
 
 .venue-rate__add:hover:not(:disabled) { border-color: var(--brand); }
 .venue-rate__add:disabled { opacity: 0.5; cursor: default; }
-
-/* Phones: name and remove on top, the figures underneath. */
-@media (max-width: 560px) {
-  .venue-rate {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 40px;
-    grid-template-areas: 'name name remove' 'type price price';
-    padding-bottom: 10px;
-    border-bottom: 1px solid var(--field-border);
-  }
-
-  .venue-rate--block {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 40px;
-    grid-template-areas: 'name name remove' 'type price price' 'hours hours hours';
-  }
-}
 
 .events-quote {
   margin-top: 6px;

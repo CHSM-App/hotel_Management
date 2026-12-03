@@ -1533,14 +1533,13 @@ function VenuesTab({ venues, reloadCatalogue }) {
     const fd = new FormData();
     fd.append('name', String(d.name).trim());
     fd.append('capacityPax', d.capacityPax === '' || d.capacityPax == null ? '' : String(Number(d.capacityPax)));
-    fd.append('baseCharge', String(Number(d.baseCharge) || 0));
     // The whole rate card, as one JSON field next to the photos.
     fd.append(
       'rates',
       JSON.stringify(
         d.rates.map((r) => ({
           id: r.id,
-          label: r.label.trim(),
+          label: r.label.trim() || undefined, // old names only; the server names new rates
           rateType: r.rateType,
           amount: Number(r.amount),
           blockHours: r.rateType === 'BLOCK' ? Number(r.blockHours) : undefined,
@@ -1556,20 +1555,20 @@ function VenuesTab({ venues, reloadCatalogue }) {
     // Every field is checked, so one press shows everything that needs fixing.
     const errs = {};
     if (!String(form.name).trim()) errs.name = 'Venue name is required';
-    if (!(Number(form.capacityPax) > 0)) errs.capacityPax = 'Capacity is required';
-    if (!(Number(form.baseCharge) > 0)) errs.baseCharge = 'Rent is required';
+    if (form.capacityPax !== '' && !(Number(form.capacityPax) > 0)) errs.capacityPax = 'Enter a capacity above 0, or leave it blank';
     // A blank amount would save as a free hire, so it is refused here.
     const badRate = form.rates.find(
-      (r) => !r.label.trim() || r.amount === '' || Number(r.amount) < 0 || (r.rateType === 'BLOCK' && !(Number(r.blockHours) > 0))
+      (r) => r.amount === '' || Number(r.amount) <= 0 || (r.rateType === 'BLOCK' && !(Number(r.blockHours) > 0))
     );
-    if (badRate) errs.rates = 'Give each rate a name and a price, and each fixed block its hours.';
+    if (!form.rates.length) errs.rates = 'Add at least one rate: per hour, per day, or a fixed block.';
+    else if (badRate) errs.rates = 'Give each rate a price, and each fixed block its hours.';
     setFieldErrors(errs);
     if (errs.rates) setFormError(errs.rates);
-    const first = ['name', 'capacityPax', 'baseCharge'].find((key) => errs[key]);
+    const first = ['name', 'capacityPax'].find((key) => errs[key]);
     if (!first && errs.rates) return;
     if (first) {
       setFormError('');
-      document.getElementById({ name: 'venueName', capacityPax: 'venueCapacity', baseCharge: 'venueCharge' }[first])?.focus();
+      document.getElementById({ name: 'venueName', capacityPax: 'venueCapacity' }[first])?.focus();
       return;
     }
     setBusy(true);
@@ -1709,13 +1708,9 @@ function VenuesTab({ venues, reloadCatalogue }) {
                   <div className="room-card__top">
                     {/* The photoless band above already carries the name. */}
                     {cover && <span className="room-card__number">{v.name}</span>}
-                    <span className="room-card__rate">
-                      <CountText value={formatPrice(v.baseCharge)} />
-                      <span className="room-card__rate-unit"> /day</span>
-                    </span>
                   </div>
                   <div className="room-card__category">
-                    {v.rates?.length ? v.rates.map(rateSummary).join('  ·  ') : 'Venue rent'}
+                    {v.rates?.length ? v.rates.map(rateSummary).join('  ·  ') : `${formatPrice(v.baseCharge)} / day`}
                   </div>
                   {v.capacityPax ? (
                     <div className="room-card__chips">
@@ -1808,8 +1803,7 @@ function VenuesTab({ venues, reloadCatalogue }) {
             <div className="field-row">
               <div className="field">
                 <label htmlFor="venueCapacity">
-                  Capacity (guests)
-                  <Req />
+                  Capacity (guests, optional)
                 </label>
                 <input
                   id="venueCapacity"
@@ -1822,64 +1816,54 @@ function VenuesTab({ venues, reloadCatalogue }) {
                 />
                 {fieldErrors.capacityPax && <p className="field__error">{fieldErrors.capacityPax}</p>}
               </div>
-              <div className="field">
-                <label htmlFor="venueCharge">
-                  {form.rates.length ? 'Default rent per day (₹)' : 'Rent per day (₹)'}
-                  <Req />
-                </label>
-                <input
-                  id="venueCharge"
-                  type="number"
-                  min="1"
-                  value={form.baseCharge}
-                  aria-invalid={Boolean(fieldErrors.baseCharge) || undefined}
-                  onChange={(e) => setField('baseCharge', e.target.value)}
-                  placeholder="e.g. 25000"
-                />
-                {fieldErrors.baseCharge && <p className="field__error">{fieldErrors.baseCharge}</p>}
-              </div>
             </div>
             <div className="field">
-              <label>Rates</label>
+              <label>
+                Rates
+                <Req />
+              </label>
               <small className="field__hint">Per hour, per day, or a fixed block (e.g. 4 hours only). Pick one when booking.</small>
               {form.rates.map((r, i) => (
-                <div className={`venue-rate${r.rateType === 'BLOCK' ? ' venue-rate--block' : ''}`} key={r.key}>
-                  <input
-                    aria-label="Rate name"
-                    placeholder="Name, e.g. 4 hours only"
-                    maxLength={60}
-                    value={r.label}
-                    onChange={(e) => setRate(i, { label: e.target.value })}
-                  />
-                  <select aria-label="Rate type" value={r.rateType} onChange={(e) => setRate(i, { rateType: e.target.value })}>
+                <div className="venue-rate" key={r.key}>
+                  <div className="venue-rate__head">
+                  <div className="venue-rate__types" role="radiogroup" aria-label="Rate type">
                     {RATE_TYPES.map(([key, label]) => (
-                      <option key={key} value={key}>
+                      <button
+                        key={key}
+                        type="button"
+                        role="radio"
+                        aria-checked={r.rateType === key}
+                        className={r.rateType === key ? 'is-on' : ''}
+                        onClick={() => setRate(i, { rateType: key, label: '', blockHours: key === 'BLOCK' ? r.blockHours : '' })}
+                      >
                         {label}
-                      </option>
+                      </button>
                     ))}
-                  </select>
-                  <input className="venue-rate__price" aria-label="Rate price" type="number" min="0" placeholder="Price ₹" value={r.amount} onChange={(e) => setRate(i, { amount: e.target.value })} />
-                  {r.rateType === 'BLOCK' && (
-                    <input
-                      className="venue-rate__hours"
-                      aria-label="Hours in the block"
-                      type="number"
-                      min="0"
-                      step="0.5"
-                      placeholder="Hours"
-                      value={r.blockHours}
-                      onChange={(e) => setRate(i, { blockHours: e.target.value })}
-                    />
-                  )}
-                  <button
-                    type="button"
-                    className="venue-rate__remove"
-                    title="Remove this rate"
-                    aria-label={`Remove rate ${r.label}`}
-                    onClick={() => setForm((d) => ({ ...d, rates: d.rates.filter((_, x) => x !== i) }))}
-                  >
-                    ×
-                  </button>
+                  </div>
+                    <button
+                      type="button"
+                      className="venue-rate__remove"
+                      title="Remove this rate"
+                      aria-label="Remove this rate"
+                      onClick={() => setForm((d) => ({ ...d, rates: d.rates.filter((_, x) => x !== i) }))}
+                    >
+                      ×
+                    </button>
+                  </div>
+                  <div className="venue-rate__fields">
+                    <div className="venue-rate__field">
+                      <label>
+                        {r.rateType === 'HOUR' ? 'Price per hour (₹)' : r.rateType === 'DAY' ? 'Price per day (₹)' : 'Block price (₹)'}
+                      </label>
+                      <input aria-label="Rate price" type="number" min="0" value={r.amount} onChange={(e) => setRate(i, { amount: e.target.value })} />
+                    </div>
+                    {r.rateType === 'BLOCK' && (
+                      <div className="venue-rate__field">
+                        <label>Block hours</label>
+                        <input aria-label="Hours in the block" type="number" min="0" step="0.5" placeholder="4" value={r.blockHours} onChange={(e) => setRate(i, { blockHours: e.target.value })} />
+                      </div>
+                    )}
+                  </div>
                 </div>
               ))}
               <button

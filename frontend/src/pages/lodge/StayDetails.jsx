@@ -7,6 +7,7 @@ import {
   ReceiptIcon,
 } from '../../components/StaySummaryIcons';
 import './stayDetails.css';
+import { channelInfo } from './otaChannels';
 import { formatPrice } from './priceFormat';
 import { describeAdvance } from './paymentSplit';
 import {
@@ -102,7 +103,15 @@ function Person({ name, role, phone, idType, idNumber, hasDocument, onView, view
   );
 }
 
-const extrasText = (charges) => (charges || []).map((c) => (c.quantity > 1 ? `${c.name} ×${c.quantity}` : c.name));
+// What the last part of an online rate plan code means for the guest.
+const MEAL_PLAN = {
+  EP: 'Room only',
+  CP: 'Breakfast included',
+  MAP: 'Breakfast and one more meal included',
+  AP: 'All three meals included',
+};
+
+const extrasText =(charges) => (charges || []).map((c) => (c.quantity > 1 ? `${c.name} ×${c.quantity}` : c.name));
 
 export default function StayDetails({
   booking,
@@ -306,6 +315,61 @@ export default function StayDetails({
             {idProofError && <div className="form-banner form-banner--error" role="alert">{idProofError}</div>}
           </Section>
 
+          {booking.source === 'OTA' && (
+            <Section icon={<ReceiptIcon />} title="Online booking" extra={channelInfo(booking.channel).name}>
+              <dl className="sdm-rows">
+                <dt>Payment</dt>
+                <dd>
+                  {booking.payAtHotel
+                    ? 'Pay at the hotel: collect the full amount'
+                    : `Already paid to ${channelInfo(booking.channel).name}`}
+                </dd>
+                {booking.otaCommission != null && (
+                  <>
+                    <dt>Platform commission</dt>
+                    <dd>{formatPrice(booking.otaCommission)}</dd>
+                  </>
+                )}
+                {booking.mealPlan && (
+                  <>
+                    <dt>Meal plan</dt>
+                    <dd>{MEAL_PLAN[booking.mealPlan] || booking.mealPlan}</dd>
+                  </>
+                )}
+                <dt>Guest requests</dt>
+                <dd>{booking.specialRequests?.trim() || 'None'}</dd>
+                {booking.guestEmail && (
+                  <>
+                    <dt>Guest email</dt>
+                    <dd>{booking.guestEmail}</dd>
+                  </>
+                )}
+                {booking.guestAddress && (
+                  <>
+                    <dt>Guest address</dt>
+                    <dd>{booking.guestAddress}</dd>
+                  </>
+                )}
+                {booking.otaBookedOn && (
+                  <>
+                    <dt>Booked online on</dt>
+                    <dd>{booking.otaBookedOn}</dd>
+                  </>
+                )}
+                {booking.otaTax != null && (
+                  <>
+                    <dt>Tax reported by the platform</dt>
+                    <dd>
+                      {formatPrice(booking.otaTax)}
+                      {booking.otaTcs ? ` · TCS ${formatPrice(booking.otaTcs)}` : ''}
+                      {booking.otaTds ? ` · TDS ${formatPrice(booking.otaTds)}` : ''}
+                    </dd>
+                  </>
+                )}
+              </dl>
+            </Section>
+          )}
+
           {children}
         </div>
 
@@ -444,7 +508,16 @@ export default function StayDetails({
           )}
 
           {/* PAYMENTS */}
-          {(booking.advanceAmount != null || foodOrdersOpen.length > 0 || servicesOpen.length > 0 || barOpen.length > 0) && <div className="pb__group">Payments</div>}
+          {(booking.advanceAmount != null || booking.otaPrepaidAmount > 0 || foodOrdersOpen.length > 0 || servicesOpen.length > 0 || barOpen.length > 0) && <div className="pb__group">Payments</div>}
+          {booking.otaPrepaidAmount > 0 && (
+            <div className="sim-result__line">
+              <span>
+                Paid on {channelInfo(booking.channel).name}
+                <span className="bookings-panel__muted"> · prepaid by the guest</span>
+              </span>
+              <span>− {formatPrice(booking.otaPrepaidAmount)}</span>
+            </div>
+          )}
           {booking.advanceAmount != null && (
             <div className="sim-result__line">
               <span>

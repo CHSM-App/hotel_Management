@@ -854,6 +854,24 @@
   border-color: rgba(255, 255, 255, 0.7);
 }
 
+/* AI credit pill: full wording on desktop, "AI 1,234" on a phone so it fits
+   beside the link chip, bell and profile. */
+.ai-credit__short {
+  display: none;
+}
+
+@media (max-width: 800px) {
+  .ai-credit__long {
+    display: none;
+  }
+  .ai-credit__short {
+    display: inline;
+  }
+  .dash-topbar__link-copy {
+    padding: 7px 10px;
+  }
+}
+
 /* The rail is 240px to match the brand block above it — already true, and now
    load-bearing, so the two are pinned to the same token. */
 .dash-topbar--light + .dash-body .dash-sidebar {

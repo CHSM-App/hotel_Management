@@ -4,18 +4,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../domain/models/report.dart';
 import '../../presentation/providers/view_model_provider.dart';
 import '../../widgets/format.dart';
-import '../../widgets/neu.dart';
 import '../theme.dart';
 import 'report_insights.dart';
+import 'report_kit.dart';
 import 'report_widgets.dart';
 
-import 'laundry_report_excel.dart' show kLaundryOrderStatusLabel;
-
-const Map<String, String> _kGuestLaundryStatusLabel = kLaundryOrderStatusLabel;
-
-/// Laundry register — hotel linen through the wash, plus (where the
-/// property also takes guest laundry) their orders, shown for information
-/// only. Mirrors the web's Reports > Laundry tab.
+/// Reports > Laundry: linen through the wash and guest laundry.
 class LaundryReportPanel extends ConsumerWidget {
   const LaundryReportPanel({super.key});
 
@@ -24,9 +18,7 @@ class LaundryReportPanel extends ConsumerWidget {
     final async = ref.watch(reportsViewModelProvider).laundry;
     final hasOtherServices = ref.watch(authViewModelProvider).me?.lodge.hasOtherServices ?? false;
 
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(AppTheme.s16, AppTheme.s4, AppTheme.s16, AppTheme.s32),
-      physics: const AlwaysScrollableScrollPhysics(),
+    return InsightPage(
       children: [
         switch (async) {
           null || AsyncLoading() => const ReportLoading(),
@@ -51,146 +43,50 @@ class _Loaded extends StatelessWidget {
     final guest = report.guest;
 
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text('Hotel laundry in this period', style: Theme.of(context).textTheme.titleMedium),
+        Text('Hotel laundry', style: Theme.of(context).textTheme.titleMedium),
         const SizedBox(height: AppTheme.s8),
-        StatGrid(
-          items: [
-            StatItem(label: 'Sent for washing', value: '${linen.totals.sent}'),
-            StatItem(label: 'Received washed', value: '${linen.totals.received}', accent: true),
-            StatItem(label: 'Lost', value: '${linen.totals.lost}'),
-            StatItem(label: 'Damaged', value: '${linen.totals.damaged}'),
-            StatItem(label: 'In wash now', value: '${linen.totals.inWashNow}'),
-          ],
-        ),
-        const SizedBox(height: AppTheme.s16),
+        MetricGrid([
+          Metric(label: 'Sent for washing', value: '${linen.totals.sent}', icon: Icons.local_laundry_service_rounded, hero: true, link: 'laundry'),
+          Metric(label: 'Received washed', value: '${linen.totals.received}', icon: Icons.check_circle_rounded, color: AppTheme.vacant),
+          Metric(label: 'In wash now', value: '${linen.totals.inWashNow}', icon: Icons.autorenew_rounded, link: 'laundry'),
+          Metric(label: 'Lost', value: '${linen.totals.lost}', icon: Icons.help_outline_rounded, color: AppTheme.reserved),
+          Metric(label: 'Damaged', value: '${linen.totals.damaged}', icon: Icons.broken_image_rounded, color: AppTheme.checkout),
+        ]),
         if (hasOtherServices) ...[
-          Text('Guest laundry taken in this period', style: Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height: AppTheme.s24),
+          Text('Guest laundry', style: Theme.of(context).textTheme.titleMedium),
           const SizedBox(height: AppTheme.s8),
-          StatGrid(
-            items: [
-              StatItem(label: 'Orders taken in', value: '${guest.totals.takenIn}'),
-              StatItem(label: 'Pieces', value: '${guest.totals.pieces}'),
-              StatItem(
-                label: 'Handed over',
-                value: formatPrice(guest.totals.handedOverValue),
-                accent: true,
-              ),
-              StatItem(label: 'Still open', value: formatPrice(guest.totals.openValue)),
-              if (guest.totals.vendorCharge > 0)
-                StatItem(label: 'Vendor prices', value: formatPrice(guest.totals.vendorCharge)),
-              StatItem(label: 'Profit', value: formatPrice(guest.totals.profit), accent: guest.totals.profit >= 0),
-            ],
-          ),
+          MetricGrid([
+            Metric(label: 'Handed over', value: formatPrice(guest.totals.handedOverValue), icon: Icons.dry_cleaning_rounded, link: 'laundry'),
+            Metric(label: 'Orders taken in', value: '${guest.totals.takenIn}', icon: Icons.shopping_bag_rounded, note: '${guest.totals.pieces} pieces'),
+            Metric(label: 'Still open', value: formatPrice(guest.totals.openValue), icon: Icons.hourglass_bottom_rounded, color: AppTheme.checkout),
+            if (guest.totals.vendorCharge > 0)
+              Metric(label: 'Vendor prices', value: formatPrice(guest.totals.vendorCharge), icon: Icons.storefront_rounded, link: 'expenses'),
+            Metric(label: 'Profit', value: formatPrice(guest.totals.profit), icon: Icons.trending_up_rounded, color: guest.totals.profit >= 0 ? AppTheme.vacant : AppTheme.reserved),
+          ]),
           const SizedBox(height: AppTheme.s8),
           Text(
-            'Handed over, Still open and Vendor prices are already counted in Other services and on the bills — '
-            'shown here for information only. The vendor price is also logged under the Laundry expense category.',
+            'Handed over, Still open and Vendor prices are already counted in Other services and on the bills. '
+            'The vendor price is also logged under the Laundry expense category.',
             style: Theme.of(context).textTheme.labelSmall?.copyWith(color: AppTheme.muted),
           ),
         ],
         const SizedBox(height: AppTheme.s16),
-        ReportFindings(laundryInsights(report)),
-        ReportDetails(
-          title: 'By linen item',
-          child: linen.byItem.isEmpty
-              ? const NeuNotice(
-                  icon: Icons.local_laundry_service_outlined,
-                  message: 'No linen items yet. Add them under Laundry → Hotel Laundry.',
-                )
-              : ReportDataTable(
-                  columns: const [
-                    ReportTableColumn('Item', width: 100),
-                    ReportTableColumn('Changed', width: 90, align: TextAlign.right),
-                    ReportTableColumn('Sent', width: 60, align: TextAlign.right),
-                    ReportTableColumn('Received', width: 90, align: TextAlign.right),
-                    ReportTableColumn('Lost', width: 55, align: TextAlign.right),
-                    ReportTableColumn('Damaged', width: 90, align: TextAlign.right),
-                    ReportTableColumn('Owned', width: 70, align: TextAlign.right),
-                    ReportTableColumn('In wash', width: 80, align: TextAlign.right),
-                  ],
-                  rows: [
-                    for (final i in linen.byItem)
-                      [
-                        i.name,
-                        '${i.changed}',
-                        '${i.sent}',
-                        '${i.received}',
-                        '${i.lost}',
-                        '${i.damaged}',
-                        '${i.owned}',
-                        '${i.inWashNow}',
-                      ],
-                  ],
-                ),
-        ),
-        const SizedBox(height: AppTheme.s16),
-        ReportDetails(
-          title: 'By who washed it',
-          child: linen.byWasher.isEmpty
-              ? const NeuNotice(
-                  icon: Icons.local_laundry_service_outlined,
-                  message: 'Nothing was sent for washing in this period.',
-                )
-              : ReportDataTable(
-                  columns: const [
-                    ReportTableColumn('Washed by', width: 110),
-                    ReportTableColumn('Sent', width: 60, align: TextAlign.right),
-                    ReportTableColumn('Received', width: 90, align: TextAlign.right),
-                    ReportTableColumn('Lost', width: 55, align: TextAlign.right),
-                    ReportTableColumn('Damaged', width: 90, align: TextAlign.right),
-                    ReportTableColumn('Not back', width: 90, align: TextAlign.right),
-                    ReportTableColumn('Charged', width: 90, align: TextAlign.right),
-                  ],
-                  rows: [
-                    for (final w in linen.byWasher)
-                      [
-                        w.washedBy.isEmpty ? 'Not recorded' : w.washedBy,
-                        '${w.sent}',
-                        '${w.received}',
-                        '${w.lost}',
-                        '${w.damaged}',
-                        '${w.notBack}',
-                        w.charge > 0 ? formatPrice(w.charge) : '—',
-                      ],
-                  ],
-                ),
-        ),
-        if (hasOtherServices) ...[
-          if (guest.orders.isNotEmpty) ...[
-            ReportDetails(
-              title: 'Guest laundry orders',
-              child: ReportDataTable(
-              columns: const [
-                ReportTableColumn('Tag', width: 70),
-                ReportTableColumn('Guest', width: 110),
-                ReportTableColumn('Pieces', width: 60, align: TextAlign.right),
-                ReportTableColumn('Status', width: 90),
-                ReportTableColumn('Taken in', width: 90),
-                ReportTableColumn('Handed over', width: 90),
-                ReportTableColumn('Amount', width: 84, align: TextAlign.right),
-                ReportTableColumn('Profit', width: 84, align: TextAlign.right),
-              ],
-              rows: [for (final o in guest.orders) _orderRow(o)],
-              ),
+        ChartGrid([
+          if (linen.byItem.any((i) => i.sent > 0))
+            PieCard(title: 'Pieces sent, by linen item', format: (v) => '${v.round()}', entries: [for (final i in linen.byItem) (i.name, i.sent)]),
+          if (linen.byWasher.isNotEmpty)
+            BarsCard(
+              title: 'Pieces sent, by who washed',
+              format: (v) => '${v.round()}',
+              rows: [for (final w in linen.byWasher.take(8)) (w.washedBy.isEmpty ? 'Not recorded' : w.washedBy, w.sent)],
             ),
-          ],
-        ],
+        ]),
+        ReportFindings(laundryInsights(report)),
+        const RegisterLinks(['laundry']),
       ],
     );
   }
-
-  List<String> _orderRow(GuestLaundryOrderRow o) => [
-    o.tagNumber,
-    o.guestName == null
-        ? (o.roomNumber == null ? '—' : 'Room ${o.roomNumber}')
-        : '${o.guestName} · ${o.roomNumber == null ? 'Walk-in' : 'Room ${o.roomNumber}'}',
-    '${o.pieces}',
-    _kGuestLaundryStatusLabel[o.status] ?? o.status,
-    formatDateTime(o.receivedAt),
-    o.deliveredAt == null ? '—' : formatDateTime(o.deliveredAt),
-    formatPrice(o.total),
-    o.profit == null ? '—' : formatPrice(o.profit!),
-  ];
 }

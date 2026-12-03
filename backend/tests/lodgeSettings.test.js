@@ -16,8 +16,9 @@ const { settingsSchema } = require('../src/modules/me/me.schema');
 const read = (rel) => fs.readFileSync(path.join(__dirname, '..', rel), 'utf8');
 
 test('migration 162 and schema.sql both create lodge_settings with every column', () => {
-  // Columns added after 162 live in their own migration (178: ai_id_scan).
-  const later = new Set(['ai_id_scan']);
+  // Columns added after 162 live in their own migration (178: ai_id_scan,
+  // 199: channel_manager).
+  const later = new Set(['ai_id_scan', 'channel_manager']);
   for (const file of ['migrations/162_lodge_settings.sql', 'src/config/schema.sql']) {
     const text = read(file);
     assert.match(text, /dbo\.lodge_settings/);
@@ -27,6 +28,7 @@ test('migration 162 and schema.sql both create lodge_settings with every column'
     }
   }
   assert.match(read('migrations/178_ai_id_scan.sql'), /ai_id_scan/);
+  assert.match(read('migrations/199_channel_manager_switch.sql'), /channel_manager/);
 });
 
 test('migration 162 is additive: it never alters dbo.lodges', () => {
@@ -44,6 +46,7 @@ test('defaults equal the behaviour before the table existed', () => {
     wa_auto_walkin: 1,
     wa_auto_cancel: 1,
     ai_id_scan: 0,
+    channel_manager: 0,
   });
 });
 
@@ -56,7 +59,7 @@ test('a missing value falls back to the default; a stored one wins', () => {
 
 test('settingsFromRow maps every column to its camelCase field', () => {
   const out = settingsFromRow({ wa_auto_cancel: 0 });
-  assert.deepStrictEqual(Object.keys(out), Object.keys(SETTING_FIELDS));
+  assert.deepStrictEqual(Object.keys(out), [...Object.keys(SETTING_FIELDS), 'aiScanCredits']);
   assert.strictEqual(out.waAutoCancel, false);
   assert.strictEqual(out.waAutoBill, true);
 });

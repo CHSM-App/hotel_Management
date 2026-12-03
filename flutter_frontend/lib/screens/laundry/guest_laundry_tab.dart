@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -30,6 +32,7 @@ class _GuestLaundryTabState extends ConsumerState<GuestLaundryTab> {
   String _filter = 'WASH';
   String _view = 'table';
   final _search = TextEditingController();
+  Timer? _poll;
 
   static const _filters = {'WASH': 'In wash', 'BACK': 'Received', 'DELIVERED': 'Handed over', 'ALL': 'All'};
 
@@ -40,6 +43,11 @@ class _GuestLaundryTabState extends ConsumerState<GuestLaundryTab> {
       ref.read(laundryViewModelProvider.notifier).loadOrders();
       ref.read(laundryViewModelProvider.notifier).loadGuestLaundryExtras();
       _loadUnbilled();
+    });
+    // A hand-over or bill done elsewhere shows up without a refresh, as on web.
+    _poll = Timer.periodic(const Duration(seconds: 30), (_) async {
+      await ref.read(laundryViewModelProvider.notifier).loadOrders();
+      if (mounted) await _loadUnbilled();
     });
   }
 
@@ -64,12 +72,29 @@ class _GuestLaundryTabState extends ConsumerState<GuestLaundryTab> {
   }
 
   Future<void> _addToRoom(List<ServiceUsage> usages) async {
+    // A stay's laundry has only one place to go; ask first, as the web does.
+    if (usages.first.bookingId != null) {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: AppTheme.bg,
+          title: const Text('Add to room bill', style: TextStyle(color: AppTheme.heading)),
+          content: Text('Laundry will be added to the bill of Room ${usages.first.roomNumber ?? ''} · ${usages.first.guestName ?? ''}.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Add to room bill')),
+          ],
+        ),
+      );
+      if (ok != true || !mounted) return;
+    }
     await addServicesToRoomBill(context, ref, usages);
     if (mounted) await _loadUnbilled();
   }
 
   @override
   void dispose() {
+    _poll?.cancel();
     _search.dispose();
     super.dispose();
   }
@@ -166,6 +191,10 @@ class _GuestLaundryTabState extends ConsumerState<GuestLaundryTab> {
             children: [
               if (state.error != null) ...[
                 ErrorBanner(state.error!),
+                const SizedBox(height: AppTheme.s12),
+              ],
+              if (_canBill && ref.watch(billingViewModelProvider.select((s) => s.serviceQueue.hasError))) ...[
+                const ErrorBanner('Could not load laundry waiting to be billed. Pull down to try again.'),
                 const SizedBox(height: AppTheme.s12),
               ],
               HkSearchBar(

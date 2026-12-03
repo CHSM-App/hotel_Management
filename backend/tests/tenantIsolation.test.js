@@ -77,6 +77,9 @@ test('every non-public route file requires authentication', () => {
     'public/public.routes.js',
     'auth/auth.routes.js',
     'billing/billingIntegration.routes.js',
+    // Aiosell calls this webhook, not a signed-in user: it has its own Basic
+    // credential check (requireAiosellAuth) — see that file's header comment.
+    'channelManager/channel.routes.js',
   ]);
 
   const offenders = [];

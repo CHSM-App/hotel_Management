@@ -255,6 +255,19 @@ class AssetsViewModel extends StateNotifier<AssetsState> {
     }
   }
 
+  Future<bool> updateCoverage(int assetId, int periodId, Map<String, dynamic> body) async {
+    state = state.copyWith(submitting: true, clearError: true);
+    try {
+      await usecase.updateCoverage(assetId, periodId, body);
+      state = state.copyWith(submitting: false);
+      _bump();
+      return true;
+    } catch (e) {
+      state = state.copyWith(submitting: false, error: apiErrorMessage(e), errorField: apiErrorField(e));
+      return false;
+    }
+  }
+
   Future<bool> deleteCoverage(int assetId, int periodId) async {
     try {
       await usecase.deleteCoverage(assetId, periodId);

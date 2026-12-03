@@ -87,6 +87,10 @@ const settingsSchema = z
     waAutoCancel: z.boolean().optional(),
     // Super-admin only: updateMySettings (the owner's route) strips it.
     aiIdScan: z.boolean().optional(),
+    // Super-admin only, like aiIdScan: the online-bookings add-on.
+    channelManager: z.boolean().optional(),
+    // Super-admin only: the Claude-token balance the hotel should have left for the AI ID scan.
+    aiScanBalance: z.number().int().min(0).max(1e12).optional(),
   })
   .strict();
 

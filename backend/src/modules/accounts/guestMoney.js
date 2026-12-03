@@ -34,7 +34,11 @@ async function openBills(lodgeId, only = {}) {
       SELECT 'INVOICE' AS kind, x.id, CAST(x.invoice_number AS NVARCHAR(40)) AS doc_no, ${istDate('x.created_at')} AS bill_day,
              COALESCE(b.guest_name, eb.organiser_name, x.customer_name) AS party,
              CASE WHEN x.status = 'VOID' THEN 1 ELSE 0 END AS voided, x.total_amount AS total,
-             x.advance_paid AS advance, x.balance_collected AS collected, ISNULL(x.credit_amount, 0) AS credit,
+             -- What the guest paid an online platform is in advance_paid so the bill
+             -- balances, but the lodge never held it: it counts as covered while the
+             -- bill stands and is not owed back to the guest if the bill is voided.
+             x.advance_paid - ISNULL(b.ota_prepaid_amount, 0) AS advance, x.balance_collected AS collected,
+             ISNULL(x.credit_amount, 0) + ISNULL(b.ota_prepaid_amount, 0) AS credit,
              ${PAID('invoice_id', 'OUT')} AS paid_out, ${PAID('invoice_id', 'IN')} AS paid_in
       FROM dbo.invoices x
       LEFT JOIN dbo.bookings b ON b.id = x.booking_id

@@ -4,14 +4,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../domain/models/report.dart';
 import '../../presentation/providers/view_model_provider.dart';
 import '../../widgets/format.dart';
-import '../../widgets/neu.dart';
 import '../theme.dart';
 import 'report_insights.dart';
+import 'report_kit.dart';
 import 'report_widgets.dart';
 
-/// Other services register — pool, gaming, guest laundry and anything else
-/// sold apart from rooms and food. Mirrors the web's Reports > Other
-/// services tab.
+/// Reports > Other services: what pool, gaming, laundry and the rest earn.
 class ServicesReportPanel extends ConsumerWidget {
   const ServicesReportPanel({super.key});
 
@@ -19,9 +17,7 @@ class ServicesReportPanel extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final async = ref.watch(reportsViewModelProvider).services;
 
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(AppTheme.s16, AppTheme.s4, AppTheme.s16, AppTheme.s32),
-      physics: const AlwaysScrollableScrollPhysics(),
+    return InsightPage(
       children: [
         switch (async) {
           null || AsyncLoading() => const ReportLoading(),
@@ -44,67 +40,23 @@ class _Loaded extends StatelessWidget {
     final t = report.totals;
 
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        StatGrid(
-          items: [
-            StatItem(
-              label: 'Uses',
-              value: '${t.count}',
-            ),
-            StatItem(label: 'Billed', value: formatPrice(t.billedValue), accent: true),
-            StatItem(label: 'Completed, not billed', value: formatPrice(t.unbilledValue)),
-            if (t.voidedCount > 0) StatItem(label: 'Voided bills', value: '${t.voidedCount}'),
-          ],
-        ),
+        MetricGrid([
+          Metric(label: 'Billed', value: formatPrice(t.billedValue), icon: Icons.room_service_rounded, hero: true, link: 'otherServices'),
+          Metric(label: 'Uses', value: '${t.count}', icon: Icons.repeat_rounded, link: 'otherServices'),
+          Metric(label: 'Completed, not billed', value: formatPrice(t.unbilledValue), icon: Icons.hourglass_bottom_rounded, color: AppTheme.checkout, link: 'otherServices'),
+          if (t.voidedCount > 0) Metric(label: 'Voided bills', value: '${t.voidedCount}', icon: Icons.block_rounded, color: AppTheme.reserved),
+        ]),
         const SizedBox(height: AppTheme.s16),
+        ChartGrid([
+          if (report.byService.isNotEmpty) PieCard(title: 'Share of value by service', entries: [for (final s in report.byService) (s.serviceName, s.value)]),
+          if (report.byService.isNotEmpty)
+            BarsCard(title: 'Value and uses', rows: [for (final s in report.byService.take(8)) ('${s.serviceName} · ${s.uses} uses', s.value)]),
+        ]),
         ReportFindings(serviceInsights(report)),
-        if (report.byService.isNotEmpty)
-          ReportBarList(
-            title: 'Value by service',
-            rows: [for (final s in report.byService.take(8)) ('${s.serviceName} · ${s.uses} uses', s.value)],
-            formatValue: formatPrice,
-          ),
-        const SizedBox(height: AppTheme.s16),
-        ReportDetails(
-          title: 'Every use',
-          child: report.usages.isEmpty
-              ? const NeuNotice(
-                  icon: Icons.history_rounded,
-                  message: 'Nothing used in this period.',
-                )
-              : ReportDataTable(
-                  columns: const [
-                    ReportTableColumn('Started', width: 90),
-                    ReportTableColumn('Service', width: 120),
-                    ReportTableColumn('Guest', width: 110),
-                    ReportTableColumn('Status', width: 90),
-                    ReportTableColumn('Bill no.', width: 80),
-                    ReportTableColumn('Amount', width: 84, align: TextAlign.right),
-                  ],
-                  rows: [for (final u in report.usages) _usageRow(u)],
-                ),
-        ),
+        const RegisterLinks(['otherServices']),
       ],
     );
   }
-
-  List<String> _usageRow(ServiceUsageRow u) => [
-    formatDateTime(u.startedAt),
-    '${u.serviceName} × ${u.quantity}${u.headcount > 1 ? ' × ${u.headcount}' : ''}',
-    u.guestName == null
-        ? '—'
-        : u.roomNumber == null
-        ? u.guestName!
-        : '${u.guestName} · Room ${u.roomNumber}',
-    u.voided
-        ? 'Voided'
-        : u.status == 'IN_USE'
-        ? 'In use'
-        : u.status == 'COMPLETED'
-        ? 'Completed'
-        : 'Cancelled',
-    u.invoiceNumber ?? (u.onRoomBill ? 'Room bill' : '—'),
-    formatPrice(u.lineTotal),
-  ];
 }
