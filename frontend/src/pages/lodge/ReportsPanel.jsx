@@ -1168,97 +1168,34 @@ export default function ReportsPanel({ lodge, permissions = [], only = null, onO
           )}
           {!bookingsError && bookings && (
             <>
-              <RoomsAnalytics fromDate={fromDate} toDate={toDate} validRange={validRange} bookings={bookings} />
-
-              {/* Two bases, same split the PDF/Excel export prints as Part 1
-                  and Part 2 — one card grid mixing them read as a single
-                  total that should foot, when it never was one. Labelling
-                  each half what it actually is stops that expectation before
-                  it forms. */}
+              <RoomsAnalytics fromDate={fromDate} toDate={toDate} validRange={validRange} bookings={bookings}>
               <p className="reports-panel__section-label">Stays checking in this period</p>
-              <p className="reports-panel__hint">
-                Counted by check-in date. Cancelled stays are excluded except for the cancellation charge kept
-                on them, which belongs to the money received below instead.
-              </p>
               <div className="reports-panel__stat-grid">
                 <div className="reports-panel__stat">
-                  <span className="reports-panel__stat-label">Bookings</span>
+                  <span className="reports-panel__stat-label">Total bookings</span>
                   <span className="reports-panel__stat-value">{bookings.summary.totalBookings}</span>
                 </div>
                 <div className="reports-panel__stat">
-                  <span className="reports-panel__stat-label">Checked out</span>
-                  <span className="reports-panel__stat-value">
-                    {bookings.summary.byStatus.CHECKED_OUT || 0}
-                  </span>
-                </div>
-                <div className="reports-panel__stat">
-                  <span className="reports-panel__stat-label">Cancelled</span>
-                  <span className="reports-panel__stat-value">
-                    {bookings.summary.byStatus.CANCELLED || 0}
-                  </span>
-                </div>
-                <div className="reports-panel__stat">
-                  <span className="reports-panel__stat-label">Room nights</span>
-                  <span className="reports-panel__stat-value">{bookings.summary.roomNights}</span>
-                </div>
-                <div className="reports-panel__stat reports-panel__stat--accent">
-                  <span className="reports-panel__stat-label">Room billed</span>
-                  <span className="reports-panel__stat-value">
-                    {formatPrice(bookings.summary.billedAmount)}
-                  </span>
+                  <span className="reports-panel__stat-label">Bills issued</span>
+                  <span className="reports-panel__stat-value">{bookings.summary.billedCount}</span>
                 </div>
               </div>
 
               <p className="reports-panel__section-label">Money received this period</p>
-              <p className="reports-panel__hint">
-                Cash basis — dated by when the money moved, whichever stay it was for. Advances + final payments +
-                cancellation fees − refunds + credit recovered = total received. Not expected to match the figures above.
-              </p>
+              <p className="reports-panel__hint">Cash basis, dated by when the money moved.</p>
               <div className="reports-panel__stat-grid">
                 <div className="reports-panel__stat reports-panel__stat--positive">
-                  <span className="reports-panel__stat-label">Advances received</span>
+                  <span className="reports-panel__stat-label">Advance taken</span>
                   <span className="reports-panel__stat-value">
                     {formatPrice(bookings.summary.collections.advanceCollected)}
                   </span>
                 </div>
-                {/* The other half of what foots to the total below — same
-                    figure the PDF/Excel export prints as "Final payments
-                    received", missing here before even though the money was
-                    always counted into Total collected. */}
                 <div className="reports-panel__stat reports-panel__stat--positive">
-                  <span className="reports-panel__stat-label">Final payments received</span>
+                  <span className="reports-panel__stat-label">Received on final bills</span>
                   <span className="reports-panel__stat-value">
                     {formatPrice(bookings.summary.collections.balanceCollected)}
                   </span>
                 </div>
-                {/* Only when a cancellation actually kept money — a zero here
-                    would just make the grid wider on every quiet month. */}
-                {Number(bookings.summary.cancellationChargesCollected) > 0 && (
-                  <div className="reports-panel__stat reports-panel__stat--positive">
-                    <span className="reports-panel__stat-label">Cancellation fees collected</span>
-                    <span className="reports-panel__stat-value">
-                      {formatPrice(bookings.summary.cancellationChargesCollected)}
-                    </span>
-                  </div>
-                )}
-                {Number(bookings.summary.refundsPaid) > 0 && (
-                  <div className="reports-panel__stat reports-panel__stat--warning">
-                    <span className="reports-panel__stat-label">Less: refunds paid</span>
-                    <span className="reports-panel__stat-value">
-                      − {formatPrice(bookings.summary.refundsPaid)}
-                    </span>
-                  </div>
-                )}
-                {/* Money that came in this period for bills written earlier on credit. It is cash of
-                    this period, so it is part of Total received; credit given is not. */}
-                {Number(bookings.summary.creditRecovered) > 0 && (
-                  <div className="reports-panel__stat reports-panel__stat--positive">
-                    <span className="reports-panel__stat-label">Credit recovered</span>
-                    <span className="reports-panel__stat-value">
-                      {formatPrice(bookings.summary.creditRecovered)}
-                    </span>
-                  </div>
-                )}
                 <div className="reports-panel__stat reports-panel__stat--accent">
                   <span className="reports-panel__stat-label">Total received</span>
                   <span className="reports-panel__stat-value">
@@ -1274,6 +1211,7 @@ export default function ReportsPanel({ lodge, permissions = [], only = null, onO
                   </div>
                 )}
               </div>
+              </RoomsAnalytics>
 
               {downloadError && <p className="reports-panel__hint reports-panel__hint--error">{downloadError}</p>}
               {previewOpen && previewUrl && (
@@ -1922,22 +1860,6 @@ export default function ReportsPanel({ lodge, permissions = [], only = null, onO
 
               <p className="reports-panel__section-label">This period at a glance</p>
               <div className="reports-panel__stat-grid">
-                <div className="reports-panel__stat">
-                  <span className="reports-panel__stat-label">Functions</span>
-                  <span className="reports-panel__stat-value">{events.summary.totalEvents}</span>
-                </div>
-                <div className="reports-panel__stat">
-                  <span className="reports-panel__stat-label">Settled</span>
-                  <span className="reports-panel__stat-value">{events.summary.byStatus.SETTLED || 0}</span>
-                </div>
-                <div className="reports-panel__stat">
-                  <span className="reports-panel__stat-label">Confirmed</span>
-                  <span className="reports-panel__stat-value">{events.summary.byStatus.CONFIRMED || 0}</span>
-                </div>
-                <div className="reports-panel__stat">
-                  <span className="reports-panel__stat-label">Cancelled</span>
-                  <span className="reports-panel__stat-value">{events.summary.cancelled.count}</span>
-                </div>
                 <div className="reports-panel__stat reports-panel__stat--accent">
                   <span className="reports-panel__stat-label">Total value (without drafts)</span>
                   <span className="reports-panel__stat-value">{formatPrice(events.summary.totals.totalAmount)}</span>
@@ -2059,13 +1981,6 @@ export default function ReportsPanel({ lodge, permissions = [], only = null, onO
             <>
               <p className="reports-panel__section-label">This period at a glance</p>
               <div className="reports-panel__stat-grid">
-                <div className="reports-panel__stat">
-                  <span className="reports-panel__stat-label">Uses</span>
-                  <span className="reports-panel__stat-value">{servicesReport.totals.count}</span>
-                  {servicesReport.totals.cancelledCount > 0 && (
-                    <span className="reports-panel__muted">{servicesReport.totals.cancelledCount} cancelled</span>
-                  )}
-                </div>
                 <div className="reports-panel__stat reports-panel__stat--positive">
                   <span className="reports-panel__stat-label">Billed (before bill discount)</span>
                   <span className="reports-panel__stat-value">{formatPrice(servicesReport.totals.billedValue)}</span>
@@ -2191,16 +2106,8 @@ export default function ReportsPanel({ lodge, permissions = [], only = null, onO
           )}
           {!laundryReportError && laundryReport && (
             <>
-              <p className="reports-panel__section-label">Hotel laundry in this period</p>
+              <p className="reports-panel__section-label">Linen lost or damaged</p>
               <div className="reports-panel__stat-grid">
-                <div className="reports-panel__stat">
-                  <span className="reports-panel__stat-label">Sent for washing</span>
-                  <span className="reports-panel__stat-value">{laundryReport.linen.totals.sent}</span>
-                </div>
-                <div className="reports-panel__stat reports-panel__stat--positive">
-                  <span className="reports-panel__stat-label">Received washed</span>
-                  <span className="reports-panel__stat-value">{laundryReport.linen.totals.received}</span>
-                </div>
                 <div className="reports-panel__stat">
                   <span className="reports-panel__stat-label">Lost</span>
                   <span className="reports-panel__stat-value">{laundryReport.linen.totals.lost}</span>
@@ -2208,11 +2115,6 @@ export default function ReportsPanel({ lodge, permissions = [], only = null, onO
                 <div className="reports-panel__stat">
                   <span className="reports-panel__stat-label">Damaged</span>
                   <span className="reports-panel__stat-value">{laundryReport.linen.totals.damaged}</span>
-                </div>
-                <div className="reports-panel__stat">
-                  <span className="reports-panel__stat-label">In wash now</span>
-                  <span className="reports-panel__stat-value">{laundryReport.linen.totals.inWashNow}</span>
-                  <span className="reports-panel__muted">today, not the period</span>
                 </div>
               </div>
 
@@ -2476,18 +2378,6 @@ export default function ReportsPanel({ lodge, permissions = [], only = null, onO
             <>
               <p className="reports-panel__section-label">This period at a glance</p>
               <div className="reports-panel__stat-grid">
-                <div className="reports-panel__stat">
-                  <span className="reports-panel__stat-label">Orders</span>
-                  <span className="reports-panel__stat-value">{foodOrders.summary.totalOrders}</span>
-                </div>
-                <div className="reports-panel__stat">
-                  <span className="reports-panel__stat-label">Delivered</span>
-                  <span className="reports-panel__stat-value">{foodOrders.summary.deliveredCount}</span>
-                </div>
-                <div className="reports-panel__stat">
-                  <span className="reports-panel__stat-label">Cancelled</span>
-                  <span className="reports-panel__stat-value">{foodOrders.summary.cancelledCount}</span>
-                </div>
                 {foodOrders.summary.voidedCount > 0 && (
                   <div className="reports-panel__stat">
                     <span className="reports-panel__stat-label">Voided bills</span>

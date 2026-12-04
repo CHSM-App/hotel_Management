@@ -1,4 +1,3 @@
-import { formatPrice } from './priceFormat';
 import { RankList } from './AnalyticsCharts';
 import './AnalyticsCharts.css';
 import PageLoader from '../../components/PageLoader';
@@ -33,12 +32,6 @@ export default function FoodAnalytics({ analytics, loading, error, foodOrders })
   const plotH = height - padBottom - 10;
   const barGap = 4;
   const barW = plotW / 24 - barGap;
-
-  const billedValue = Number(foodOrders.summary.billedValue || 0);
-  const deliveredValue = Number(foodOrders.summary.deliveredValue || 0);
-  const unbilledValue = Math.max(0, deliveredValue - billedValue);
-  const billedPct = deliveredValue > 0 ? Math.round((billedValue / deliveredValue) * 100) : 0;
-  const ringCircumference = 2 * Math.PI * 34;
 
   const topItemRows = analytics.topFoodItems.map((item) => ({
     label: item.itemName,
@@ -93,30 +86,6 @@ export default function FoodAnalytics({ analytics, loading, error, foodOrders })
           </svg>
         </div>
 
-        <div className="analytics-card">
-          <div className="analytics-card-head"><span className="analytics-card-title">Billed vs. unbilled</span></div>
-          <div className="ring-stat">
-            <svg width="84" height="84" viewBox="0 0 84 84" role="img" aria-label={`${billedPct} percent of delivered food orders have been billed`}>
-              <circle cx="42" cy="42" r="34" fill="none" stroke="var(--neu-sunken)" strokeWidth="10" />
-              <circle
-                cx="42" cy="42" r="34" fill="none" stroke="var(--brand)" strokeWidth="10"
-                strokeDasharray={`${(billedPct / 100) * ringCircumference} ${ringCircumference}`}
-                strokeLinecap="round"
-                transform="rotate(-90 42 42)"
-              />
-              <text x="42" y="47" textAnchor="middle" fontSize="16" fontWeight="700" fill="var(--ink)">{billedPct}%</text>
-            </svg>
-            <div className="figures">
-              <span className="big">{formatPrice(billedValue)}</span>
-              <span className="lbl">billed of {formatPrice(deliveredValue)}</span>
-              {unbilledValue > 0 && (
-                <span className="lbl" style={{ color: 'var(--accent-ink)', fontWeight: 700, marginTop: 4 }}>
-                  {formatPrice(unbilledValue)} unbilled
-                </span>
-              )}
-            </div>
-          </div>
-        </div>
       </div>
 
       <p className="reports-panel__section-label">What's selling</p>

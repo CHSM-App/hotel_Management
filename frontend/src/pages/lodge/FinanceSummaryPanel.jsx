@@ -88,11 +88,6 @@ export default function FinanceSummaryPanel({ lodge, permissions = [], fromDate,
   const net = Number(pl.netProfit || 0);
 
   const spendSlices = (pl.expenses?.byCategory || []).filter((c) => c.amount > 0).map((c, i) => ({ label: c.categoryName, value: c.amount, color: COLORS[i % COLORS.length] }));
-  const incomeSlices = [
-    ...(pl.revenue?.byStream?.rows || []).filter((r) => r.netRevenue > 0).map((r) => ({ label: r.label, value: r.netRevenue })),
-    ...(Number(pl.revenue?.manualSales) > 0 ? [{ label: 'Sale vouchers', value: Number(pl.revenue.manualSales) }] : []),
-    ...(otherIncome > 0 ? [{ label: 'Other income', value: otherIncome }] : []),
-  ].map((s, i) => ({ ...s, color: COLORS[i % COLORS.length] }));
   const biggest = [...(pl.expenses?.byCategory || [])].sort((a, b) => b.amount - a.amount).slice(0, 6).map((c) => ({ label: c.categoryName, value: c.amount }));
   const over = (history?.columns || []).slice(-12).map((c) => ({ date: c.fromDate, sales: Number(c.sales || 0), expenses: Number(c.expenses || 0) }));
 
@@ -104,23 +99,12 @@ export default function FinanceSummaryPanel({ lodge, permissions = [], fromDate,
         <Tile label="Other income" value={formatPrice(otherIncome)} />
         <Tile label="Expenses" value={formatPrice(expenses)} tone="warn" />
         <Tile label="Operating profit" value={formatPrice(Number(pl.operatingProfit || 0))} />
-        {gstTotal != null && <Tile label="GST in sales" value={formatPrice(gstTotal)} />}
       </div>
 
       <InsightList items={profitInsights(pl)} heading="What needs a look" />
 
       <p className="reports-panel__section-label">Where the money went</p>
       <div className="analytics-grid-2">
-        <div className="analytics-card">
-          <div className="analytics-card-head"><span className="analytics-card-title">Income against spending</span></div>
-          <BarList
-            rows={[
-              { label: 'Sales', value: sales },
-              { label: 'Other income', value: otherIncome },
-              { label: 'Expenses', value: expenses },
-            ].filter((r) => r.value > 0)}
-          />
-        </div>
         <div className="analytics-card">
           <div className="analytics-card-head"><span className="analytics-card-title">Expenses by category</span></div>
           {spendSlices.length > 0 ? <Mix slices={spendSlices} /> : <p className="analytics-empty">No expenses logged in this period.</p>}
@@ -138,10 +122,6 @@ export default function FinanceSummaryPanel({ lodge, permissions = [], fromDate,
             <div className="analytics-card-meta">By calendar month, the latest 12.</div>
           </div>
         )}
-        <div className="analytics-card">
-          <div className="analytics-card-head"><span className="analytics-card-title">Where income came from</span></div>
-          {incomeSlices.length > 0 ? <Mix slices={incomeSlices} /> : <p className="analytics-empty">No income in this period.</p>}
-        </div>
         {biggest.length > 0 && (
           <div className="analytics-card">
             <div className="analytics-card-head"><span className="analytics-card-title">Biggest costs</span></div>

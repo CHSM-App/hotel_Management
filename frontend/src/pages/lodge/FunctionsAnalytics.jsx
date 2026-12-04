@@ -1,5 +1,4 @@
 import { formatPrice } from './priceFormat';
-import { BarList } from './AnalyticsCharts';
 import './AnalyticsCharts.css';
 import PageLoader from '../../components/PageLoader';
 
@@ -55,8 +54,6 @@ export default function FunctionsAnalytics({ analytics, loading, error }) {
     );
   }
 
-  const venueBars = analytics.venueUtilization.map((v) => ({ label: v.venueName, value: v.eventCount }));
-
   return (
     <div className="analytics-section">
       <p className="reports-panel__section-label">Booking pipeline</p>
@@ -103,14 +100,6 @@ export default function FunctionsAnalytics({ analytics, loading, error }) {
           )}
         </div>
 
-        <div className="analytics-card">
-          <div className="analytics-card-head"><span className="analytics-card-title">Venue utilisation</span></div>
-          {venueBars.length > 0 ? (
-            <BarList rows={venueBars} tone="gold" formatValue={(v) => `${v} booking${v === 1 ? '' : 's'}`} />
-          ) : (
-            <p className="analytics-empty">No functions in this period.</p>
-          )}
-        </div>
       </div>
     </div>
   );

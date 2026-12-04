@@ -432,6 +432,7 @@ export const SIDEBAR_GROUP_ORDER = ['Rooms', 'Restaurant', 'Events', 'Housekeepi
 // The 'Restaurant' group is shown under the name of what the property really has:
 // Restaurant, Bar, or Restaurant & Bar. Only the heading changes; keys stay put.
 export function sidebarGroupLabel(group, capabilities) {
+  if (group === 'Accounts') return 'Accounting ledgers';
   if (group !== 'Restaurant' || !capabilities) return group;
   if (capabilities.hasBar && capabilities.servesFood) return 'Restaurant & Bar';
   return capabilities.hasBar ? 'Bar' : 'Restaurant';
