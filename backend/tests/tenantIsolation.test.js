@@ -166,6 +166,10 @@ test('every service either filters by lodge or is excused by name', () => {
       'billing/receiptPdf.service.js',
       'Renders a PDF from an already-loaded receipt object (advanceReceipts.service.js already did the lodge-scoped read); it never touches the database itself.',
     ],
+    [
+      'bookings/idScan.service.js',
+      'Sends ID photos to the vision model and only INSERTs into dbo.ai_scan_log with the caller\'s lodge_id; settings come from lodge-scoped helpers. It never reads another row, so there is nothing to filter.',
+    ],
   ]);
 
   const present = new Set();
