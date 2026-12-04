@@ -1,11 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import { formatPrice } from './priceFormat';
 import { Donut, BarList, RankList, CountText } from './AnalyticsCharts';
+import InsightList from './InsightList';
 import { downloadAssetsReportExcel, downloadAssetsReportPdf, buildAssetsReportPdf } from './assetReportFile';
 import './AnalyticsCharts.css';
 import './ExpensesReportPanel.css';
 
 const STATUS_LABEL = { IN_USE: 'In use', UNDER_REPAIR: 'Under repair', RETIRED: 'Retired' };
+const WORK_ORDER_STATUS_LABEL = { OPEN: 'Open', IN_PROGRESS: 'In progress', CLOSED: 'Closed' };
+const ISSUE_LABEL = { BREAKDOWN: 'Breakdown', ROUTINE_SERVICE: 'Routine service' };
 const CATEGORY_COLORS = ['var(--brand)', 'var(--accent)', '#2FA0A0', '#C77D3A', '#7A5FD1', '#3A8FC7'];
 
 function repairCost(wo) {
@@ -103,6 +106,29 @@ export default function AssetsReportPanel({ assets: allAssets, workOrders: allWo
       sub: `${v.count} entr${v.count === 1 ? 'y' : 'ies'}`,
     }));
   }, [assets, workOrders]);
+
+  // Maintenance: repairs by where they stand and by kind, and what costs the most.
+  const maintenance = useMemo(() => {
+    const count = (keyOf, labels) => {
+      const map = new Map();
+      for (const wo of workOrders) {
+        const key = labels[keyOf(wo)] || keyOf(wo) || 'Other';
+        map.set(key, (map.get(key) || 0) + 1);
+      }
+      return [...map.entries()].map(([label, value]) => ({ label, value })).sort((a, b) => b.value - a.value);
+    };
+    const cost = new Map();
+    for (const wo of workOrders) {
+      if (!repairCost(wo)) continue;
+      const key = wo.assetName || 'An asset';
+      cost.set(key, (cost.get(key) || 0) + repairCost(wo));
+    }
+    return {
+      byState: count((wo) => wo.status, WORK_ORDER_STATUS_LABEL),
+      byIssue: count((wo) => wo.issueType, ISSUE_LABEL),
+      costly: [...cost.entries()].map(([label, value]) => ({ label, value })).sort((a, b) => b.value - a.value).slice(0, 8),
+    };
+  }, [workOrders]);
 
   const donutSlices = byCategory.slice(0, 6).map((c, i) => ({ ...c, color: CATEGORY_COLORS[i % CATEGORY_COLORS.length] }));
 
@@ -255,6 +281,30 @@ export default function AssetsReportPanel({ assets: allAssets, workOrders: allWo
           )}
         </div>
       </div>
+
+      {workOrders.length > 0 && (
+        <>
+          <p className="reports-panel__section-label">Maintenance</p>
+          <div className="analytics-grid-3" style={{ marginBottom: 16 }}>
+            <div className="analytics-card">
+              <div className="analytics-card-head"><span className="analytics-card-title">Work orders by status</span></div>
+              <BarList rows={maintenance.byState} formatValue={(v) => `${v} order${v === 1 ? '' : 's'}`} tone="brand" />
+            </div>
+            <div className="analytics-card">
+              <div className="analytics-card-head"><span className="analytics-card-title">Work orders by issue</span></div>
+              <BarList rows={maintenance.byIssue} formatValue={(v) => `${v} order${v === 1 ? '' : 's'}`} tone="gold" />
+            </div>
+            <div className="analytics-card">
+              <div className="analytics-card-head"><span className="analytics-card-title">Costliest to repair</span></div>
+              {maintenance.costly.length > 0 ? <BarList rows={maintenance.costly} formatValue={formatPrice} tone="gold" /> : <p className="inv-panel__hint">No repair costs logged.</p>}
+            </div>
+          </div>
+          <InsightList
+            items={totals.openWorkOrders > 0 ? [{ tone: 'info', title: `${totals.openWorkOrders} repair${totals.openWorkOrders === 1 ? '' : 's'} still open`, body: 'Check their progress under Asset Inventory.' }] : []}
+            heading="What needs a look"
+          />
+        </>
+      )}
     </div>
   );
 }

@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { formatPrice } from './priceFormat';
 import { TrendChart, Donut, BarList, RankList, CountText } from './AnalyticsCharts';
 import { downloadExpensesReportExcel, downloadExpensesReportPdf, buildExpensesReportPdf } from './expenseReportFile';
+import InsightList from './InsightList';
+import { comparePeriods, trendInsights } from '../../lib/reportInsights';
 import './AnalyticsCharts.css';
 import './ExpensesReportPanel.css';
 
@@ -31,6 +33,24 @@ export default function ExpensesReportPanel({ expenses: allExpenses, onClose }) 
       return true;
     });
   }, [allExpenses, fromDate, toDate]);
+
+  // This period against the same number of days just before it, over the whole
+  // history. Needs both dates chosen, since "the period before" has no meaning
+  // for all time.
+  const insights = useMemo(
+    () =>
+      fromDate && toDate
+        ? trendInsights(
+            comparePeriods(
+              allExpenses.map((e) => ({ date: e.expenseDate, category: e.categoryName || 'Uncategorised', amount: Number(e.amount || 0) })),
+              fromDate,
+              toDate
+            ),
+            { spending: true }
+          )
+        : [],
+    [allExpenses, fromDate, toDate]
+  );
 
   const totals = useMemo(() => {
     const total = expenses.reduce((s, e) => s + Number(e.amount || 0), 0);
@@ -146,6 +166,8 @@ export default function ExpensesReportPanel({ expenses: allExpenses, onClose }) 
           <iframe className="expense-report__preview" src={previewUrl} title="Expense report preview" />
         </div>
       )}
+
+      <InsightList items={insights} heading="Compared with the period before" />
 
       <div className="kpi-row" style={{ marginBottom: 16 }}>
         <div className="kpi-card kpi-card--primary">

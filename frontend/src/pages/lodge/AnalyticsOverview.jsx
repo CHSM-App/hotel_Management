@@ -1,8 +1,14 @@
+import { useEffect, useState } from 'react';
 import { formatPrice } from './priceFormat';
-import { TrendChart, Donut, BarList, CountText } from './AnalyticsCharts';
+import { TrendChart, Donut, BarList, RankList, CountText } from './AnalyticsCharts';
+import { apiGet } from '../../lib/api';
+import { getSession } from '../../lib/auth';
+import { ledgerPath } from '../../lib/accountsApi';
+import { channelInfo } from './otaChannels';
 import './AnalyticsCharts.css';
 import PageLoader from '../../components/PageLoader';
 import SalesBySection from './SalesBySection';
+import InsightList from './InsightList';
 
 const EVENT_TYPE_LABEL = {
   BIRTHDAY: 'Birthday',
@@ -49,7 +55,39 @@ function DeltaBadge({ current, prior, suffix = 'vs. prior period' }) {
 // overview) as a prop — ReportsPanel fetches it once and shares it with the
 // Functions and Food tabs too — and combines it with the bookings/occupancy/
 // gst/events/food reports the panel already has loaded.
-export default function AnalyticsOverview({ lodge, bookings, occupancy, gst, events, foodOrders, analytics: data, analyticsError, showComparison = true }) {
+export default function AnalyticsOverview({ lodge, bookings, occupancy, gst, events, foodOrders, analytics: data, analyticsError, showComparison = true, view = 'summary', permissions = [], fromDate, toDate, onOpenSection }) {
+  const token = getSession()?.token;
+  const books = permissions.includes('expenses.manage');
+  const canProfit = books && permissions.includes('profitLoss.view') && Boolean(lodge?.hasExpenses);
+  const hasChannels = Boolean(lodge?.settings?.channelManager);
+  const hasExpenses = Boolean(lodge?.hasExpenses);
+  // The same ledgers the Accounts pages show, so a figure here and the page it
+  // opens always agree. Only the Summary asks for them, and only a login that
+  // can open Accounts.
+  const [extra, setExtra] = useState({});
+  useEffect(() => {
+    if (view !== 'summary' || !fromDate || !toDate) return undefined;
+    let ignore = false;
+    const get = (path) => apiGet(path, { token }).catch(() => null);
+    const range = { from: fromDate, to: toDate };
+    Promise.all([
+      books ? get(ledgerPath('sales', range)) : null,
+      books ? get(ledgerPath('money', range)) : null,
+      books && hasExpenses ? get(ledgerPath('expenses', range)) : null,
+      canProfit ? get(`/reports/profit-loss?fromDate=${fromDate}&toDate=${toDate}`) : null,
+      hasChannels ? get(`/billing/invoices?from=${fromDate}&to=${toDate}`) : null,
+    ]).then(([salesBook, moneyBook, expensesBook, pl, inv]) => {
+      if (!ignore) setExtra({ key: `${fromDate}|${toDate}`, salesBook, moneyBook, expensesBook, pl, inv });
+    });
+    return () => {
+      ignore = true;
+    };
+  }, [view, books, canProfit, hasChannels, hasExpenses, fromDate, toDate, token]);
+  // A stale answer for another period is worse than none.
+  const figures = extra.key === `${fromDate}|${toDate}` ? extra : {};
+
+  const open = (key) => (onOpenSection ? () => onOpenSection(key, { from: fromDate, to: toDate }) : undefined);
+
   if (analyticsError) {
     return (
       <div className="dash-card">
@@ -136,45 +174,148 @@ export default function AnalyticsOverview({ lodge, bookings, occupancy, gst, eve
     });
   }
 
+  // Indirect sales: the issued bills of bookings an online platform sent in, by
+  // platform. They are part of the total billed, never extra.
+  const platforms = {};
+  for (const inv of figures.inv?.invoices || []) {
+    if (inv.status !== 'ISSUED' || !inv.otaChannel) continue;
+    const name = channelInfo(inv.otaChannel).name;
+    platforms[name] = (platforms[name] || 0) + Number(inv.totalAmount || 0);
+  }
+  const platformSlices = Object.entries(platforms).map(([label, value], k) => ({ label, value, color: PLATFORM_COLORS[k % PLATFORM_COLORS.length] }));
+  const indirect = figures.inv ? platformSlices.reduce((sum, p) => sum + p.value, 0) : null;
+
+  const direct = figures.salesBook ? Number(figures.salesBook.totals?.all?.amount || 0) : totalRevenue;
+  const spent = figures.expensesBook ? Number(figures.expensesBook.totals?.all?.amount || 0) : null;
+  const pl = figures.pl;
+  const moneyIn = figures.moneyBook ? Number(figures.moneyBook.totals?.all?.in || 0) : null;
+
+  if (spent != null && spent > direct && spent > 0) {
+    insights.push({ tone: 'warn', title: 'Spending is ahead of sales', body: `${formatPrice(spent)} spent against ${formatPrice(direct)} sold.` });
+  }
+
+  if (view === 'revenue') {
+    const earnedBars = sales.rows.filter((r) => r.billed > 0).map((r) => ({ label: r.label, value: r.netRevenue }));
+    return (
+      <div className="analytics-section">
+        <div className="kpi-row">
+          <Tile label="Total billed" value={formatPrice(totalRevenue)} primary delta={showComparison ? <DeltaBadge current={totalRevenue} prior={priorTotal} /> : null} sub={`All bills by bill date, tax included${cancellationChargesKept > 0 ? ` · plus ${formatPrice(cancellationChargesKept)} room cancellation charges, not in this figure` : ''}`} onClick={open('acc-sales')} />
+          <Tile label="Earned, without tax" value={formatPrice(sales.totals.netRevenue)} tone="good" sub="Before GST and bar tax" />
+          <Tile label="GST in sales" value={formatPrice(sales.totals.gst)} sub="Collected on these bills" onClick={open('acc-gst')} />
+          {lodge?.hasRooms && <Tile label="Average daily rate" value={formatPrice(adr)} sub="Room only, no tax" />}
+          {lodge?.hasRooms && <Tile label="RevPAR" value={formatPrice(revpar)} sub="Per available room-night" />}
+        </div>
+
+        <SalesBySection data={sales} />
+
+        <p className="reports-panel__section-label">Where it's coming from</p>
+        <div className="analytics-grid-2">
+          <div className="analytics-card">
+            <div className="analytics-card-head">
+              <span className="analytics-card-title">Billed by section</span>
+              <span className="analytics-card-meta">{formatPrice(mixTotal)} before round off</span>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'center' }}>
+              <Donut slices={revenueMixSlices} centerLabel={formatPrice(mixTotal)} centerSub="this period" />
+            </div>
+            <MixRows slices={revenueMixSlices} total={mixTotal} />
+          </div>
+          <div className="analytics-card">
+            <div className="analytics-card-head"><span className="analytics-card-title">Earned by section, without tax</span></div>
+            {earnedBars.length > 0 ? <BarList rows={earnedBars} tone="good" /> : <p className="analytics-empty">Nothing billed in this period.</p>}
+          </div>
+          {categoryBars.length > 0 && (
+            <div className="analytics-card">
+              <div className="analytics-card-head"><span className="analytics-card-title">Room sales by category</span></div>
+              <BarList rows={categoryBars} />
+            </div>
+          )}
+          {lodge?.hasEvents && functionTypeBars.length > 0 && (
+            <div className="analytics-card">
+              <div className="analytics-card-head"><span className="analytics-card-title">Top function types</span></div>
+              <BarList rows={functionTypeBars} tone="gold" />
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  if (view === 'payments') {
+    const guestRows = data.topGuests.slice(0, 8).map((g) => ({
+      label: g.guestName || 'A guest',
+      sub: `${g.bookingCount} ${g.bookingCount === 1 ? 'stay' : 'stays'} · booked value`,
+      value: g.totalSpend,
+    }));
+    const foodRows = (data.topFoodItems || []).slice(0, 8).map((f) => ({ label: f.itemName, sub: `${f.quantity} sold`, value: f.revenue }));
+    const nothing = data.paymentMix.length === 0 && guestRows.length === 0 && foodRows.length === 0;
+    return (
+      <div className="analytics-section">
+        {nothing && <p className="analytics-empty">Nothing billed for these dates.</p>}
+        <div className="analytics-grid-3">
+          <div className="analytics-card">
+            <div className="analytics-card-head"><span className="analytics-card-title">How the bills were settled</span></div>
+            {data.paymentMix.length > 0 ? (
+              <>
+                <div style={{ display: 'flex', height: 20, borderRadius: 7, overflow: 'hidden' }}>
+                  {data.paymentMix.map((p) => (
+                    <div key={p.method} style={{ width: `${(p.amount / paymentMixTotal) * 100}%`, background: PAYMENT_METHOD_COLOR[p.method] }} />
+                  ))}
+                </div>
+                <div className="mix-rows" style={{ marginTop: 2 }}>
+                  {data.paymentMix.map((p) => (
+                    <div className="mix-row" key={p.method}>
+                      <span className="mix-dot" style={{ background: PAYMENT_METHOD_COLOR[p.method] }} />
+                      <span className="mix-name">{PAYMENT_METHOD_LABEL[p.method] || p.method}</span>
+                      <span className="mix-val">{formatPrice(p.amount)}</span>
+                      <span className="mix-pct">{Math.round((p.amount / paymentMixTotal) * 100)}%</span>
+                    </div>
+                  ))}
+                </div>
+              </>
+            ) : (
+              <p className="analytics-empty">No payments recorded in this period.</p>
+            )}
+          </div>
+          {guestRows.length > 0 && (
+            <div className="analytics-card">
+              <div className="analytics-card-head"><span className="analytics-card-title">Top guests</span></div>
+              <RankList rows={guestRows} />
+            </div>
+          )}
+          {foodRows.length > 0 && (
+            <div className="analytics-card">
+              <div className="analytics-card-head"><span className="analytics-card-title">Most ordered food</span></div>
+              <RankList rows={foodRows} />
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // Summary
   return (
     <div className="analytics-section">
       <div className="kpi-row">
-        <div className="kpi-card kpi-card--primary">
-          <span className="kpi-label">Total billed sales</span>
-          <span className="kpi-value"><CountText value={formatPrice(totalRevenue)} /></span>
-          {showComparison && <DeltaBadge current={totalRevenue} prior={priorTotal} />}
-          <span className="kpi-sub">
-            All bills by bill date, tax included
-            {cancellationChargesKept > 0 && ` · plus ${formatPrice(cancellationChargesKept)} room cancellation charges, not in this figure`}
-          </span>
-        </div>
-        <div className="kpi-card">
-          <span className="kpi-label">Occupancy</span>
-          <span className="kpi-value"><CountText value={`${occupancy.summary.occupancyPercent}%`} /></span>
-          <span className="kpi-sub">{occupancy.summary.occupiedRoomNights} of {occupancy.summary.totalRoomNights} room-nights sold</span>
-          <div
-            className="kpi-meter"
-            role="img"
-            aria-label={`${occupancy.summary.occupiedRoomNights} of ${occupancy.summary.totalRoomNights} room-nights sold`}
-          >
-            <i style={{ width: `${Math.min(100, Math.max(0, Number(occupancy.summary.occupancyPercent) || 0))}%` }} />
-          </div>
-        </div>
-        <div className="kpi-card">
-          <span className="kpi-label">Average daily rate</span>
-          <span className="kpi-value"><CountText value={formatPrice(adr)} /></span>
-          <span className="kpi-sub">RevPAR {formatPrice(revpar)} · room only, without tax</span>
-        </div>
-        <div className="kpi-card kpi-card--warn">
-          <span className="kpi-label">Not yet billed</span>
-          <span className="kpi-value"><CountText value={formatPrice(totalUnbilled)} /></span>
-          <span className="kpi-sub">Follow up before month close</span>
-        </div>
+        <Tile label="Direct sales" value={formatPrice(direct)} primary delta={showComparison && direct === totalRevenue ? <DeltaBadge current={totalRevenue} prior={priorTotal} /> : null} sub={figures.salesBook ? 'Every sale in the Sales register' : 'All bills by bill date, tax included'} onClick={open('acc-sales')} />
+        {indirect != null && <Tile label="Indirect sales" value={formatPrice(indirect)} sub="Online bookings, part of direct sales" onClick={open('acc-online')} />}
+        {spent != null && <Tile label="Expenses" value={formatPrice(spent)} tone="warn" onClick={open('acc-expenses')} />}
+        {pl && <Tile label="Net profit" value={formatPrice(pl.netProfit)} tone={pl.netProfit >= 0 ? 'good' : 'warn'} onClick={open('acc-pnl')} />}
+        {moneyIn != null && <Tile label="Money received" value={formatPrice(moneyIn)} tone="good" onClick={open('acc-money')} />}
+        {lodge?.hasRooms && (
+          <Tile
+            label="Occupancy"
+            value={`${occupancy.summary.occupancyPercent}%`}
+            sub={`${occupancy.summary.occupiedRoomNights} of ${occupancy.summary.totalRoomNights} room-nights sold`}
+            meter={Number(occupancy.summary.occupancyPercent) || 0}
+            onClick={open('guests')}
+          />
+        )}
+        <Tile label="Not yet billed" value={formatPrice(totalUnbilled)} tone="warn" sub="Follow up before month close" />
       </div>
 
-      <SalesBySection data={sales} />
-
-      <p className="reports-panel__section-label">Sales &amp; occupancy trend</p>
+      <p className="reports-panel__section-label">Sales trend</p>
       <div className="analytics-grid-2">
         <div className="analytics-card">
           <div className="analytics-card-head">
@@ -202,90 +343,65 @@ export default function AnalyticsOverview({ lodge, bookings, occupancy, gst, eve
           <div style={{ display: 'flex', justifyContent: 'center' }}>
             <Donut slices={revenueMixSlices} centerLabel={formatPrice(mixTotal)} centerSub="this period" />
           </div>
-          <div className="mix-rows">
-            {revenueMixSlices.map((s) => (
-              <div className="mix-row" key={s.label}>
-                <span className="mix-dot" style={{ background: s.color }} />
-                <span className="mix-name">{s.label}</span>
-                <span className="mix-val">{formatPrice(s.value)}</span>
-                <span className="mix-pct">{mixTotal > 0 ? Math.round((s.value / mixTotal) * 100) : 0}%</span>
-              </div>
-            ))}
-          </div>
+          <MixRows slices={revenueMixSlices} total={mixTotal} />
         </div>
       </div>
 
-      <p className="reports-panel__section-label">Where it's coming from</p>
-      <div className="analytics-grid-3">
-        <div className="analytics-card">
-          <div className="analytics-card-head"><span className="analytics-card-title">Room sales by category</span></div>
-          {categoryBars.length > 0 ? <BarList rows={categoryBars} /> : <p className="analytics-empty">No billed room revenue in this period.</p>}
-        </div>
-
-        {lodge?.hasEvents && (
+      {platformSlices.length > 0 && (
+        <div className="analytics-grid-2" style={{ marginTop: 16 }}>
           <div className="analytics-card">
-            <div className="analytics-card-head"><span className="analytics-card-title">Top function types</span></div>
-            {functionTypeBars.length > 0 ? <BarList rows={functionTypeBars} tone="gold" /> : <p className="analytics-empty">No billed functions in this period.</p>}
-          </div>
-        )}
-
-        <div className="analytics-card">
-          <div className="analytics-card-head"><span className="analytics-card-title">How these bills were settled</span></div>
-          {data.paymentMix.length > 0 ? (
-            <>
-              <div style={{ display: 'flex', height: 20, borderRadius: 7, overflow: 'hidden' }}>
-                {data.paymentMix.map((p) => (
-                  <div
-                    key={p.method}
-                    style={{ width: `${(p.amount / paymentMixTotal) * 100}%`, background: PAYMENT_METHOD_COLOR[p.method] }}
-                  />
-                ))}
-              </div>
-              <div className="mix-rows" style={{ marginTop: 2 }}>
-                {data.paymentMix.map((p) => (
-                  <div className="mix-row" key={p.method}>
-                    <span className="mix-dot" style={{ background: PAYMENT_METHOD_COLOR[p.method] }} />
-                    <span className="mix-name">{PAYMENT_METHOD_LABEL[p.method] || p.method}</span>
-                    <span className="mix-val">{formatPrice(p.amount)}</span>
-                    <span className="mix-pct">{Math.round((p.amount / paymentMixTotal) * 100)}%</span>
-                  </div>
-                ))}
-              </div>
-            </>
-          ) : (
-            <p className="analytics-empty">No payments recorded in this period.</p>
-          )}
-        </div>
-      </div>
-
-      {insights.length > 0 && (
-        <>
-          <p className="reports-panel__section-label">What needs a look</p>
-          <div className="analytics-card">
-            <div className="insight-list">
-              {insights.map((ins) => (
-                <div className={`insight-item insight-item--${ins.tone}`} key={ins.title}>
-                  <span className="ico">
-                    {ins.tone === 'warn' && (
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z" /><path d="M12 9v4M12 17h.01" /></svg>
-                    )}
-                    {ins.tone === 'good' && (
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" /><path d="m22 4-10 10-3-3" /></svg>
-                    )}
-                    {ins.tone === 'info' && (
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10" /><path d="M12 16v-4M12 8h.01" /></svg>
-                    )}
-                  </span>
-                  <div className="body">
-                    <strong>{ins.title}</strong>
-                    <p>{ins.body}</p>
-                  </div>
-                </div>
-              ))}
+            <div className="analytics-card-head"><span className="analytics-card-title">Indirect sales by platform</span></div>
+            <div style={{ display: 'flex', justifyContent: 'center' }}>
+              <Donut slices={platformSlices} centerLabel={formatPrice(indirect)} centerSub="online" />
             </div>
+            <MixRows slices={platformSlices} total={indirect} />
           </div>
-        </>
+        </div>
       )}
+
+      <InsightList items={insights} heading="What needs a look" />
     </div>
+  );
+}
+
+const PLATFORM_COLORS = ['var(--brand)', '#2FA0A0', '#7A5FD1', 'var(--accent)', '#C77D3A', '#1d5fa8'];
+
+function MixRows({ slices, total }) {
+  return (
+    <div className="mix-rows">
+      {slices.map((s) => (
+        <div className="mix-row" key={s.label}>
+          <span className="mix-dot" style={{ background: s.color }} />
+          <span className="mix-name">{s.label}</span>
+          <span className="mix-val">{formatPrice(s.value)}</span>
+          <span className="mix-pct">{total > 0 ? Math.round((s.value / total) * 100) : 0}%</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// One headline figure. Clickable when it names the page that holds its rows.
+function Tile({ label, value, sub, delta, tone, primary, meter, onClick }) {
+  const cls = `kpi-card${primary ? ' kpi-card--primary' : ''}${tone === 'warn' ? ' kpi-card--warn' : ''}`;
+  const body = (
+    <>
+      <span className="kpi-label">{label}</span>
+      <span className="kpi-value"><CountText value={value} /></span>
+      {delta}
+      {sub && <span className="kpi-sub">{sub}</span>}
+      {meter != null && (
+        <div className="kpi-meter" role="img" aria-label={sub || label}>
+          <i style={{ width: `${Math.min(100, Math.max(0, meter))}%` }} />
+        </div>
+      )}
+    </>
+  );
+  return onClick ? (
+    <button type="button" className={cls} style={{ textAlign: 'left', cursor: 'pointer', font: 'inherit', border: 0 }} onClick={onClick}>
+      {body}
+    </button>
+  ) : (
+    <div className={cls}>{body}</div>
   );
 }

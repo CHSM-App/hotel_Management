@@ -38,6 +38,7 @@ const GROUP_ICON = {
   Housekeeping: 'bed',
   'Finance & Management': 'wallet',
   Customers: 'users',
+  Accounts: 'wallet',
   'Reports & Analytics': 'barChart',
   Setup: 'userCheck',
 };

@@ -312,6 +312,84 @@ export const FEATURES = [
     icon: 'trendingUp',
     group: 'Finance & Management',
   },
+  // ── Accounts ─────────────────────────────────────────────────────────────
+  // The books: day-wise ledgers over the same bills, payments and expenses the
+  // rest of the dashboard records. They reuse the Expenses permission and flag.
+  {
+    key: 'acc-home',
+    title: 'Overview',
+    description: 'Today’s and this month’s sales, money in and out, and what is still to collect or pay.',
+    permission: 'expenses.manage',
+    capability: 'hasExpenses',
+    icon: 'landmark',
+    group: 'Accounts',
+  },
+  {
+    key: 'acc-sales',
+    title: 'Sales',
+    description: 'Every bill and manual sale, day by day.',
+    permission: 'expenses.manage',
+    capability: 'hasExpenses',
+    icon: 'receipt',
+    group: 'Accounts',
+  },
+  // Bookings that came through an online platform and what was sold on them.
+  // Listed only where online bookings are switched on (lodge.settings.channelManager).
+  {
+    key: 'acc-online',
+    title: 'Indirect Sales',
+    description: 'Bookings from online platforms and what was billed on them.',
+    permission: 'expenses.manage',
+    setting: 'channelManager',
+    icon: 'link',
+    group: 'Accounts',
+  },
+  {
+    key: 'acc-expenses',
+    title: 'Expense book',
+    description: 'What was spent, day by day, with what is still to pay.',
+    permission: 'expenses.manage',
+    capability: 'hasExpenses',
+    icon: 'clipboardList',
+    group: 'Accounts',
+  },
+  {
+    key: 'acc-money',
+    title: 'Money In & Out',
+    description: 'Every payment received or made, with how it was paid.',
+    permission: 'expenses.manage',
+    capability: 'hasExpenses',
+    icon: 'wallet',
+    group: 'Accounts',
+  },
+  {
+    key: 'acc-payroll',
+    title: 'Staff Salaries',
+    description: 'Who is on payroll, each month’s salary sheet and advances.',
+    permission: 'expenses.manage',
+    capability: 'hasExpenses',
+    icon: 'userCheck',
+    group: 'Accounts',
+  },
+  {
+    key: 'acc-gst',
+    title: 'Tax & GST',
+    description: 'GST collected on bills, by section and by day.',
+    permission: 'reports.view',
+    icon: 'hash',
+    group: 'Accounts',
+  },
+  {
+    key: 'acc-pnl',
+    title: 'Profit & Loss',
+    description: 'Sales, expenses, depreciation and what is left.',
+    // Needs both, not either: P&L shows the expense figures expenses.manage gates elsewhere.
+    permission: 'profitLoss.view',
+    requiresAll: ['expenses.manage'],
+    capability: 'hasExpenses',
+    icon: 'trendingUp',
+    group: 'Accounts',
+  },
   {
     key: 'report-overview',
     title: 'Overview',
@@ -333,7 +411,7 @@ export const FEATURES = [
   {
     key: 'report-finance',
     title: 'Finance reports',
-    description: 'Tax & GST, Profit & Loss, expenses and other income.',
+    description: 'Bills, expenses and other income.',
     permission: 'reports.view',
     icon: 'landmark',
     group: 'Reports & Analytics',
@@ -349,7 +427,7 @@ export const FEATURES = [
   },
 ];
 
-export const SIDEBAR_GROUP_ORDER = ['Rooms', 'Restaurant', 'Events', 'Housekeeping', 'Finance & Management', 'Customers', 'Reports & Analytics', 'Setup'];
+export const SIDEBAR_GROUP_ORDER = ['Rooms', 'Restaurant', 'Events', 'Housekeeping', 'Finance & Management', 'Customers', 'Accounts', 'Reports & Analytics', 'Setup'];
 
 // The 'Restaurant' group is shown under the name of what the property really has:
 // Restaurant, Bar, or Restaurant & Bar. Only the heading changes; keys stay put.

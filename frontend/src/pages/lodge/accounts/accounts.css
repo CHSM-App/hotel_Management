@@ -1,0 +1,216 @@
+/* Accounts screens. Built on the dashboard's own tokens and classes; this file
+   only adds what Expenses / Reports do not already have. */
+
+.acc-tone--in { --acc-tone: var(--color-success); }
+.acc-tone--out { --acc-tone: var(--color-danger); }
+.acc-tone--wait { --acc-tone: #b7791f; }
+.acc-tone--in .kpi-value,
+.acc-tone--out .kpi-value,
+.acc-tone--wait .kpi-value { color: var(--acc-tone); }
+
+button.acc-stat--link {
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+  border: 0;
+}
+button.acc-stat--link:hover { box-shadow: var(--shadow-raised-hover); }
+
+.acc-heading {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.acc-heading__title { margin: 0; font-size: 1.4rem; color: var(--ink); letter-spacing: -0.2px; }
+.acc-heading__sub { margin: 2px 0 0; color: var(--text); font-size: 0.9rem; }
+.acc-heading__end { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+.acc-range { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.acc-range__text { color: var(--text); font-size: 0.85rem; white-space: nowrap; }
+
+.acc-export { display: inline-flex; align-items: center; gap: 8px; }
+.acc-export__error { color: var(--danger); font-size: 0.8rem; }
+
+/* Filter chips */
+.acc-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.acc-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 34px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.acc-chip:hover { border-color: var(--brand); }
+.acc-chip--on { background: var(--brand); border-color: var(--brand); color: #fff; }
+.acc-chip__count {
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--paper);
+  color: var(--text);
+  font-size: 0.75rem;
+}
+.acc-chip--on .acc-chip__count { background: rgba(255, 255, 255, 0.22); color: #fff; }
+
+/* Detail panels (Overview) */
+.acc-panels {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 12px;
+  align-items: stretch;
+}
+.acc-panel { margin: 0; padding: 16px 18px; }
+.acc-panel__head { margin-bottom: 6px; }
+.acc-panel__title { margin: 0; font-family: inherit; font-size: 0.98rem; color: var(--ink); font-weight: 700; }
+.acc-panel__title--btn {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+  color: var(--ink);
+}
+.acc-panel__title--btn:hover { color: var(--brand); }
+.acc-panel__rows { list-style: none; margin: 0; padding: 0; }
+.acc-panel__rows li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 0;
+  border-top: 1px solid var(--border);
+  font-size: 0.9rem;
+}
+.acc-panel__rows li:first-child { border-top: 0; }
+.acc-panel__label { color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.acc-panel__amount { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* Books lock bar */
+.acc-lock {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+  color: var(--text);
+  font-size: 0.88rem;
+}
+
+/* Ledger table */
+/* The page scrolls (no inner scrollbox): column titles stick just below the navbar
+   and the total line sticks to the bottom of the screen. The wrap must not be a
+   scroll container or sticky would bind to it instead of the viewport. */
+.acc-ledger-wrap { overflow: visible; }
+.asset-table.acc-ledger { min-width: 0; white-space: normal; }
+.acc-ledger thead th { position: sticky; top: var(--dash-topbar-h, 0); z-index: 2; }
+.asset-table.acc-ledger th, .asset-table.acc-ledger td { padding: 10px 14px; }
+.asset-table.acc-ledger th { white-space: nowrap; }
+/* Phones: a table with no card layout (Online sales, Payroll) swipes sideways in
+   its own box instead of squeezing, keeping titles/total pinned inside that box. */
+@media (max-width: 800px) {
+  .acc-ledger-wrap { overflow: auto; max-height: 70vh; }
+  .asset-table.acc-ledger { min-width: 640px; white-space: nowrap; }
+  .acc-ledger thead th { top: 0; }
+}
+.acc-ledger tfoot td { position: sticky; bottom: 0; z-index: 2; }
+.asset-table.acc-ledger th.is-right, .asset-table.acc-ledger td.is-right { text-align: right; font-variant-numeric: tabular-nums; }
+.acc-ledger tr.acc-day td {
+  background: var(--brand-wash);
+  font-weight: 700;
+  color: var(--ink);
+  border-top: 1px solid var(--brand-wash-edge);
+}
+.acc-ledger tr.acc-total td {
+  background: #f1eefc;
+  font-weight: 700;
+  color: var(--ink);
+  border-top: 2px solid #ddd6f7;
+}
+.acc-ledger tr.acc-row--click { cursor: pointer; }
+.acc-ledger tr.acc-row--click:hover td { background: var(--paper); }
+.acc-ledger tr.acc-row--cancelled td { color: var(--text-muted); text-decoration: line-through; }
+.acc-ledger td.acc-in { color: var(--color-success); font-weight: 600; }
+.acc-ledger td.acc-out { color: var(--color-danger); font-weight: 600; }
+.acc-ledger td.acc-strong { color: var(--ink); font-weight: 600; }
+
+.acc-count { color: var(--text); font-size: 0.85rem; margin: 6px 0 10px; }
+
+/* Phone: ledger rows as cards */
+.acc-cards { list-style: none; margin: 0; padding: 0; }
+.acc-cards__day {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 14px 2px 6px;
+  font-weight: 700;
+  color: var(--ink);
+  font-size: 0.92rem;
+}
+.acc-cards__day span:last-child { color: var(--text); font-weight: 600; }
+.acc-card {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 12px;
+  margin-bottom: 8px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-tile);
+}
+.acc-card--click { cursor: pointer; }
+.acc-card__title { font-weight: 600; color: var(--ink); }
+.acc-card__sub { color: var(--text); font-size: 0.82rem; margin-top: 2px; }
+.acc-card__tags { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+.acc-card__amount { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* Forms inside modals */
+.acc-form { display: grid; gap: 12px; text-align: left; }
+.acc-form .field { display: grid; gap: 4px; }
+.acc-form .field label { font-size: 0.82rem; font-weight: 600; color: var(--text); }
+.acc-form .field input,
+.acc-form .field select,
+.acc-form .field textarea { width: 100%; box-sizing: border-box; }
+.acc-form__row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+@media (max-width: 520px) { .acc-form__row { grid-template-columns: 1fr; } }
+.acc-form__note { font-size: 0.8rem; color: var(--text); margin: 0; }
+.acc-form__history { font-size: 0.8rem; color: var(--text); margin: 0; padding-left: 18px; }
+
+.acc-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: #fff3d1;
+  color: var(--accent-ink);
+  font-weight: 700;
+  font-size: 0.8rem;
+  flex: none;
+}
+
+.acc-people { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.acc-person {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-tile);
+}
+.acc-person__body { flex: 1; min-width: 0; }
+.acc-person__name { font-weight: 600; color: var(--ink); }
+.acc-person__sub { color: var(--text); font-size: 0.82rem; }
+.acc-person__end { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }

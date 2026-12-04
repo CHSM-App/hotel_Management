@@ -54,6 +54,9 @@ import './forms.css';
 import './ReportsPanel.css';
 import './AnalyticsCharts.css';
 import SalesBySection from './SalesBySection';
+import InsightList from './InsightList';
+import FinanceSummaryPanel from './FinanceSummaryPanel';
+import { bookingInsights, eventInsights, foodInsights, laundryInsights, profitInsights, serviceInsights } from '../../lib/reportInsights';
 
 const DOCUMENT_LABEL = {
   TAX_INVOICE: 'Tax invoice',
@@ -64,7 +67,9 @@ const DOCUMENT_LABEL = {
 const STREAM_LABEL = { ROOMS: 'Room', FUNCTIONS: 'Events & functions', FOOD: 'Restaurant', SERVICES: 'Other services', BAR: 'Bar (food GST)' };
 
 const ALL_TABS = [
-  { key: 'overview', label: 'Overview' },
+  { key: 'overview', label: 'Summary' },
+  { key: 'revenue', label: 'Revenue' },
+  { key: 'payments', label: 'Payments & guests' },
   { key: 'bookings', label: 'Room Bookings', capability: 'hasRooms' },
   { key: 'events', label: 'Events & Functions', capability: 'hasEvents' },
   { key: 'food', label: 'Restaurant', capability: 'servesFood' },
@@ -78,6 +83,8 @@ const ALL_TABS = [
   // WhatsApp link — shown for either, since a property can run just one of
   // the two and still have feedback worth seeing.
   { key: 'feedback', label: 'Guest Feedback', capabilityAny: ['hasRooms', 'hasEvents'] },
+  // Sales, other income, expenses and profit on one page (profit figures need the P&L permissions).
+  { key: 'financial', label: 'Financial report' },
   { key: 'bills', label: 'Bills' },
   { key: 'gst', label: 'Tax & GST' },
   // Needs both permissions, not either — P&L surfaces the same expense
@@ -241,7 +248,10 @@ function SortTh({ label, sortKey, sort, onSort, className }) {
 }
 
 // `only` names one of those sections; without it the panel keeps all its tabs.
-export default function ReportsPanel({ lodge, permissions = [], only = null }) {
+// The three tabs that read the same cross-stream analytics.
+const OVERVIEW_TABS = ['overview', 'revenue', 'payments'];
+
+export default function ReportsPanel({ lodge, permissions = [], only = null, onOpenSection }) {
   const session = getSession();
   const token = session?.token;
 
@@ -673,7 +683,7 @@ export default function ReportsPanel({ lodge, permissions = [], only = null }) {
     if (!validRange || !lodge?.hasEvents) return;
     // Events feed both their own tab and Overview's revenue tile, so they load
     // whenever either is open, not only while the Events tab itself is active.
-    if (activeTab !== 'events' && activeTab !== 'overview') return;
+    if (activeTab !== 'events' && !OVERVIEW_TABS.includes(activeTab)) return;
     setEvents(null);
     setEventsError('');
     apiGet(`/reports/events?fromDate=${fromDate}&toDate=${toDate}`, { token })
@@ -684,7 +694,7 @@ export default function ReportsPanel({ lodge, permissions = [], only = null }) {
 
   useEffect(() => {
     if (!validRange || !lodge?.servesFood) return;
-    if (activeTab !== 'food' && activeTab !== 'overview') return;
+    if (activeTab !== 'food' && !OVERVIEW_TABS.includes(activeTab)) return;
     setFoodOrders(null);
     setFoodOrdersError('');
     apiGet(`/reports/food-orders?fromDate=${fromDate}&toDate=${toDate}`, { token })
@@ -731,7 +741,7 @@ export default function ReportsPanel({ lodge, permissions = [], only = null }) {
   const [analyticsOverviewError, setAnalyticsOverviewError] = useState('');
   useEffect(() => {
     if (!validRange) return;
-    if (!['overview', 'events', 'food'].includes(activeTab)) return;
+    if (![...OVERVIEW_TABS, 'events', 'food'].includes(activeTab)) return;
     setAnalyticsOverview(null);
     setAnalyticsOverviewError('');
     apiGet(`/reports/analytics-overview?fromDate=${fromDate}&toDate=${toDate}&compareMode=${compareMode}`, { token })
@@ -973,7 +983,7 @@ export default function ReportsPanel({ lodge, permissions = [], only = null }) {
             />
           </div>
 
-          {activeTab === 'overview' && (
+          {OVERVIEW_TABS.includes(activeTab) && (
             <>
               <div className="reports-panel__compact-divider" />
               <div className="reports-panel__compact-field">
@@ -1145,6 +1155,7 @@ export default function ReportsPanel({ lodge, permissions = [], only = null }) {
 
       {activeTab === 'bookings' && (
         <>
+          <InsightList items={bookingInsights(bookings, occupancy)} />
           {bookingsError && (
             <div className="dash-card">
               <div className="dash-state">{bookingsError}</div>
@@ -1424,7 +1435,9 @@ export default function ReportsPanel({ lodge, permissions = [], only = null }) {
 
       {activeTab === 'bills' && <BillsReport lodge={lodge} />}
 
-      {activeTab === 'overview' && (
+      {activeTab === 'financial' && <FinanceSummaryPanel lodge={lodge} permissions={permissions} fromDate={fromDate} toDate={toDate} gst={gst} />}
+
+      {OVERVIEW_TABS.includes(activeTab) && (
         <>
           {(bookingsError || occupancyError || gstError) && (
             <div className="dash-card">
@@ -1453,6 +1466,11 @@ export default function ReportsPanel({ lodge, permissions = [], only = null }) {
                 analytics={analyticsOverview}
                 analyticsError={analyticsOverviewError}
                 showComparison={showComparison}
+                view={activeTab === 'overview' ? 'summary' : activeTab}
+                permissions={permissions}
+                fromDate={fromDate}
+                toDate={toDate}
+                onOpenSection={onOpenSection}
               />
 
             </>
@@ -1642,6 +1660,7 @@ export default function ReportsPanel({ lodge, permissions = [], only = null }) {
 
       {activeTab === 'profitLoss' && (
         <>
+          <InsightList items={profitInsights(profitLoss)} />
           <div className="reports-panel__table-bar">
             <p className="reports-panel__section-label">Profit &amp; Loss — {plGranularity === 'year' ? 'Yearly' : 'Monthly'}</p>
             <div className="reports-panel__pl-controls">
@@ -1882,6 +1901,7 @@ export default function ReportsPanel({ lodge, permissions = [], only = null }) {
 
       {activeTab === 'events' && (
         <>
+          <InsightList items={eventInsights(events)} />
           {eventsError && (
             <div className="dash-card">
               <div className="dash-state">{eventsError}</div>
@@ -2024,6 +2044,7 @@ export default function ReportsPanel({ lodge, permissions = [], only = null }) {
 
       {activeTab === 'services' && (
         <>
+          <InsightList items={serviceInsights(servicesReport)} />
           {servicesReportError && (
             <div className="dash-card">
               <div className="dash-state">{servicesReportError}</div>
@@ -2157,6 +2178,7 @@ export default function ReportsPanel({ lodge, permissions = [], only = null }) {
 
       {activeTab === 'laundry' && (
         <>
+          <InsightList items={laundryInsights(laundryReport)} />
           {laundryReportError && (
             <div className="dash-card">
               <div className="dash-state">{laundryReportError}</div>
@@ -2439,6 +2461,7 @@ export default function ReportsPanel({ lodge, permissions = [], only = null }) {
 
       {activeTab === 'food' && (
         <>
+          <InsightList items={foodInsights(foodOrders, analyticsOverview?.ordersByHour)} />
           {foodOrdersError && (
             <div className="dash-card">
               <div className="dash-state">{foodOrdersError}</div>

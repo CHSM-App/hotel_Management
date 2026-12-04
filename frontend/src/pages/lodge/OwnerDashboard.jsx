@@ -29,7 +29,7 @@ import CreditPage from './CreditPage';
 import Enquiries from './Enquiries';
 import { useEnquiryAlerts } from './useEnquiryAlerts';
 import ReportsPanel from './ReportsPanel';
-import { REPORT_SECTIONS, reportSectionOf } from '../../lib/reportSections';
+import { REPORT_SIDEBAR_SECTIONS, sectionKeyOfTab } from '../../lib/reportSections';
 import StaffAndRoles from './StaffAndRoles';
 import FoodSetup from './FoodSetup';
 import BillNumberingPanel from './BillNumberingPanel';
@@ -39,6 +39,10 @@ import Events from './Events';
 import AssetsPanel from './AssetsPanel';
 import ExpensesPanel from './ExpensesPanel';
 import IncomePanel from './IncomePanel';
+import AccountsHome from './accounts/AccountsHome';
+import LedgerPage from './accounts/LedgerPage';
+import OnlineSalesPage from './accounts/OnlineSalesPage';
+import PayrollPanel from './accounts/PayrollPanel';
 import ProfileMenu from './ProfileMenu';
 import LoginSplash from '../../components/LoginSplash';
 import PageLoader from '../../components/PageLoader';
@@ -345,9 +349,9 @@ export default function OwnerDashboard() {
   // Old links to the single Reports section land on the matching report.
   const activeSection =
     rawSection === 'restaurantBilling' || rawSection === 'bar' ? 'food' : rawSection === 'reports'
-        ? `report-${reportSectionOf(rawTab || 'overview')}`
-        : /^report-/.test(rawSection || '') && !REPORT_SECTIONS[rawSection.slice(7)]
-          ? `report-${reportSectionOf(rawSection.slice(7))}`
+        ? sectionKeyOfTab(rawTab || 'overview')
+        : /^report-/.test(rawSection || '') && !REPORT_SIDEBAR_SECTIONS.includes(rawSection.slice(7))
+          ? sectionKeyOfTab(rawSection.slice(7))
           : rawSection;
   // Set when a checkout hands a stay to billing, which reads it as it mounts to
   // open that bill straight away. Cleared on any sidebar move, so coming back to
@@ -543,7 +547,7 @@ export default function OwnerDashboard() {
     setSearchParams(
       (prev) => {
         const updated = new URLSearchParams(prev);
-        updated.set('section', `report-${reportSectionOf(tabKey)}`);
+        updated.set('section', sectionKeyOfTab(tabKey));
         updated.delete('page');
         updated.set('tab', tabKey);
         updated.delete('status');
@@ -569,7 +573,9 @@ export default function OwnerDashboard() {
   // billing screen where no tab matched — every chip unselected and the panel
   // blank. A sub-tab belongs to the section that drew it, so it is dropped at
   // the door and each section opens on its own first tab.
-  const showSection = (key) => {
+  // `range` ({ from, to }) carries the dates a report was showing into the page
+  // its figure opens, so a ledger starts on the same period.
+  const showSection = (key, range) => {
     setBillNowBookingId(null);
     setBillNowEventId(null);
     setSearchParams(
@@ -583,6 +589,12 @@ export default function OwnerDashboard() {
         updated.delete('billed');
         updated.delete('sort');
         updated.delete('range');
+        updated.delete('rfrom');
+        updated.delete('rto');
+        if (range?.from && range?.to) {
+          updated.set('rfrom', range.from);
+          updated.set('rto', range.to);
+        }
         return updated;
       },
       { replace: true }
@@ -649,7 +661,7 @@ export default function OwnerDashboard() {
     const keys = Array.isArray(item.permission) ? item.permission : [item.permission];
     return keys.some((key) => permissions.includes(key)) && (item.requiresAll || []).every((key) => permissions.includes(key));
   };
-  const visibleFeatures = FEATURES.filter((f) => hasPermission(f) && hasCapability(f));
+  const visibleFeatures = FEATURES.filter((f) => hasPermission(f) && hasCapability(f) && (!f.setting || Boolean(me?.lodge?.settings?.[f.setting])));
   // Resolved rather than stored, so the landing section is whatever the loaded
   // permissions allow without a second render to correct a wrong first guess.
   const activeFeature =
@@ -1183,6 +1195,7 @@ export default function OwnerDashboard() {
                   lodge={me?.lodge}
                   permissions={permissions}
                   only={activeFeature.key.slice('report-'.length)}
+                  onOpenSection={showSection}
                 />
               )}
 
@@ -1227,8 +1240,41 @@ export default function OwnerDashboard() {
                 <IncomePanel onViewReport={() => openReportsTab('income')} />
               )}
 
+              {activeFeature && (activeFeature.key === 'acc-gst' || activeFeature.key === 'acc-pnl') && (
+                <ReportsPanel
+                  key={activeFeature.key}
+                  lodge={me?.lodge}
+                  permissions={permissions}
+                  only={activeFeature.key === 'acc-gst' ? 'gst' : 'profitLoss'}
+                  onOpenSection={showSection}
+                />
+              )}
+
+              {activeFeature && activeFeature.key === 'acc-home' && (
+                <AccountsHome permissions={permissions} onOpenSection={showSection} />
+              )}
+
+              {activeFeature && activeFeature.key === 'acc-sales' && (
+                <LedgerPage key="acc-sales" kind="sales" title="Sales" hint="What you sold" lodge={me?.lodge} onOpenSection={showSection} />
+              )}
+
+              {activeFeature && activeFeature.key === 'acc-expenses' && (
+                <LedgerPage key="acc-expenses" kind="expenses" title="Expense book" hint="What you spent" lodge={me?.lodge} onOpenSection={showSection} />
+              )}
+
+              {activeFeature && activeFeature.key === 'acc-online' && <OnlineSalesPage lodge={me?.lodge} />}
+
+              {activeFeature && activeFeature.key === 'acc-payroll' && (
+                <PayrollPanel lodge={me?.lodge} permissions={permissions} onOpenSection={showSection} />
+              )}
+
+              {activeFeature && activeFeature.key === 'acc-money' && (
+                <LedgerPage key="acc-money" kind="money" title="Money In & Out" hint="Every payment" lodge={me?.lodge} onOpenSection={showSection} />
+              )}
+
               {activeFeature &&
                 !activeFeature.key.startsWith('report-') &&
+                !activeFeature.key.startsWith('acc-') &&
                 !['rooms', 'otherServices', 'housekeeping', 'laundry', 'bookings', 'billing', 'eventBilling', 'guests', 'customers', 'credit', 'enquiries', 'staff', 'billNumbering', 'whatsappSettings', 'food', 'barMenu', 'menu', 'events', 'eventRegister', 'eventSetup', 'assets', 'expenses', 'income'].includes(
                   activeFeature.key
                 ) && (
