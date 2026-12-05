@@ -70,6 +70,9 @@ dependencies:
   win32: ^5.15.0
   ffi: ^2.2.0
   image: ^4.3.0
+  firebase_core: ^5.2.0
+  firebase_messaging: ^17.1.0
+  flutter_local_notifications: ^23.0.4
 
   # Serialization is hand-written rather than generated.
   #

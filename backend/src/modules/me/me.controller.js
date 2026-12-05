@@ -1,4 +1,5 @@
 const meService = require('./me.service');
+const push = require('../notifications/push');
 const { changePasswordSchema, sendPasswordOtpSchema, updateMyLodgeSchema, settingsSchema } = require('./me.schema');
 const { ApiError } = require('../../middleware/errorHandler');
 
@@ -6,6 +7,27 @@ async function getMeHandler(req, res, next) {
   try {
     const me = await meService.getMe(req.user.sub);
     res.json(me);
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function registerDeviceTokenHandler(req, res, next) {
+  try {
+    const { token, platform } = req.body ?? {};
+    if (typeof token !== 'string' || !token || token.length > 512) throw new ApiError('A device token is required.', 400);
+    await push.registerToken(req.user.lodgeId, req.user.sub, token, platform === 'ios' ? 'ios' : 'android');
+    res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function removeDeviceTokenHandler(req, res, next) {
+  try {
+    const { token } = req.body ?? {};
+    if (typeof token === 'string' && token) await push.removeToken(req.user.sub, token);
+    res.json({ ok: true });
   } catch (err) {
     next(err);
   }
@@ -123,6 +145,8 @@ module.exports = {
   getMySettingsHandler,
   updateMySettingsHandler,
   getMeHandler,
+  registerDeviceTokenHandler,
+  removeDeviceTokenHandler,
   sendPasswordOtpHandler,
   changePasswordHandler,
   updateMyLodgeHandler,

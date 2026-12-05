@@ -257,7 +257,15 @@ async function createOrder(lodgeId, { source, roomId, bookingId, tableId, guestN
       }
     }
 
-    if (ownsTransaction) await transaction.commit();
+    if (ownsTransaction) {
+      await transaction.commit();
+      void require('../notifications/push').notify(lodgeId, {
+        title: 'New order',
+        body: `Order #${orderNumber} has come in.`,
+        data: { route: 'orders', orderId },
+        roles: ['OWNER', 'KITCHEN'],
+      });
+    }
 
     return { id: orderId, orderNumber, orderDate, status: drinkItems.length && lines.length === 0 ? 'DELIVERED' : status, subtotal, publicToken };
   } catch (err) {

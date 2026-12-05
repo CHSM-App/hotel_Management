@@ -5,6 +5,8 @@ const { logoUpload } = require('../../middleware/logoUpload');
 const { heroImageUpload } = require('../../middleware/heroImageUpload');
 const {
   getMeHandler,
+  registerDeviceTokenHandler,
+  removeDeviceTokenHandler,
   getMySettingsHandler,
   updateMySettingsHandler,
   sendPasswordOtpHandler,
@@ -23,6 +25,10 @@ const router = Router();
 const staff = requireLodgeUser;
 
 router.get('/', authenticate, staff, getMeHandler);
+
+// The phone's FCM token, for push notifications (see notifications/push.js).
+router.post('/device-token', authenticate, staff, registerDeviceTokenHandler);
+router.delete('/device-token', authenticate, staff, removeDeviceTokenHandler);
 
 // Changing a password is two requests, not one: this sends a code to the
 // account's own phone, and the PATCH below spends it. Splitting them is what

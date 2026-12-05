@@ -9,6 +9,7 @@ const { UPLOAD_DIR } = require('../../middleware/idProofUpload');
 const pricingService = require('../pricing/pricing.service');
 const notifications = require('../notifications/bookingConfirmation');
 const cancellationNotice = require('../notifications/cancellationNotice');
+const push = require('../notifications/push');
 const checkinWelcome = require('../notifications/checkinWelcome');
 const billingService = require('../billing/billing.service');
 const { splitAcross } = require('../reports/reports.service');
@@ -2285,6 +2286,13 @@ async function createBooking(lodgeId, userId, input) {
     // WhatsApp" (input.sendWhatsApp === false).
     if (input.sendWhatsApp !== false) void notifications.notifyStayBooked(lodgeId, bookingId);
 
+    void push.notify(lodgeId, {
+      title: 'New booking',
+      body: `Booking ${bookingNumber} has been created.`,
+      data: { route: 'bookings', bookingId },
+      roles: ['OWNER', 'RECEPTION'],
+    });
+
     return { id: bookingId, bookingNumber };
   } catch (err) {
     await transaction.rollback();
@@ -3731,6 +3739,12 @@ async function cancelBooking(
   // An OTA cancellation is the guest's own, made on the OTA; the lodge sends no
   // notice of its own for it.
   const whatsapp = notify ? await cancellationNotice.notifyBookingCancelled(lodgeId, booking) : null;
+  void push.notify(lodgeId, {
+    title: 'Booking cancelled',
+    body: `Booking ${booking.bookingNumber ?? ''} has been cancelled.`.replace('  ', ' '),
+    data: { route: 'bookings', bookingId },
+    roles: ['OWNER', 'RECEPTION'],
+  });
   return { ...booking, whatsapp };
 }
 

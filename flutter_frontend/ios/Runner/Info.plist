@@ -51,6 +51,14 @@
 	<string>Used to take a photo of a guest's ID proof or a room photo.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Used to attach a photo of a guest's ID proof or a room photo from your library.</string>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>Used to connect to a Bluetooth receipt printer. Bluetooth printing is only used when you choose a printer in settings.</string>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>remote-notification</string>
+	</array>
 	<key>UIFileSharingEnabled</key>
 	<true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>

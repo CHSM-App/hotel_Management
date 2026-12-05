@@ -498,6 +498,10 @@ Future<void> _font(String family, List<String> files) async {
 void main() {
   const sizes = {
     'phone-360x800': Size(360, 800),
+    // App Store 6.9" iPhone: 440x956 logical @3x = 1320x2868 px.
+    'phone-iphone69-440x956': Size(440, 956),
+    // App Store 6.5" iPhone: 428x926 logical @3x = 1284x2778 px.
+    'phone-iphone65-428x926': Size(428, 926),
     'tablet-768x1024': Size(768, 1024),
     'tablet-1024x768': Size(1024, 768),
     'laptop-1366x768': Size(1366, 768),
@@ -588,7 +592,7 @@ void main() {
       await settle(t);
       await t.runAsync(() async {
         final b = t.renderObject<RenderRepaintBoundary>(find.byKey(key));
-        final img = await b.toImage();
+        final img = await b.toImage(pixelRatio: e.key.contains('iphone') ? 3.0 : 1.0);
         final data = await img.toByteData(format: ui.ImageByteFormat.png);
         await File('$_dir/$_section${const bool.fromEnvironment('TAP_FILTER') ? '-filter' : ''}-${e.key}${const String.fromEnvironment('TEXT_SCALE').isEmpty ? '' : '-x${const String.fromEnvironment('TEXT_SCALE')}'}.png').writeAsBytes(data!.buffer.asUint8List());
       });

@@ -143,6 +143,10 @@ const SECTIONS = [
         <h3>Technical data</h3>
         <ul>
           <li>Login session tokens that keep you signed in (see Section 8).</li>
+          <li>
+            A push-notification token for your phone, so we can alert you to new bookings,
+            orders and housekeeping tasks. It is removed when you sign out.
+          </li>
           <li>Basic activity logs, such as sign-in times, used to secure accounts and diagnose problems.</li>
           <li>
             The web app keeps your session in your browser&rsquo;s local storage, and the mobile
@@ -242,6 +246,7 @@ const SECTIONS = [
             <tbody>
               <tr><th scope="row">Hosting and database</th><td>Stores all Service data</td><td>India</td></tr>
               <tr><th scope="row">SMSala / WhatsApp (Meta)</th><td>Delivers messages and OTPs; receives phone numbers and message text</td><td>As operated by the provider</td></tr>
+              <tr><th scope="row">Google (Firebase Cloud Messaging)</th><td>Delivers push notifications to staff phones; receives the device token and the alert text</td><td>As operated by the provider</td></tr>
               <tr><th scope="row">Anthropic, PBC</th><td>Reads ID photos for the optional ID scan</td><td>United States</td></tr>
             </tbody>
           </table>
@@ -405,14 +410,14 @@ const SECTIONS = [
               <tr><th scope="row">Bluetooth and nearby devices</th><td>Finding and printing bills and receipts on a Bluetooth thermal printer. Not used to determine location</td></tr>
               <tr><th scope="row">USB</th><td>Printing to a USB receipt printer</td></tr>
               <tr><th scope="row">Files and downloads</th><td>Saving or opening bills, receipts and reports you download</td></tr>
+              <tr><th scope="row">Notifications</th><td>Alerting staff to new bookings, orders and housekeeping tasks. Optional; can be turned off in device settings</td></tr>
               <tr><th scope="row">Internet</th><td>Syncing data with our servers</td></tr>
             </tbody>
           </table>
         </div>
         <p>
           Each permission is requested only when you use the matching feature, and can be reviewed
-          or revoked at any time in your device&rsquo;s settings. The app does not send push
-          notifications.
+          or revoked at any time in your device&rsquo;s settings.
         </p>
       </>
     ),

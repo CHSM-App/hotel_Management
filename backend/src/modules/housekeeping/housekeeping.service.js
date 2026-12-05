@@ -284,6 +284,11 @@ async function markDirty(lodgeId, roomId) {
   await requireRoom(pool.request(), lodgeId, roomId);
   await ensureRoomRows(pool, lodgeId);
   await pool.request().input('roomId', sql.BigInt, roomId).query('UPDATE dbo.housekeeping_rooms SET needs_cleaning = 1 WHERE room_id = @roomId');
+  void require('../notifications/push').notify(lodgeId, {
+    title: 'Room needs cleaning',
+    body: 'A room has been marked dirty.',
+    data: { route: 'housekeeping', roomId },
+  });
 }
 
 // Back in service always lands DIRTY: whoever repaired it left a mess.

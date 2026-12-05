@@ -1,7 +1,9 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/network/dio_provider.dart';
 import '../../core/network/token_provider.dart';
+import '../../core/push/push_service.dart';
 import '../../core/network/api_error_message.dart';
 import '../../core/storage/token_storage.dart';
 import '../../domain/models/me.dart';
@@ -83,6 +85,7 @@ class AuthViewModel extends StateNotifier<AuthState> {
   }
 
   Future<void> signOut() async {
+    await PushService.stop(ref.read(dioProvider));
     // Best effort, and never allowed to hold up signing out: with no network
     // the phone still forgets the token, and the server's copy lapses unused.
     try {

@@ -281,6 +281,21 @@ class ProfileScreen extends ConsumerWidget {
                           forceChevron: true,
                         ),
                       ),
+                      const SizedBox(height: AppTheme.s12),
+                      NeuCard(
+                        padding: EdgeInsets.zero,
+                        onTap: () => launchUrl(
+                          Uri.parse('$baseUrl/delete-account'),
+                          mode: LaunchMode.externalApplication,
+                        ),
+                        child: const _ActionRow(
+                          icon: Icons.person_remove_outlined,
+                          iconColor: Color(0xFFD64545),
+                          label: 'Delete account',
+                          subtitle: 'Request deletion of your account and data',
+                          forceChevron: true,
+                        ),
+                      ),
                       if (Platform.isWindows) ...[
                         const SizedBox(height: AppTheme.s24),
                         NeuCard(

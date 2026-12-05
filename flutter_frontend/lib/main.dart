@@ -4,7 +4,9 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'core/network/dio_provider.dart';
 import 'core/network/token_provider.dart';
+import 'core/push/push_service.dart';
 import 'core/offline/offline_controllers.dart';
 import 'core/update/updater.dart';
 import 'data/db/app_database.dart';
@@ -124,6 +126,19 @@ class AuthGate extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final session = ref.watch(tokenProvider);
+
+    // Push is tied to the signed-in user, so it starts on sign-in (including a
+    // session restored from disk) and is torn down by signOut().
+    ref.listen<TokenState>(tokenProvider, (prev, next) {
+      if (next.isLoggedIn && !(prev?.isLoggedIn ?? false)) {
+        PushService.start(ref.read(dioProvider));
+      }
+    });
+    if (session.isLoggedIn) {
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => PushService.start(ref.read(dioProvider)),
+      );
+    }
 
     // Only true before the first read of disk finishes. Routing on "no session
     // yet" as though it were "no session" would bounce a signed-in user to the
