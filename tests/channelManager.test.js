@@ -1,0 +1,197 @@
+const test = require('node:test');
+const assert = require('node:assert');
+const express = require('express');
+const request = require('supertest');
+const { ApiError, errorHandler } = require('../src/middleware/errorHandler');
+const mapper = require('../src/modules/channelManager/channel.mapper');
+
+// Sample from the Aiosell docs (Reservation: Book), trimmed.
+const book = () => ({
+  action: 'book',
+  hotelCode: 'sandbox-pms',
+  channel: 'Goibibo',
+  bookingId: '111222333',
+  cmBookingId: 'AAABBBCCC',
+  checkin: '2026-12-10',
+  checkout: '2026-12-12',
+  pah: false,
+  specialRequests: 'Airport taxi',
+  amount: { amountAfterTax: 1204, amountBeforeTax: 1075, tax: 129, currency: 'INR', commission: 215 },
+  guest: { firstName: 'Akshay', lastName: 'Kumar', phone: '9988776655' },
+  rooms: [
+    {
+      roomCode: 'executive',
+      rateplanCode: 'executive-s-ep',
+      occupancy: { adults: 2, children: 1 },
+      prices: [
+        { date: '2026-12-10', sellRate: 500 },
+        { date: '2026-12-11', sellRate: 704 },
+      ],
+    },
+  ],
+  creditCard: { cardNumber: 'deadbeef' },
+});
+
+test('Basic auth: right pair passes, wrong or missing fails', () => {
+  const header = 'Basic ' + Buffer.from('aio:secret').toString('base64');
+  assert.ok(mapper.credentialsMatch(header, 'aio', 'secret'));
+  assert.ok(!mapper.credentialsMatch(header, 'aio', 'other'));
+  assert.ok(!mapper.credentialsMatch(undefined, 'aio', 'secret'));
+  assert.ok(!mapper.credentialsMatch('Bearer x', 'aio', 'secret'));
+  assert.ok(!mapper.credentialsMatch(header, '', ''));
+});
+
+test('validate rejects what cannot be applied', () => {
+  assert.strictEqual(mapper.validate(book()), null);
+  assert.match(mapper.validate({ ...book(), action: 'nope' }), /action/);
+  assert.match(mapper.validate({ ...book(), checkout: '2026-12-10' }), /after/);
+  assert.match(mapper.validate({ ...book(), rooms: [] }), /rooms/);
+  // A cancel carries only the identifiers.
+  assert.strictEqual(mapper.validate({ action: 'cancel', hotelCode: 'h', channel: 'Goibibo', bookingId: '1' }), null);
+});
+
+test('the card block is never kept', () => {
+  assert.ok(!('creditCard' in mapper.stripCard(book())));
+  assert.strictEqual(mapper.stripCard(book()).bookingId, '111222333');
+});
+
+test('booking input: lowercase channel, party, per-night OTA amounts, no WhatsApp', () => {
+  const input = mapper.buildBookingInput(book(), [42]);
+  assert.strictEqual(input.ota.channel, 'goibibo');
+  assert.strictEqual(input.guestName, 'Akshay Kumar');
+  assert.strictEqual(input.numGuests, 3);
+  assert.strictEqual(input.numChildren, 1);
+  assert.strictEqual(input.sendWhatsApp, false);
+  assert.strictEqual(input.rooms[0].roomId, 42);
+  assert.deepStrictEqual(input.rooms[0].otaNights, [
+    { date: '2026-12-10', amount: 500 },
+    { date: '2026-12-11', amount: 704 },
+  ]);
+});
+
+test('a guest the OTA withholds still gets a booking', () => {
+  const p = book();
+  p.guest = null;
+  const input = mapper.buildBookingInput(p, [1]);
+  assert.strictEqual(input.guestName, 'Goibibo guest');
+  assert.strictEqual(input.guestPhone, '');
+});
+
+test('missing nightly prices fall back to the booking amount, split evenly', () => {
+  const p = book();
+  p.rooms[0].prices = [];
+  const nights = mapper.nightsOf(p, p.rooms[0]);
+  assert.deepStrictEqual(nights.map((n) => n.amount), [602, 602]);
+});
+
+// ---- the webhook door (no database reached) --------------------------------
+
+function app() {
+  const a = express();
+  a.use(express.json());
+  a.use('/integrations/aiosell', require('../src/modules/channelManager/channel.routes'));
+  a.use(errorHandler);
+  return a;
+}
+
+test('webhook: 503 when not configured, 401 when the pair is wrong', async () => {
+  delete process.env.AIOSELL_WEBHOOK_USER;
+  delete process.env.AIOSELL_WEBHOOK_PASS;
+  let res = await request(app()).post('/integrations/aiosell/reservation').send(book());
+  assert.strictEqual(res.status, 503);
+
+  process.env.AIOSELL_WEBHOOK_USER = 'aio';
+  process.env.AIOSELL_WEBHOOK_PASS = 'secret';
+  res = await request(app()).post('/integrations/aiosell/reservation').set('Authorization', 'Basic ' + Buffer.from('aio:wrong').toString('base64')).send(book());
+  assert.strictEqual(res.status, 401);
+
+  res = await request(app()).post('/integrations/aiosell/reservation').send(book());
+  assert.strictEqual(res.status, 401);
+});
+
+test('webhook: a malformed body is a 400 before any lookup', async () => {
+  process.env.AIOSELL_WEBHOOK_USER = 'aio';
+  process.env.AIOSELL_WEBHOOK_PASS = 'secret';
+  const res = await request(app())
+    .post('/integrations/aiosell/reservation')
+    .set('Authorization', 'Basic ' + Buffer.from('aio:secret').toString('base64'))
+    .send({ action: 'book' });
+  assert.strictEqual(res.status, 400);
+  assert.ok(ApiError);
+});
+
+// ---- outbound helpers -------------------------------------------------------
+
+const push = require('../src/modules/channelManager/channel.push');
+
+test('consecutive nights with the same values go out as one window', () => {
+  const byDate = new Map([
+    ['2026-12-10', [{ roomCode: 'a', available: 2 }]],
+    ['2026-12-11', [{ roomCode: 'a', available: 2 }]],
+    ['2026-12-12', [{ roomCode: 'a', available: 1 }]],
+    ['2026-12-14', [{ roomCode: 'a', available: 1 }]],
+  ]);
+  const runs = push.groupRuns(byDate).map((r) => [r.startDate, r.endDate]);
+  // 12-14 is not next to 12-12, so it stays its own window.
+  assert.deepStrictEqual(runs, [['2026-12-10', '2026-12-11'], ['2026-12-12', '2026-12-12'], ['2026-12-14', '2026-12-14']]);
+});
+
+test('free rooms per night: a stay covers check-in up to, not including, check-out', () => {
+  const stock = push.availability(3, [{ checkIn: '2026-12-10', checkOut: '2026-12-12' }, { checkIn: '2026-12-11', checkOut: '2026-12-13' }], '2026-12-09', '2026-12-13');
+  assert.deepStrictEqual([...stock.values()], [3, 2, 1, 2, 3]);
+  // Overbooked never goes below zero.
+  assert.strictEqual(push.availability(0, [{ checkIn: '2026-12-10', checkOut: '2026-12-11' }], '2026-12-10', '2026-12-10').get('2026-12-10'), 0);
+});
+
+test('inventory body: one entry per mapped room code, from its category', () => {
+  const stock = new Map([[7, push.availability(2, [], '2026-12-10', '2026-12-11')]]);
+  const body = push.inventoryBody('H1', [{ roomCode: 'executive', categoryId: 7 }], stock, '2026-12-10', '2026-12-11');
+  assert.deepStrictEqual(body, {
+    hotelCode: 'H1',
+    updates: [{ startDate: '2026-12-10', endDate: '2026-12-11', rooms: [{ roomCode: 'executive', available: 2 }] }],
+  });
+});
+
+test('rates body: each rate plan gets the category rate; no plans, no rate', () => {
+  const prices = new Map([[7, new Map([['2026-12-10', 1500]])]]);
+  const maps = [
+    { roomCode: 'executive', categoryId: 7, rateplanCodes: ['executive-s-ep', 'executive-d-cp'] },
+    { roomCode: 'suite', categoryId: 7, rateplanCodes: [] },
+  ];
+  const body = push.ratesBody('H1', maps, prices, '2026-12-10', '2026-12-10');
+  assert.deepStrictEqual(body.updates[0].rates, [
+    { roomCode: 'executive', rateplanCode: 'executive-s-ep', rate: 1500 },
+    { roomCode: 'executive', rateplanCode: 'executive-d-cp', rate: 1500 },
+  ]);
+});
+
+test('queued ranges merge, stay in the future and inside a year', () => {
+  const w = push.coalesce(
+    [{ from: '2026-11-01', to: '2026-12-05' }, { from: '2026-12-20', to: '2028-01-01' }],
+    '2026-12-02'
+  );
+  assert.deepStrictEqual(w, { from: '2026-12-02', to: '2027-12-02' });
+  assert.strictEqual(push.coalesce([{ from: '2026-01-01', to: '2026-02-01' }], '2026-12-02'), null);
+  assert.strictEqual(push.coalesce([], '2026-12-02'), null);
+});
+
+test('rate plan codes are split and trimmed', () => {
+  assert.deepStrictEqual(push.splitCodes(' a, b ,,c '), ['a', 'b', 'c']);
+  assert.deepStrictEqual(push.splitCodes(null), []);
+});
+
+test('the meal plan is read from the end of the rate plan code', () => {
+  const p = (code) => ({ rooms: [{ rateplanCode: code }] });
+  assert.strictEqual(mapper.mealPlanOf(p('executive-d-cp')), 'CP');
+  assert.strictEqual(mapper.mealPlanOf(p('suite-s-ep')), 'EP');
+  assert.strictEqual(mapper.mealPlanOf(p('suite-d-MAP')), 'MAP');
+  assert.strictEqual(mapper.mealPlanOf(p('990000801753')), null);
+  assert.strictEqual(mapper.mealPlanOf({ rooms: [] }), null);
+});
+
+test('guest address is joined from what the OTA shared; nothing shared means null', () => {
+  const ota = mapper.otaOf({ ...book(), guest: { email: 'a@b.c', address: { line1: '12 MG Road', city: 'Pune', zipCode: '411001' } } });
+  assert.strictEqual(ota.guestEmail, 'a@b.c');
+  assert.strictEqual(ota.guestAddress, '12 MG Road, Pune, 411001');
+  assert.strictEqual(mapper.otaOf({ ...book(), guest: null }).guestAddress, null);
+});
