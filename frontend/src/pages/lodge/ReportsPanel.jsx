@@ -1182,25 +1182,64 @@ export default function ReportsPanel({ lodge, permissions = [], only = null, onO
               </div>
 
               <p className="reports-panel__section-label">Money received this period</p>
-              <p className="reports-panel__hint">Cash basis, dated by when the money moved.</p>
+              <p className="reports-panel__hint">
+                Money that actually reached the hotel in these dates. Advance for guests who have not arrived yet is
+                kept apart because it is not earned until they stay.
+              </p>
               <div className="reports-panel__stat-grid">
                 <div className="reports-panel__stat reports-panel__stat--positive">
-                  <span className="reports-panel__stat-label">Advance taken</span>
+                  <span className="reports-panel__stat-label">Advance: upcoming bookings</span>
                   <span className="reports-panel__stat-value">
-                    {formatPrice(bookings.summary.collections.advanceCollected)}
+                    {formatPrice(bookings.summary.collections.advanceByStatus?.upcoming ?? 0)}
+                  </span>
+                  <span className="reports-panel__muted">guest not arrived yet, not in sales</span>
+                </div>
+                <div className="reports-panel__stat reports-panel__stat--positive">
+                  <span className="reports-panel__stat-label">Advance: checked-in / checked-out stays</span>
+                  <span className="reports-panel__stat-value">
+                    {formatPrice(bookings.summary.collections.advanceByStatus?.confirmed ?? 0)}
                   </span>
                 </div>
                 <div className="reports-panel__stat reports-panel__stat--positive">
-                  <span className="reports-panel__stat-label">Received on final bills</span>
+                  <span className="reports-panel__stat-label">Payments on final bills</span>
                   <span className="reports-panel__stat-value">
                     {formatPrice(bookings.summary.collections.balanceCollected)}
                   </span>
                 </div>
+                {Number(bookings.summary.collections.advanceByStatus?.cancelled) > 0 && (
+                  <div className="reports-panel__stat">
+                    <span className="reports-panel__stat-label">Advance on cancelled stays</span>
+                    <span className="reports-panel__stat-value">
+                      {formatPrice(bookings.summary.collections.advanceByStatus.cancelled)}
+                    </span>
+                  </div>
+                )}
+                {Number(bookings.summary.cancellationChargesCollected) > 0 && (
+                  <div className="reports-panel__stat reports-panel__stat--positive">
+                    <span className="reports-panel__stat-label">Cancellation fees collected</span>
+                    <span className="reports-panel__stat-value">
+                      {formatPrice(bookings.summary.cancellationChargesCollected)}
+                    </span>
+                  </div>
+                )}
+                {Number(bookings.summary.creditRecovered) > 0 && (
+                  <div className="reports-panel__stat reports-panel__stat--positive">
+                    <span className="reports-panel__stat-label">Old credit paid now</span>
+                    <span className="reports-panel__stat-value">{formatPrice(bookings.summary.creditRecovered)}</span>
+                  </div>
+                )}
+                {Number(bookings.summary.refundsPaid) > 0 && (
+                  <div className="reports-panel__stat reports-panel__stat--warning">
+                    <span className="reports-panel__stat-label">Less: refunds paid</span>
+                    <span className="reports-panel__stat-value">− {formatPrice(bookings.summary.refundsPaid)}</span>
+                  </div>
+                )}
                 <div className="reports-panel__stat reports-panel__stat--accent">
                   <span className="reports-panel__stat-label">Total received</span>
                   <span className="reports-panel__stat-value">
                     {formatPrice(bookings.summary.totalCashReceived ?? bookings.summary.collections.totalCollected)}
                   </span>
+                  <span className="reports-panel__muted">all the cards above added up</span>
                 </div>
                 {Number(bookings.summary.creditGiven) > 0 && (
                   <div className="reports-panel__stat reports-panel__stat--warning">

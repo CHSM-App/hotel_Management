@@ -8,6 +8,7 @@ import '../domain/models/draft.dart';
 import '../screens/rooms/room_form_pieces.dart';
 import '../screens/theme.dart';
 import 'neu.dart';
+import 'id_stitch.dart';
 import 'photo_source_sheet.dart';
 
 /// Lets the desk take an ID proof photo with the camera or pull one from the
@@ -16,22 +17,53 @@ import 'photo_source_sheet.dart';
 /// single tap picks between them.
 Future<XFile?> pickIdProofPhoto(BuildContext context) async {
   // image_picker has no gallery/camera on Windows; use the native file dialog.
-  if (Platform.isWindows) {
-    final r = await FilePicker.pickFiles(type: FileType.image);
-    final path = r?.files.single.path;
-    return path == null ? null : XFile(path);
+  Future<XFile?> pickOne(ImageSource? source) async {
+    if (source == null) {
+      final r = await FilePicker.pickFiles(type: FileType.image);
+      final path = r?.files.single.path;
+      return path == null ? null : XFile(path);
+    }
+    return ImagePicker().pickImage(
+      source: source,
+      imageQuality: 85,
+      maxWidth: 1600,
+    );
   }
-  final source = await showPhotoSourceSheet(
-    context,
-    title: 'Upload ID proof',
-    subtitle: 'Take a photo or pick one from your gallery',
+
+  ImageSource? source;
+  if (!Platform.isWindows) {
+    source = await showPhotoSourceSheet(
+      context,
+      title: 'Upload ID proof',
+      subtitle: 'Take a photo or pick one from your gallery',
+    );
+    if (source == null) return null;
+  }
+  final front = await pickOne(source);
+  if (front == null || !context.mounted) return front;
+
+  // One document slot holds both sides: a back photo is joined to the front.
+  final addBack = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: const Text('Front captured'),
+      content: const Text('Add the back side of the card too?'),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(ctx).pop(false),
+          child: const Text('Done'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(ctx).pop(true),
+          child: const Text('Add back side'),
+        ),
+      ],
+    ),
   );
-  if (source == null) return null;
-  return ImagePicker().pickImage(
-    source: source,
-    imageQuality: 85,
-    maxWidth: 1600,
-  );
+  if (addBack != true) return front;
+  final back = await pickOne(source);
+  if (back == null) return front;
+  return stitchIdSides([front, back]);
 }
 
 /// Many ID photos in one go, for the AI scan — gallery multi-select (or the
@@ -41,8 +73,14 @@ const kMaxScanPhotos = 20;
 
 Future<List<XFile>> pickIdScanPhotos(BuildContext context) async {
   if (Platform.isWindows) {
-    final r = await FilePicker.pickFiles(type: FileType.image, allowMultiple: true);
-    return [for (final f in r?.files ?? const <PlatformFile>[]) if (f.path != null) XFile(f.path!)];
+    final r = await FilePicker.pickFiles(
+      type: FileType.image,
+      allowMultiple: true,
+    );
+    return [
+      for (final f in r?.files ?? const <PlatformFile>[])
+        if (f.path != null) XFile(f.path!),
+    ];
   }
   final source = await showPhotoSourceSheet(
     context,
@@ -51,7 +89,11 @@ Future<List<XFile>> pickIdScanPhotos(BuildContext context) async {
   );
   if (source == null) return [];
   if (source == ImageSource.camera) {
-    final one = await ImagePicker().pickImage(source: source, imageQuality: 85, maxWidth: 1600);
+    final one = await ImagePicker().pickImage(
+      source: source,
+      imageQuality: 85,
+      maxWidth: 1600,
+    );
     return one == null ? [] : [one];
   }
   return ImagePicker().pickMultiImage(imageQuality: 85, maxWidth: 1600);
@@ -150,7 +192,10 @@ class IdProofFields extends StatelessWidget {
               ? const [
                   TextSpan(
                     text: ' *',
-                    style: TextStyle(color: AppTheme.danger, fontWeight: FontWeight.w700),
+                    style: TextStyle(
+                      color: AppTheme.danger,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ]
               : null,
@@ -176,7 +221,11 @@ class IdProofFields extends StatelessWidget {
                 label,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(color: AppTheme.accent, fontWeight: FontWeight.w700, fontSize: RoomyForm.fs(context, 13)),
+                style: TextStyle(
+                  color: AppTheme.accent,
+                  fontWeight: FontWeight.w700,
+                  fontSize: RoomyForm.fs(context, 13),
+                ),
               ),
             ),
           ],
@@ -211,86 +260,110 @@ class IdProofFields extends StatelessWidget {
   Widget _typePart(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-        _label(context, 'ID proof', star: required),
-        SizedBox(height: RoomyForm.on(context) ? 6 : AppTheme.s4),
-        SizedBox(
-          height: RoomyForm.height(context, 40),
-          child: NeuPressed(
-            padding: const EdgeInsets.symmetric(horizontal: AppTheme.s12),
-            child: DropdownButtonHideUnderline(
-              child: DropdownButton<String?>(
-                value: type,
-                isExpanded: true,
-                isDense: true,
-                borderRadius: BorderRadius.circular(AppTheme.rMedium),
-                dropdownColor: AppTheme.card,
-                elevation: 3,
-                itemHeight: 48,
-                icon: const Icon(Icons.keyboard_arrow_down_rounded, color: AppTheme.muted),
-                hint: Row(
-                  children: [
-                    const Icon(Icons.badge_outlined, size: 18, color: AppTheme.muted),
-                    const SizedBox(width: AppTheme.s8),
-                    Text(
-                      required ? 'Choose one' : 'Not recorded',
-                      style: TextStyle(color: AppTheme.muted, fontSize: RoomyForm.fs(context, 14)),
-                    ),
-                  ],
-                ),
-                selectedItemBuilder: (context) => [
-                  if (!required)
-                    const Row(
-                      children: [
-                        Icon(Icons.badge_outlined, size: 18, color: AppTheme.muted),
-                        SizedBox(width: AppTheme.s8),
-                        Text(
-                          'Not recorded',
-                          style: TextStyle(color: AppTheme.muted, fontSize: 14),
-                        ),
-                      ],
-                    ),
-                  for (final e in kIdProofTypes.entries)
-                    Row(
-                      children: [
-                        Icon(_idProofIcon(e.key), size: 18, color: AppTheme.accent),
-                        const SizedBox(width: AppTheme.s8),
-                        Text(
-                          e.value,
-                          style: TextStyle(
-                            color: AppTheme.heading,
-                            fontSize: RoomyForm.fs(context, 14),
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ],
-                    ),
-                ],
-                items: [
-                  // "Not recorded" is not on offer where an ID is required —
-                  // a walk-in has to carry one.
-                  if (!required)
-                    const DropdownMenuItem<String?>(
-                      child: Text('Not recorded', style: TextStyle(color: AppTheme.muted)),
-                    ),
-                  for (final e in kIdProofTypes.entries)
-                    DropdownMenuItem<String?>(
-                      value: e.key,
-                      child: _IdProofMenuRow(
-                        icon: _idProofIcon(e.key),
-                        label: e.value,
-                        selected: e.key == type,
-                      ),
-                    ),
-                ],
-                onChanged: onType,
+      _label(context, 'ID proof', star: required),
+      SizedBox(height: RoomyForm.on(context) ? 6 : AppTheme.s4),
+      SizedBox(
+        height: RoomyForm.height(context, 40),
+        child: NeuPressed(
+          padding: const EdgeInsets.symmetric(horizontal: AppTheme.s12),
+          child: DropdownButtonHideUnderline(
+            child: DropdownButton<String?>(
+              value: type,
+              isExpanded: true,
+              isDense: true,
+              borderRadius: BorderRadius.circular(AppTheme.rMedium),
+              dropdownColor: AppTheme.card,
+              elevation: 3,
+              itemHeight: 48,
+              icon: const Icon(
+                Icons.keyboard_arrow_down_rounded,
+                color: AppTheme.muted,
               ),
+              hint: Row(
+                children: [
+                  const Icon(
+                    Icons.badge_outlined,
+                    size: 18,
+                    color: AppTheme.muted,
+                  ),
+                  const SizedBox(width: AppTheme.s8),
+                  Text(
+                    required ? 'Choose one' : 'Not recorded',
+                    style: TextStyle(
+                      color: AppTheme.muted,
+                      fontSize: RoomyForm.fs(context, 14),
+                    ),
+                  ),
+                ],
+              ),
+              selectedItemBuilder: (context) => [
+                if (!required)
+                  const Row(
+                    children: [
+                      Icon(
+                        Icons.badge_outlined,
+                        size: 18,
+                        color: AppTheme.muted,
+                      ),
+                      SizedBox(width: AppTheme.s8),
+                      Text(
+                        'Not recorded',
+                        style: TextStyle(color: AppTheme.muted, fontSize: 14),
+                      ),
+                    ],
+                  ),
+                for (final e in kIdProofTypes.entries)
+                  Row(
+                    children: [
+                      Icon(
+                        _idProofIcon(e.key),
+                        size: 18,
+                        color: AppTheme.accent,
+                      ),
+                      const SizedBox(width: AppTheme.s8),
+                      Text(
+                        e.value,
+                        style: TextStyle(
+                          color: AppTheme.heading,
+                          fontSize: RoomyForm.fs(context, 14),
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+              ],
+              items: [
+                // "Not recorded" is not on offer where an ID is required —
+                // a walk-in has to carry one.
+                if (!required)
+                  const DropdownMenuItem<String?>(
+                    child: Text(
+                      'Not recorded',
+                      style: TextStyle(color: AppTheme.muted),
+                    ),
+                  ),
+                for (final e in kIdProofTypes.entries)
+                  DropdownMenuItem<String?>(
+                    value: e.key,
+                    child: _IdProofMenuRow(
+                      icon: _idProofIcon(e.key),
+                      label: e.value,
+                      selected: e.key == type,
+                    ),
+                  ),
+              ],
+              onChanged: onType,
             ),
           ),
         ),
-        if (errorText != null) ...[
-          const SizedBox(height: AppTheme.s4),
-          Text(errorText!, style: const TextStyle(color: AppTheme.danger, fontSize: 12)),
-        ],
+      ),
+      if (errorText != null) ...[
+        const SizedBox(height: AppTheme.s4),
+        Text(
+          errorText!,
+          style: const TextStyle(color: AppTheme.danger, fontSize: 12),
+        ),
+      ],
     ],
   );
 
@@ -298,83 +371,93 @@ class IdProofFields extends StatelessWidget {
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
       NeuField(
-            controller: number,
-            label: 'ID number',
-            required: required,
-            errorText: numberErrorText,
-            maxLength: 40,
-            onChanged: onNumber,
-            dense: true,
-          ),
-          if (!required && numberErrorText == null) ...[
-            const SizedBox(height: AppTheme.s4),
-            Text('Not required', style: Theme.of(context).textTheme.bodySmall),
-          ],
+        controller: number,
+        label: 'ID number',
+        required: required,
+        errorText: numberErrorText,
+        maxLength: 40,
+        onChanged: onNumber,
+        dense: true,
+      ),
+      if (!required && numberErrorText == null) ...[
+        const SizedBox(height: AppTheme.s4),
+        Text('Not required', style: Theme.of(context).textTheme.bodySmall),
+      ],
     ],
   );
 
   Widget _docPart(BuildContext context, {bool wide = false}) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-            if (file == null && onViewStored != null)
-              Row(
-                children: [
-                  Flexible(child: _label(context, 'Photo')),
-                  const SizedBox(width: AppTheme.s8),
-                  const Icon(Icons.check_circle_rounded, size: 14, color: AppTheme.accent),
-                  const SizedBox(width: AppTheme.s4),
-                  Text('On file', style: Theme.of(context).textTheme.bodySmall),
-                ],
-              )
-            else
-              _label(context, 'Photo (optional)'),
-            SizedBox(height: RoomyForm.on(context) ? 6 : AppTheme.s4),
-            if (file != null)
-              PhotoThumb(
-                imageProvider: FileImage(File(file!.path)),
-                onRemove: () => onFile!(null),
-              )
-            else if (onViewStored != null)
-              _storedActions(context)
-            else if (wide)
-              // A button the height of the fields beside it, not a 72px tile.
-              GestureDetector(
-                onTap: () async {
-                  final picked = await pickIdProofPhoto(context);
-                  if (picked != null) onFile!(picked);
-                },
-                child: Container(
-                  height: RoomyForm.height(context, 40),
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: AppTheme.accent.withValues(alpha: 0.08),
-                    borderRadius: BorderRadius.circular(AppTheme.rSmall),
-                    border: Border.all(color: AppTheme.accent.withValues(alpha: 0.55)),
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      const Icon(Icons.add_a_photo_outlined, color: AppTheme.accent, size: 18),
-                      const SizedBox(width: AppTheme.s8),
-                      Text(
-                        'Add photo',
-                        style: TextStyle(
-                          color: AppTheme.accent,
-                          fontWeight: FontWeight.w700,
-                          fontSize: RoomyForm.fs(context, 13),
-                        ),
-                      ),
-                    ],
+      if (file == null && onViewStored != null)
+        Row(
+          children: [
+            Flexible(child: _label(context, 'Photo')),
+            const SizedBox(width: AppTheme.s8),
+            const Icon(
+              Icons.check_circle_rounded,
+              size: 14,
+              color: AppTheme.accent,
+            ),
+            const SizedBox(width: AppTheme.s4),
+            Text('On file', style: Theme.of(context).textTheme.bodySmall),
+          ],
+        )
+      else
+        _label(context, 'Photo (optional)'),
+      SizedBox(height: RoomyForm.on(context) ? 6 : AppTheme.s4),
+      if (file != null)
+        PhotoThumb(
+          imageProvider: FileImage(File(file!.path)),
+          onRemove: () => onFile!(null),
+        )
+      else if (onViewStored != null)
+        _storedActions(context)
+      else if (wide)
+        // A button the height of the fields beside it, not a 72px tile.
+        GestureDetector(
+          onTap: () async {
+            final picked = await pickIdProofPhoto(context);
+            if (picked != null) onFile!(picked);
+          },
+          child: Container(
+            height: RoomyForm.height(context, 40),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: AppTheme.accent.withValues(alpha: 0.08),
+              borderRadius: BorderRadius.circular(AppTheme.rSmall),
+              border: Border.all(
+                color: AppTheme.accent.withValues(alpha: 0.55),
+              ),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                const Icon(
+                  Icons.add_a_photo_outlined,
+                  color: AppTheme.accent,
+                  size: 18,
+                ),
+                const SizedBox(width: AppTheme.s8),
+                Text(
+                  'Add photo',
+                  style: TextStyle(
+                    color: AppTheme.accent,
+                    fontWeight: FontWeight.w700,
+                    fontSize: RoomyForm.fs(context, 13),
                   ),
                 ),
-              )
-            else
-              AddPhotoTile(
-                onTap: () async {
-                  final picked = await pickIdProofPhoto(context);
-                  if (picked != null) onFile!(picked);
-                },
-              ),
+              ],
+            ),
+          ),
+        )
+      else
+        AddPhotoTile(
+          onTap: () async {
+            final picked = await pickIdProofPhoto(context);
+            if (picked != null) onFile!(picked);
+          },
+        ),
     ],
   );
 
@@ -395,7 +478,10 @@ class IdProofFields extends StatelessWidget {
               Expanded(child: _numberPart(context)),
               if (onFile != null) ...[
                 gap,
-                SizedBox(width: _docWidth, child: _docPart(context, wide: true)),
+                SizedBox(
+                  width: _docWidth,
+                  child: _docPart(context, wide: true),
+                ),
               ],
             ],
           );
@@ -413,7 +499,10 @@ class IdProofFields extends StatelessWidget {
                   Expanded(child: _numberPart(context)),
                   if (onFile != null) ...[
                     gap,
-                    SizedBox(width: _docWidth, child: _docPart(context, wide: true)),
+                    SizedBox(
+                      width: _docWidth,
+                      child: _docPart(context, wide: true),
+                    ),
                   ],
                 ],
               )
@@ -444,7 +533,10 @@ class IdProofFields extends StatelessWidget {
                 ],
               )
             else
-              for (final l in leading) ...[l, const SizedBox(height: AppTheme.s4)],
+              for (final l in leading) ...[
+                l,
+                const SizedBox(height: AppTheme.s4),
+              ],
             const SizedBox(height: AppTheme.s4),
             trio,
           ],
@@ -476,7 +568,9 @@ class _IdProofMenuRow extends StatelessWidget {
           width: 28,
           height: 28,
           decoration: BoxDecoration(
-            color: selected ? AppTheme.accent : AppTheme.accent.withValues(alpha: 0.1),
+            color: selected
+                ? AppTheme.accent
+                : AppTheme.accent.withValues(alpha: 0.1),
             shape: BoxShape.circle,
           ),
           child: Icon(

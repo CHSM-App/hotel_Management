@@ -465,7 +465,7 @@ class _Body extends ConsumerWidget {
         // Only ever set on a CYCLE stay: the bill still carries every night
         // that was sold, and this is where the desk decides whether to give
         // the unused ones back. It fills the discount below.
-        if (preview.earlyCheckout != null) ...[
+        if (preview.earlyCheckout != null && !state.hideDiscount) ...[
           const SizedBox(height: AppTheme.s12),
           _EarlyCheckoutNotice(
             state: state,
@@ -475,7 +475,7 @@ class _Body extends ConsumerWidget {
 
         // ── The discount ─────────────────────────────────────────────────────
         // Any stay can be discounted (not a single room leaving alone).
-        if (state.canDiscount) ...[
+        if (state.canDiscount && !state.hideDiscount) ...[
           const SizedBox(height: AppTheme.s12),
           DiscountSection(state: state),
         ],

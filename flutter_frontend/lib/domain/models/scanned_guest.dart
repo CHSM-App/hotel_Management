@@ -7,6 +7,9 @@ class ScannedGuest {
   final String? idProofType;
   final String idProofNumber;
 
+  /// 10-digit mobile printed on the card, blank if none was read.
+  final String phone;
+
   /// Which of the uploaded photos (0-based, in the order sent) show this
   /// person's card — the first becomes their ID photo on the form.
   final List<int> imageIndexes;
@@ -18,6 +21,7 @@ class ScannedGuest {
     required this.name,
     this.idProofType,
     this.idProofNumber = '',
+    this.phone = '',
     this.imageIndexes = const [],
     this.needsReview = false,
   });
@@ -26,6 +30,7 @@ class ScannedGuest {
     name: json['name']?.toString() ?? '',
     idProofType: asStringOrNull(json['idProofType']),
     idProofNumber: json['idProofNumber']?.toString() ?? '',
+    phone: json['phone']?.toString() ?? '',
     imageIndexes: [
       for (final i in (json['imageIndexes'] as List? ?? [])) asInt(i),
     ],

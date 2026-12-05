@@ -764,7 +764,7 @@
    Either way they take the width they always took between them. */
 .bookings-panel__party-row {
   display: grid;
-  grid-template-columns: 88px 1.1fr 0.9fr 0.9fr 2.2fr auto;
+  grid-template-columns: 88px 1.5fr 1.1fr 1fr 1.7fr auto;
   align-items: end;
   gap: 8px 10px;
   padding: 10px 12px;
@@ -775,7 +775,7 @@
 }
 
 .bookings-panel__party-row--child {
-  grid-template-columns: 88px 1.1fr 0.9fr 1fr 1.2fr auto;
+  grid-template-columns: 88px 1.5fr 1.1fr 1.2fr auto auto;
 }
 
 /* An ID number and a scanned document answer one requirement between them, so
@@ -786,7 +786,8 @@
 .bookings-panel__party-row .field-pair {
   position: relative;
   display: grid;
-  grid-template-columns: 1fr 1.2fr;
+  /* The document is two icon buttons now: ID number takes all the rest. */
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: 10px;
   align-items: end;
   /* Room above for the caption, which is out of flow. Taken as padding rather

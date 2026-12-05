@@ -243,6 +243,12 @@ class ReportMoneySplit {
 class ReportCollections {
   final num advanceCollected;
   final int advanceCount;
+
+  /// Advance by what became of the booking: upcoming (not arrived), confirmed
+  /// (checked in / out) or cancelled. Only the first is not yet earned.
+  final num advanceUpcoming;
+  final num advanceConfirmed;
+  final num advanceCancelled;
   final num balanceCollected;
   final int balanceCount;
   final num cancellationChargesKept;
@@ -254,6 +260,9 @@ class ReportCollections {
   const ReportCollections({
     this.advanceCollected = 0,
     this.advanceCount = 0,
+    this.advanceUpcoming = 0,
+    this.advanceConfirmed = 0,
+    this.advanceCancelled = 0,
     this.balanceCollected = 0,
     this.balanceCount = 0,
     this.cancellationChargesKept = 0,
@@ -266,9 +275,13 @@ class ReportCollections {
   factory ReportCollections.fromJson(Map<String, dynamic> json) {
     final byModeJson = json['byPaymentMode'] as Map<String, dynamic>? ?? {};
     final byStayJson = json['byStayPeriod'] as Map<String, dynamic>? ?? {};
+    final byStatusJson = json['advanceByStatus'] as Map<String, dynamic>? ?? {};
     return ReportCollections(
       advanceCollected: asNum(json['advanceCollected']),
       advanceCount: asInt(json['advanceCount']),
+      advanceUpcoming: asNum(byStatusJson['upcoming']),
+      advanceConfirmed: asNum(byStatusJson['confirmed']),
+      advanceCancelled: asNum(byStatusJson['cancelled']),
       balanceCollected: asNum(json['balanceCollected']),
       balanceCount: asInt(json['balanceCount']),
       cancellationChargesKept: asNum(json['cancellationChargesKept']),

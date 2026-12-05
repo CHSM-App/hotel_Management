@@ -227,6 +227,12 @@ class BillingState {
   /// payment is asked for: no rows, no method.
   bool get nothingDue => (balanceDue * 100).round() <= 0;
 
+  /// Paid in full up front: a discount would push the bill under the advance
+  /// and leave a negative balance, so it is not offered. Stays visible once a
+  /// discount is typed so it can still be cleared.
+  bool get hideDiscount =>
+      (preview?.advancePaid ?? 0) > 0 && nothingDue && cycleDiscount == 0;
+
   /// What goes on credit, and so what the payment rows must add up to. With
   /// no credit the rows target the whole balance exactly as before.
   num get creditAmount => credit?.amountOf(balanceDue < 0 ? 0 : balanceDue) ?? 0;
@@ -504,12 +510,18 @@ class BillingViewModel extends StateNotifier<BillingState> {
   /// Replace the free-text extras ("Extra 1 hour", 500) and re-price: they
   /// are taxed as part of the room, so the server re-derives the document.
   Future<void> setExtraCharges(List<Map<String, dynamic>> charges) async {
-    state = state.copyWith(extraCharges: charges);
+    state = state.copyWith(
+      extraCharges: charges,
+      paymentTouched: state.payment.length > 1 && state.paymentTouched,
+    );
     await _refreshOpenPreview();
   }
 
   Future<void> setLateCheckout(bool include) async {
-    state = state.copyWith(includeLateCheckout: include);
+    state = state.copyWith(
+      includeLateCheckout: include,
+      paymentTouched: state.payment.length > 1 && state.paymentTouched,
+    );
     await refreshPreview();
   }
 
@@ -530,6 +542,8 @@ class BillingViewModel extends StateNotifier<BillingState> {
     state = state.copyWith(
       discountInput: amount,
       discountReason: amount.trim().isEmpty ? '' : state.discountReason,
+      // A changed total re-syncs a single payment row (multi-row stays as typed).
+      paymentTouched: state.payment.length > 1 && state.paymentTouched,
     );
     await _refreshOpenPreview();
   }

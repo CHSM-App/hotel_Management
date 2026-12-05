@@ -998,6 +998,10 @@ export default function Billing({ lodge, billNowBookingId = null, billNowEventId
   // server draws the same line (a zero collection needs no payment lines).
   // Compared in paise, like every other settlement figure on this form.
   const nothingDue = Math.round(balanceDue * 100) <= 0;
+  // Paid in full up front: a discount would push the bill under the advance and
+  // leave a negative balance, so the option is not offered. Stays visible once a
+  // discount is typed so it can still be cleared.
+  const hideDiscount = advancePaid > 0 && nothingDue && cycleDiscount === 0;
 
   // What goes on credit, and so what the payment rows must add up to. With no credit the rows target the
   // whole balance exactly as before; with all of it on credit there is nothing to collect now.
@@ -2660,7 +2664,7 @@ export default function Billing({ lodge, billNowBookingId = null, billNowEventId
                         The bill still carries every night that was sold; this
                         is where the desk decides whether to give the unused
                         ones back. It fills the discount below. */}
-                    {preview.earlyCheckout && (
+                    {preview.earlyCheckout && !hideDiscount && (
                       <div
                         className={`billing-panel__early${earlyReducing ? ' billing-panel__early--on' : ''}`}
                         role="group"
@@ -3115,7 +3119,7 @@ export default function Billing({ lodge, billNowBookingId = null, billNowEventId
                     is settled through what the guest hands over. The reason
                     prints on the bill beside the amount, so a discount
                     reads as a rule ("Leaving early") and not a favour. */}
-                {(billTarget.kind === 'STAY' || billTarget.kind === 'EVENT' || billTarget.kind === 'FOOD') && !roomMode && (
+                {(billTarget.kind === 'STAY' || billTarget.kind === 'EVENT' || billTarget.kind === 'FOOD') && !roomMode && !hideDiscount && (
                   <div className="form-section billing-panel__discount">
                     <div className="form-section__title">Discount <span className="issue-bill__optional">(optional)</span></div>
                     <div className="field-row">

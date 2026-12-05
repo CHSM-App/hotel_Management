@@ -43,10 +43,10 @@ export default function RoomsAnalytics({ fromDate, toDate, validRange, bookings,
     );
   }
 
-  // An advance is revenue already earned: stays with no bill yet contribute it,
-  // billed stays are already counted in full via billedAmount (no double count).
+  // An advance on a stay the guest has arrived for is revenue already earned; one for a
+  // guest still to arrive (BOOKED) is not. Billed stays are already in billedAmount (no double count).
   const advanceOnUnbilled = bookings.bookings
-    .filter((b) => b.status !== 'CANCELLED' && b.billedAmount == null)
+    .filter((b) => (b.status === 'CHECKED_IN' || b.status === 'CHECKED_OUT') && b.billedAmount == null)
     .reduce((s, b) => s + Number(b.advanceAmount || 0), 0);
   const totalReceived = bookings.summary.totalCashReceived ?? bookings.summary.collections.totalCollected;
   const categoryRows = data.occupancyByCategory.map((c) => ({ label: c.categoryName, value: c.occupancyPercent }));
@@ -58,12 +58,11 @@ export default function RoomsAnalytics({ fromDate, toDate, validRange, bookings,
         <div className="kpi-card kpi-card--primary">
           <span className="kpi-label">Total room sales</span>
           <span className="kpi-value"><CountText value={formatPrice(bookings.summary.billedAmount + advanceOnUnbilled)} /></span>
+          <span className="kpi-sub">Final bills {formatPrice(bookings.summary.billedAmount)}</span>
+          <span className="kpi-sub">+ Advance on stays not yet billed {formatPrice(advanceOnUnbilled)}</span>
           <span className="kpi-sub">
             <strong>{formatPrice(totalReceived)}</strong> actually received in hand
           </span>
-          {advanceOnUnbilled > 0 && (
-            <span className="kpi-sub">Includes {formatPrice(advanceOnUnbilled)} advance on stays not yet billed</span>
-          )}
         </div>
       </div>
       <div className="kpi-row">

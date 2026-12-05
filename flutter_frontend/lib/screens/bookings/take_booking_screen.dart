@@ -23,6 +23,7 @@ import '../../presentation/providers/view_model_provider.dart';
 import '../../presentation/view_models/booking_viewmodel.dart';
 import '../../widgets/format.dart';
 import '../../widgets/id_proof_fields.dart';
+import '../../widgets/id_stitch.dart';
 import '../../widgets/neu.dart';
 import '../../widgets/payment_row.dart';
 import '../rooms/room_form_pieces.dart';
@@ -246,6 +247,9 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
   /// Set only when the desk types in the advance amount; until then the
   /// amount follows the quote total.
   bool _advanceTyped = false;
+  // Last quote total seen; a change means the top amount was edited, so the
+  // advance re-syncs to it even after the desk typed in the payment box.
+  num? _lastAutoTotal;
 
   bool get _editing => widget.editBooking != null;
 
@@ -864,7 +868,9 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
     }
     final token = ++_phoneSearchToken;
     _phoneSearchDebounce = Timer(const Duration(milliseconds: 250), () async {
-      final matches = await ref.read(bookingViewModelProvider.notifier).searchGuests(term);
+      final matches = await ref
+          .read(bookingViewModelProvider.notifier)
+          .searchGuests(term);
       // A later keystroke owns the list; an answer to a number already typed past is dropped.
       if (!mounted || token != _phoneSearchToken) return;
       setState(() => _phoneMatches = matches);
@@ -883,12 +889,16 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
       child: OverlayPortal(
         controller: _phonePortal,
         overlayChildBuilder: (context) {
-          final box = _phoneFieldKey.currentContext?.findRenderObject() as RenderBox?;
+          final box =
+              _phoneFieldKey.currentContext?.findRenderObject() as RenderBox?;
           final width = box?.size.width ?? 280;
           return Stack(
             children: [
               Positioned.fill(
-                child: GestureDetector(behavior: HitTestBehavior.translucent, onTap: _phonePortal.hide),
+                child: GestureDetector(
+                  behavior: HitTestBehavior.translucent,
+                  onTap: _phonePortal.hide,
+                ),
               ),
               CompositedTransformFollower(
                 link: _phoneLink,
@@ -902,7 +912,10 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
                     color: Colors.transparent,
                     child: SizedBox(
                       width: width,
-                      child: _GuestSuggestions(matches: _phoneMatches, onPick: _pickGuest),
+                      child: _GuestSuggestions(
+                        matches: _phoneMatches,
+                        onPick: _pickGuest,
+                      ),
                     ),
                   ),
                 ),
@@ -985,7 +998,7 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
       final found = await ref
           .read(bookingViewModelProvider.notifier)
           .scanIds(photos);
-      if (mounted) _applyScan(found, photos);
+      if (mounted) await _applyScan(found, photos);
     } catch (e) {
       if (mounted) _warn(apiErrorMessage(e));
     } finally {
@@ -998,13 +1011,19 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
   /// Fills straight away; every field stays editable. The first person goes
   /// on the booking's own guest if that is still blank, everyone else becomes
   /// an additional adult row — existing rows are never overwritten.
-  void _applyScan(List<ScannedGuest> found, List<XFile> photos) {
+  Future<void> _applyScan(List<ScannedGuest> found, List<XFile> photos) async {
     if (found.isEmpty) {
       _warn('No ID cards found in those photos. Try clearer, closer photos.');
       return;
     }
-    XFile? photoOf(ScannedGuest g) =>
-        g.imageIndexes.isEmpty ? null : photos[g.imageIndexes.first];
+    // Front and back of one card (first two photos of that person) become the
+    // one stored document.
+    final docs = <ScannedGuest, XFile?>{
+      for (final g in found)
+        g: await stitchIdSides([for (final i in g.imageIndexes) photos[i]]),
+    };
+    if (!mounted) return;
+    XFile? photoOf(ScannedGuest g) => docs[g];
     var rest = found;
     setState(() {
       if (_name.text.trim().isEmpty && _idProofNumber.text.trim().isEmpty) {
@@ -1013,12 +1032,14 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
         _name.text = capitalizeWords(g.name);
         _idProofType = g.idProofType;
         _idProofNumber.text = g.idProofNumber;
+        if (_phone.text.trim().isEmpty) _phone.text = g.phone;
         _idProofFile = photoOf(g);
       }
       for (final g in rest) {
         _guests.add(
           GuestDraft(
             name: capitalizeWords(g.name),
+            phone: g.phone,
             idProofType: g.idProofType,
             idProofNumber: g.idProofNumber,
             idProofFile: photoOf(g),
@@ -1198,7 +1219,9 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
     String? moveDate;
     if (_editing && !state0.isMultiRoom) {
       final edit = widget.editBooking!;
-      final current = edit.rooms.where((r) => r.status == 'CHECKED_IN').firstOrNull;
+      final current = edit.rooms
+          .where((r) => r.status == 'CHECKED_IN')
+          .firstOrNull;
       final newRoom = state0.room;
       if (current != null && newRoom != null && newRoom.id != current.roomId) {
         final today = DateTime.now();
@@ -1717,6 +1740,10 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
               _syncPastWindow(state);
               final desktop = AppTheme.isDesktop(context);
               final autoTotal = state.quote?.totalPrice;
+              if (autoTotal != _lastAutoTotal) {
+                _lastAutoTotal = autoTotal;
+                if (_advance.length == 1) _advanceTyped = false;
+              }
               if (_advanceAuto &&
                   !_advanceTyped &&
                   !_editing &&
@@ -2153,28 +2180,36 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
                             ),
                             if (!_editing && (_lodge?.aiIdScan ?? false)) ...[
                               const SizedBox(height: AppTheme.s4),
-                              Align(
-                                alignment: Alignment.centerRight,
-                                child: OutlinedButton.icon(
-                                  onPressed: _scanning ? null : _scanIds,
-                                  icon: _scanning
-                                      ? const SizedBox(
-                                          width: 16,
-                                          height: 16,
-                                          child: CircularProgressIndicator(
-                                            strokeWidth: 2,
-                                          ),
-                                        )
-                                      : const Icon(
-                                          Icons.auto_awesome,
-                                          size: 18,
-                                        ),
-                                  label: Text(
-                                    _scanning
-                                        ? 'Reading IDs…'
-                                        : 'Scan ID with AI',
+                              Wrap(
+                                alignment: WrapAlignment.end,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                spacing: 12,
+                                runSpacing: 8,
+                                children: [
+                                  _AiBalanceChip(
+                                    balance: _lodge?.aiScanRemaining ?? 0,
                                   ),
-                                ),
+                                  OutlinedButton.icon(
+                                    onPressed: _scanning ? null : _scanIds,
+                                    icon: _scanning
+                                        ? const SizedBox(
+                                            width: 16,
+                                            height: 16,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2,
+                                            ),
+                                          )
+                                        : const Icon(
+                                            Icons.auto_awesome,
+                                            size: 18,
+                                          ),
+                                    label: Text(
+                                      _scanning
+                                          ? 'Reading IDs…'
+                                          : 'Scan ID with AI',
+                                    ),
+                                  ),
+                                ],
                               ),
                             ],
                             if (_overOccupancy(state)) ...[
@@ -2345,13 +2380,15 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
                                               setState(() => _idProofFile = f),
                                           // The stored scan: the stay being edited, or
                                           // the last stay of the guest just picked.
-                                          onViewStored: _storedIdBookingId == null
+                                          onViewStored:
+                                              _storedIdBookingId == null
                                               ? null
                                               : () => openBookingIdProof(
                                                   context,
                                                   ref,
                                                   _storedIdBookingId!,
-                                                  title: _name.text.trim().isEmpty
+                                                  title:
+                                                      _name.text.trim().isEmpty
                                                       ? 'ID proof'
                                                       : 'ID proof · ${_name.text.trim()}',
                                                 ),
@@ -2382,8 +2419,12 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
                                   ),
                                   // Across the whole guest card, not squeezed beside the Mobile field.
                                   Padding(
-                                    padding: const EdgeInsets.only(top: AppTheme.s8),
-                                    child: PendingCreditNotice(phone: _phone.text),
+                                    padding: const EdgeInsets.only(
+                                      top: AppTheme.s8,
+                                    ),
+                                    child: PendingCreditNotice(
+                                      phone: _phone.text,
+                                    ),
                                   ),
                                   if (_pickedGuest != null)
                                     Padding(
@@ -2735,6 +2776,41 @@ class _SectionLabel extends StatelessWidget {
             ),
           ),
       ],
+    );
+  }
+}
+
+/// "Balance: 12,345" beside the AI ID scan button — green while credit is
+/// left, red at zero. The unit is Claude tokens, same as the top bar.
+class _AiBalanceChip extends StatelessWidget {
+  final int balance;
+  const _AiBalanceChip({required this.balance});
+
+  @override
+  Widget build(BuildContext context) {
+    final color = balance > 0 ? const Color(0xFF15803D) : AppTheme.danger;
+    final text = balance.toString().replaceAllMapped(
+      RegExp(r'\B(?=(\d{3})+(?!\d))'),
+      (_) => ',',
+    );
+    return Tooltip(
+      message: 'Credit left for AI ID scan (Claude tokens)',
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.08),
+          border: Border.all(color: color.withValues(alpha: 0.4)),
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: Text(
+          'Balance: $text',
+          style: TextStyle(
+            color: color,
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      ),
     );
   }
 }
@@ -5872,7 +5948,8 @@ class _GuestCardState extends ConsumerState<_GuestCard> {
               setState(() => widget.guest.idProofFile = f);
               widget.onChanged();
             },
-            onViewStored: (widget.bookingId != null &&
+            onViewStored:
+                (widget.bookingId != null &&
                     widget.guest.id != null &&
                     widget.guest.hasDocument)
                 ? () => openBookingIdProof(

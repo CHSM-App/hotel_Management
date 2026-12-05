@@ -164,7 +164,8 @@ async function getCollectionsInPeriod(pool, lodgeId, fromDate, toDate) {
       WHEN b.check_in_date < @fromDate THEN 'EARLIER'
       WHEN b.check_in_date > @toDate THEN 'LATER'
       ELSE 'THIS'
-    END AS stay_period`;
+    END AS stay_period,
+    b.status AS stay_status`;
 
   const receipts = await period(pool.request()).query(`
     SELECT ar.id, ar.amount_received, ar.payment_method, ${stayPeriodCase}
@@ -300,10 +301,19 @@ async function getCollectionsInPeriod(pool, lodgeId, fromDate, toDate) {
     b.count += 1;
   };
 
+  // Advance by what became of the booking: still to arrive (BOOKED), arrived or
+  // finished (CHECKED_IN / CHECKED_OUT), or cancelled. Only the first is not yet earned.
+  const advanceByStatus = { upcoming: 0, confirmed: 0, cancelled: 0 };
+  const fileAdvanceStatus = (row, amount) => {
+    const k = row.stay_status === 'BOOKED' ? 'upcoming' : row.stay_status === 'CANCELLED' ? 'cancelled' : 'confirmed';
+    advanceByStatus[k] = round2(advanceByStatus[k] + amount);
+  };
+
   let advanceCollected = 0;
   let advanceCount = 0;
   for (const row of receipts.recordset) {
     const amount = Number(row.amount_received);
+    fileAdvanceStatus(row, amount);
     advanceCollected = round2(advanceCollected + amount);
     advanceCount += 1;
     for (const part of splitAcross(amount, receiptLines.get(String(row.id)), row.payment_method)) {
@@ -313,6 +323,7 @@ async function getCollectionsInPeriod(pool, lodgeId, fromDate, toDate) {
   }
   for (const row of unreceipted.recordset) {
     const amount = round2(Number(row.remainder));
+    fileAdvanceStatus(row, amount);
     advanceCollected = round2(advanceCollected + amount);
     advanceCount += 1;
     add(row.advance_payment_method, 'advance', amount);
@@ -448,6 +459,7 @@ async function getCollectionsInPeriod(pool, lodgeId, fromDate, toDate) {
   return {
     advanceCollected,
     advanceCount,
+    advanceByStatus,
     balanceCollected,
     balanceCount,
     // The food share this register leaves out of balanceCollected/

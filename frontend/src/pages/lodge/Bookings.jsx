@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import PageLoader from '../../components/PageLoader';
 import {
@@ -24,6 +25,9 @@ import IconButton from '../../components/IconButton';
 import Req from '../../components/RequiredMark';
 import StepNum from '../../components/StepNum';
 import QtyStepper from '../../components/QtyStepper';
+import IdDocumentInput from '../../components/IdDocumentInput';
+import { stitchImages } from '../../lib/stitchImages';
+import CameraCaptureModal from '../../components/CameraCaptureModal';
 import MotionButton from '../../components/MotionButton';
 import { useToast } from '../../components/Toast';
 // Aliased: this file already has a local TrashIcon, drawn at 15px for the
@@ -1623,7 +1627,7 @@ export default function Bookings({
     beginForm('CREATE', {
       ...initialBookingForm,
       checkInDate,
-      checkOutDate: '',
+      checkOutDate: addDays(checkInDate, 1),
       roomId: presetRoomId ? String(presetRoomId) : '',
       // Walk-in means "the guest is here now" — not a valid concept for a
       // future date, so a tape-chart click on a later day starts the form
@@ -2408,6 +2412,84 @@ export default function Bookings({
 
   const setAdultCount = (value) => setBookingForm((f) => ({ ...f, adultCount: value }));
   const setChildCount = (value) => setBookingForm((f) => ({ ...f, childCount: value }));
+
+  // ── AI ID scan ──────────────────────────────────────────────────────────────
+  // Photos (camera or picked) -> /bookings/scan-id -> fill the form. Mirrors the
+  // app's _applyScan: the first person goes on the primary adult if that row is
+  // still blank, everyone else becomes a new adult row; typed values are never
+  // overwritten.
+  const scanFileRef = useRef(null);
+  const [scanCamera, setScanCamera] = useState(false);
+  const [scanning, setScanning] = useState(false);
+  const aiScanOn = Boolean(waSettings.aiIdScan);
+  const aiScanLeft = Number(waSettings.aiScanRemaining || 0);
+
+  // No credit left: say so on click rather than leaving a dead button.
+  const noScanCredit = () => {
+    if (aiScanLeft > 0) return false;
+    toast.show('Insufficient credits for AI ID scan. Ask VengurlaTech to add credits, or enter the IDs by hand.', 'error');
+    return true;
+  };
+
+  const applyScan = async (found, photos) => {
+    if (!found.length) {
+      toast.show('No ID cards found in those photos. Try clearer, closer photos.', 'error');
+      return;
+    }
+    // Front and back of one card (first two photos of that person) become the
+    // one stored document.
+    const docs = await Promise.all(
+      found.map((g) => stitchImages(g.imageIndexes.map((i) => photos[i])))
+    );
+    const photoOf = (g) => docs[found.indexOf(g)] ?? null;
+    const draft = (g) => ({
+      ...emptyGuest,
+      name: capitalizeName(g.name || ''),
+      phone: g.phone || '',
+      idProofType: g.idProofType || '',
+      idProofNumber: g.idProofNumber || '',
+      idProofFile: photoOf(g),
+    });
+    setBookingForm((f) => {
+      const first = f.adults[0];
+      const primaryBlank = first && !first.name.trim() && !first.idProofNumber.trim() && !first.fromBookingId;
+      const rest = primaryBlank ? found.slice(1) : found;
+      const adults = [...f.adults];
+      if (primaryBlank) {
+        const d = draft(found[0]);
+        adults[0] = { ...first, ...d, phone: first.phone.trim() ? first.phone : d.phone };
+      }
+      return { ...f, adults: [...adults, ...rest.map(draft)] };
+    });
+    const review = found.filter((g) => g.needsReview).length;
+    toast.show(
+      review === 0
+        ? `${found.length} guest${found.length === 1 ? '' : 's'} filled from ID. Please check them.`
+        : `${found.length - review} of ${found.length} read. ${review} need the name or ID number typed in.`,
+      review === 0 ? 'success' : 'info'
+    );
+  };
+
+  const runScan = async (photos) => {
+    if (!photos.length) return;
+    if (photos.length > 20) {
+      toast.show('Scan at most 20 photos at a time (10 cards, front and back).', 'error');
+      return;
+    }
+    setScanning(true);
+    try {
+      const fd = new FormData();
+      photos.forEach((p) => fd.append('images', p));
+      const res = await apiPostForm('/bookings/scan-id', fd, { token });
+      await applyScan(res.guests || [], photos);
+    } catch (err) {
+      toast.show(err.message || 'Could not read the ID cards. Please enter them by hand.', 'error');
+    } finally {
+      setScanning(false);
+      // Refresh the credit shown here.
+      apiGet('/me', { token }).then((r) => setWaSettings(r.lodge?.settings || {})).catch(() => {});
+    }
+  };
 
   const addVehicle = () => {
     setBookingForm((f) => ({ ...f, vehicles: [...f.vehicles, { ...emptyVehicle }] }));
@@ -5586,6 +5668,62 @@ export default function Bookings({
                     <StepNum n={2} done={stepDone[2]} />Guest details
                   </div>
 
+                  {aiScanOn && !editing && (
+                    <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', margin: '0 0 14px', padding: '10px 12px', borderRadius: 10, background: '#f3efff', border: '1px solid #d9ccff' }}>
+                      <strong style={{ color: '#5b3fd0' }}>✨ AI ID scan</strong>
+                      <span
+                        title="Credit left for AI ID scan (Claude tokens)"
+                        style={{ padding: '2px 10px', borderRadius: 999, fontSize: 12, fontWeight: 700, background: '#fff', border: `1px solid ${aiScanLeft > 0 ? '#bbf7d0' : '#fecaca'}`, color: aiScanLeft > 0 ? '#15803d' : '#b91c1c' }}
+                      >
+                        Balance: {aiScanLeft.toLocaleString()}
+                      </span>
+                      <button
+                        type="button"
+                        style={{ height: 38, padding: '0 14px', border: 0, borderRadius: 8, cursor: 'pointer', fontWeight: 600, color: '#fff', background: '#16a34a', opacity: scanning || aiScanLeft <= 0 ? 0.6 : 1 }}
+                        disabled={scanning}
+                        onClick={() => (noScanCredit() ? null : setScanCamera(true))}
+                      >
+                        {scanning ? 'Reading IDs…' : '📷 Scan with camera'}
+                      </button>
+                      <button
+                        type="button"
+                        style={{ height: 38, padding: '0 14px', border: 0, borderRadius: 8, cursor: 'pointer', fontWeight: 600, color: '#fff', background: '#2563eb', opacity: scanning || aiScanLeft <= 0 ? 0.6 : 1 }}
+                        disabled={scanning}
+                        onClick={() => (noScanCredit() ? null : scanFileRef.current?.click())}
+                      >
+                        ⬆ Upload photos
+                      </button>
+                      <input
+                        ref={scanFileRef}
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        multiple
+                        hidden
+                        onChange={(e) => {
+                          const files = [...e.target.files];
+                          e.target.value = '';
+                          runScan(files);
+                        }}
+                      />
+                      <span className="bookings-panel__hint" style={{ margin: 0 }}>
+                        {aiScanLeft <= 0
+                          ? 'Insufficient credits for AI ID scan. Ask VengurlaTech to add credits, or enter the IDs by hand.'
+                          : 'Reads name, ID number and mobile off the cards and fills the guests below.'}
+                      </span>
+                      {scanCamera && (
+                        <CameraCaptureModal
+                          multiple
+                          title="Scan ID cards"
+                          onClose={() => setScanCamera(false)}
+                          onCapture={(files) => {
+                            setScanCamera(false);
+                            runScan(files);
+                          }}
+                        />
+                      )}
+                    </div>
+                  )}
+
                   {/* The party count is whatever reception typed in, not a
                       number they set separately and then contradict. */}
                   <div className={`booking-form__party-summary${overOccupancy ? ' booking-form__party-summary--over' : ''}`}>
@@ -6150,13 +6288,11 @@ export default function Bookings({
                           </div>
                           <div className="field">
                             <label htmlFor="checkInIdProofFile">ID proof document</label>
-                            <input
+                            <IdDocumentInput
                               id="checkInIdProofFile"
-                              type="file"
                               accept={ID_PROOF_ACCEPT}
-                              onChange={(e) =>
-                                setCheckInForm((f) => ({ ...f, idProofFile: e.target.files[0] || null }))
-                              }
+                              file={checkInForm.idProofFile}
+                              onChange={(file) => setCheckInForm((f) => ({ ...f, idProofFile: file }))}
                             />
                             <p className="bookings-panel__hint">Image (JPG/PNG/WEBP) or PDF, up to 5MB.</p>
                           </div>
@@ -6269,13 +6405,11 @@ export default function Bookings({
                               <label htmlFor={`checkInGuestIdProofFile-${index}`}>
                                 ID proof document (optional)
                               </label>
-                              <input
+                              <IdDocumentInput
                                 id={`checkInGuestIdProofFile-${index}`}
-                                type="file"
                                 accept={ID_PROOF_ACCEPT}
-                                onChange={(e) =>
-                                  updateCheckInGuest(index, { idProofFile: e.target.files[0] || null })
-                                }
+                                file={guest.idProofFile}
+                                onChange={(file) => updateCheckInGuest(index, { idProofFile: file })}
                               />
                             </div>
                             <IconButton
@@ -7292,10 +7426,18 @@ function PartyEditor({
 
   // What is already held for this guest, so an edit doesn't read as though the
   // document were missing and get one uploaded again on top of it.
+  // Shown in a dialog on this page rather than a new tab.
+  const [preview, setPreview] = useState(null);
+  const closePreview = () =>
+    setPreview((p) => {
+      if (p) URL.revokeObjectURL(p.url);
+      return null;
+    });
   const viewPicked = (file) => {
-    const url = URL.createObjectURL(file);
-    window.open(url, '_blank', 'noopener');
-    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    setPreview((p) => {
+      if (p) URL.revokeObjectURL(p.url);
+      return { url: URL.createObjectURL(file), isPdf: file.type === 'application/pdf' };
+    });
   };
 
   // The stored scan, fetched with the session token and opened in a new tab.
@@ -7349,6 +7491,31 @@ function PartyEditor({
 
   return (
     <>
+      {preview &&
+        createPortal(
+          <div
+            className="glass-backdrop"
+            style={{ position: 'fixed', inset: 0, zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}
+            onClick={closePreview}
+          >
+            <div className="glass-panel idp" role="dialog" aria-modal="true" aria-label="ID proof" onClick={(e) => e.stopPropagation()}>
+              <div className="idp__head">
+                <span className="idp__avatar" aria-hidden="true">ID</span>
+                <div className="idp__identity"><h3>ID proof</h3></div>
+                <a className="idp__btn" href={preview.url} download="id-proof">Download</a>
+                <button type="button" className="idp__close" onClick={closePreview} aria-label="Close" title="Close">×</button>
+              </div>
+              <div className="idp__body">
+                {preview.isPdf ? (
+                  <iframe className="idp__frame" src={preview.url} title="ID proof" />
+                ) : (
+                  <img src={preview.url} alt="ID proof" style={{ maxWidth: '100%', maxHeight: '100%', margin: 'auto', objectFit: 'contain' }} />
+                )}
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
       {/* The add button rides in the sub-heading rather than sitting as a
           full-width bar under the list — same reach, two fewer rows of height
           across the two party lists. */}
@@ -7521,11 +7688,11 @@ function PartyEditor({
                   <label htmlFor={`${idPrefix}AdultIdProofFile-${index}`}>
                     {needsId ? 'Document' : 'Document (optional)'}
                   </label>
-                  <input
+                  <IdDocumentInput
                     id={`${idPrefix}AdultIdProofFile-${index}`}
-                    type="file"
                     accept={ID_PROOF_ACCEPT}
-                    onChange={(e) => onUpdate('adults', index, { idProofFile: e.target.files[0] || null })}
+                    file={adult.idProofFile}
+                    onChange={(file) => onUpdate('adults', index, { idProofFile: file })}
                   />
                   {onFile(adult, isPrimary)}
                   {fieldErr(`${idPrefix}AdultIdProofFile-${index}`)}
@@ -7631,11 +7798,11 @@ function PartyEditor({
                 <label htmlFor={`${idPrefix}ChildIdProofFile-${index}`}>
                   Document (optional)
                 </label>
-                <input
+                <IdDocumentInput
                   id={`${idPrefix}ChildIdProofFile-${index}`}
-                  type="file"
                   accept={ID_PROOF_ACCEPT}
-                  onChange={(e) => onUpdate('children', index, { idProofFile: e.target.files[0] || null })}
+                  file={child.idProofFile}
+                  onChange={(file) => onUpdate('children', index, { idProofFile: file })}
                 />
                 {onFile(child)}
                 {fieldErr(`${idPrefix}ChildIdProofFile-${index}`)}

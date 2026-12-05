@@ -44,6 +44,9 @@ class _Loaded extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = report.summary;
     final cancelled = s.statusCount('CANCELLED');
+    final advanceOnUnbilled = report.bookings
+        .where((b) => (b.status == 'CHECKED_IN' || b.status == 'CHECKED_OUT') && b.billedAmount == null)
+        .fold<num>(0, (sum, b) => sum + b.advanceAmount);
     final categoryRows = [
       for (final c in analytics?.occupancyByCategory ?? const <CategoryOccupancy>[])
         (c.categoryName, c.occupancyPercent),
@@ -57,7 +60,15 @@ class _Loaded extends StatelessWidget {
         // Part 2: stays by check-in date, then money by the day it came in.
         const _Heading('Stays checking in', 'By check-in date. Cancelled stays are left out.'),
         MetricGrid([
-          Metric(label: 'Room billed', value: formatPrice(s.billedAmount), icon: Icons.bed_rounded, hero: true, link: 'register'),
+          // Advance on a stay the guest has arrived for is already earned; on a guest still to arrive it is not.
+          Metric(
+            label: 'Total room sales',
+            value: formatPrice(s.billedAmount + advanceOnUnbilled),
+            icon: Icons.bed_rounded,
+            hero: true,
+            note: 'Final bills ${formatPrice(s.billedAmount)} + advance on unbilled stays ${formatPrice(advanceOnUnbilled)}',
+            link: 'register',
+          ),
           Metric(label: 'Bookings', value: '${s.totalBookings}', icon: Icons.event_available_rounded, note: '${s.statusCount('CHECKED_OUT')} checked out', link: 'register'),
           Metric(label: 'Room nights', value: '${s.roomNights}', icon: Icons.nights_stay_rounded),
           if ((occupancy?.totalRooms ?? 0) > 0)
@@ -66,11 +77,14 @@ class _Loaded extends StatelessWidget {
           Metric(label: 'Not yet billed', value: formatPrice(s.unbilledValue), icon: Icons.hourglass_bottom_rounded, color: AppTheme.checkout, link: 'billing'),
         ]),
         const SizedBox(height: AppTheme.s24),
-        const _Heading('Money received', 'By the day the money came in, whichever stay it was for.'),
+        const _Heading('Money received', 'Cash that actually reached the hotel in these dates.'),
         MetricGrid([
-          Metric(label: 'Total received', value: formatPrice(s.totalCashReceived), icon: Icons.south_west_rounded, color: AppTheme.vacant, link: 'acc-money'),
-          Metric(label: 'Advances', value: formatPrice(s.advanceCollected), icon: Icons.savings_rounded, link: 'acc-money'),
-          Metric(label: 'Final payments', value: formatPrice(s.balanceCollected), icon: Icons.payments_rounded, link: 'acc-money'),
+          Metric(label: 'Advance: upcoming bookings', value: formatPrice(s.collections.advanceUpcoming), icon: Icons.savings_rounded, note: 'Guest not arrived yet, not in sales', link: 'acc-money'),
+          Metric(label: 'Advance: checked-in / out stays', value: formatPrice(s.collections.advanceConfirmed), icon: Icons.savings_rounded, link: 'acc-money'),
+          Metric(label: 'Payments on final bills', value: formatPrice(s.balanceCollected), icon: Icons.payments_rounded, link: 'acc-money'),
+          if (s.collections.advanceCancelled > 0)
+            Metric(label: 'Advance on cancelled stays', value: formatPrice(s.collections.advanceCancelled), icon: Icons.event_busy_rounded),
+          Metric(label: 'Total received', value: formatPrice(s.totalCashReceived), icon: Icons.south_west_rounded, color: AppTheme.vacant, note: 'All the cards above added up', link: 'acc-money'),
           if (s.cancellationChargesCollected > 0)
             Metric(label: 'Cancellation fees', value: formatPrice(s.cancellationChargesCollected), icon: Icons.event_busy_rounded),
           if (s.refundsPaid > 0) Metric(label: 'Less: refunds', value: formatPrice(s.refundsPaid), icon: Icons.undo_rounded, color: AppTheme.reserved),
