@@ -3701,15 +3701,7 @@ label.order-card__item { padding: 3px 6px; }
 .src-tag--bar { background: #f3e4ff; color: #5b2a86; }
 
 /* Orders & Billing: the one tab row's right end holds each side's own actions, then the
-   All | Restaurant | Bar filter and + Take order. */
+   Restaurant | Bar switch and + Take order. */
 .orders-billing__host {
   display: contents;
-}
-.orders-billing__head {
-  margin: var(--space-4, 16px) 0 var(--space-2, 8px);
-  font-size: 0.8rem;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--text-muted, #64748b);
 }

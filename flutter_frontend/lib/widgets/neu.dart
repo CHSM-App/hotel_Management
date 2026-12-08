@@ -216,9 +216,10 @@ class NeuFilterSheetScope extends InheritedWidget {
   bool updateShouldNotify(NeuFilterSheetScope oldWidget) => false;
 }
 
-/// Opens [panel] (built by [builder], handed a close callback) in the app's
-/// standard filter bottom sheet: drag handle, "Filters" header with a close
-/// button, then the scrollable options.
+/// Drops the filter panel (built by [builder], handed a close callback) down
+/// under the filter button, on every screen size: a "Filters" header with a
+/// close button, then the scrollable options. [context] is the button's own —
+/// it is what the panel is placed against.
 Future<void> showNeuFilterSheet(
   BuildContext context,
   Widget Function(VoidCallback close) builder, {
@@ -229,9 +230,6 @@ Future<void> showNeuFilterSheet(
   /// the pick, as there is nothing else to set.
   bool multi = false,
 }) {
-  // From a tablet up the same content opens as a centred dialog, the way the
-  // web's filter popover does; a phone keeps the bottom sheet.
-  final asDialog = !AppTheme.isPhone(context);
   Widget content(BuildContext sheetContext) {
       void close() => Navigator.of(sheetContext).pop();
       // With several groups, picking an option does not close the sheet — a
@@ -252,15 +250,6 @@ Future<void> showNeuFilterSheet(
               mainAxisSize: MainAxisSize.min,
               children: [
                 const SizedBox(height: 8),
-                if (!asDialog)
-                Container(
-                  width: 40,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: AppTheme.border,
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                ),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 6, 4, 0),
                   child: Row(
@@ -328,35 +317,46 @@ Future<void> showNeuFilterSheet(
       );
   }
 
-  if (asDialog) {
-    return showDialog<void>(
-      context: context,
-      builder: (ctx) => Dialog(
-        backgroundColor: AppTheme.card,
-        surfaceTintColor: Colors.transparent,
-        insetPadding: const EdgeInsets.all(AppTheme.s24),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppTheme.rMedium + 4),
-          side: const BorderSide(color: AppTheme.border),
-        ),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minWidth: 480, maxWidth: 480),
-          child: content(ctx),
-        ),
-      ),
-    );
-  }
-  return showModalBottomSheet<void>(
+  final button = context.findRenderObject()! as RenderBox;
+  final corner = button.localToGlobal(button.size.bottomRight(Offset.zero));
+  return showGeneralDialog<void>(
     context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    backgroundColor: AppTheme.card,
-    showDragHandle: false,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-    ),
-    constraints: const BoxConstraints(maxWidth: 560),
-    builder: content,
+    barrierDismissible: true,
+    barrierLabel: 'Close filters',
+    barrierColor: Colors.transparent,
+    transitionDuration: const Duration(milliseconds: 120),
+    transitionBuilder: (_, animation, _, child) =>
+        FadeTransition(opacity: animation, child: child),
+    pageBuilder: (ctx, _, _) {
+      final screen = MediaQuery.sizeOf(ctx);
+      final width = screen.width < 404 ? screen.width - 24 : 380.0;
+      // Right edges line up with the button's, kept inside the screen.
+      final left = (corner.dx - width).clamp(12.0, screen.width - width - 12);
+      return Stack(
+        children: [
+          Positioned(
+            left: left,
+            top: corner.dy + 6,
+            width: width,
+            child: Material(
+              color: AppTheme.card,
+              elevation: 10,
+              clipBehavior: Clip.antiAlias,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(AppTheme.rMedium),
+                side: const BorderSide(color: AppTheme.border),
+              ),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: screen.height - corner.dy - 18,
+                ),
+                child: content(ctx),
+              ),
+            ),
+          ),
+        ],
+      );
+    },
   );
 }
 
@@ -734,9 +734,8 @@ class NeuRowMenu extends StatelessWidget {
 class RoomyForm extends InheritedWidget {
   const RoomyForm({super.key, required super.child});
 
-  static bool on(BuildContext context) =>
-      AppTheme.isDesktop(context) &&
-      context.dependOnInheritedWidgetOfExactType<RoomyForm>() != null;
+  /// Every desktop-width window, wrapped in this widget or not.
+  static bool on(BuildContext context) => AppTheme.isDesktop(context);
 
   /// [base] on a phone / outside the scope, [base] + 1.5 inside it.
   static double fs(BuildContext context, double base) =>
@@ -900,6 +899,7 @@ class _NeuButtonState extends State<NeuButton> {
     // this keeps it cleared if a caller passes something tighter.
     final label = DefaultTextStyle(
       style: TextStyle(
+        fontFamily: DefaultTextStyle.of(context).style.fontFamily,
         color: widget.soft
             ? (widget.softTextColor ?? AppTheme.sidebarBrandInk)
             : widget.primary
@@ -1004,7 +1004,7 @@ class NeuField extends StatefulWidget {
   /// uppercase (e.g. room numbers like "ABC001").
   final bool forceUppercase;
 
-  /// Shrinks the well's padding and text size for tight inline forms (e.g.
+  /// On by default. Shrinks the well's padding and text size for tight inline forms (e.g.
   /// a price-chart row's add/edit fields) where the full-height field used
   /// by onboarding and detail screens would waste space.
   final bool dense;
@@ -1034,7 +1034,7 @@ class NeuField extends StatefulWidget {
     this.textCapitalization,
     this.forceCapitalizeWords = false,
     this.forceUppercase = false,
-    this.dense = false,
+    this.dense = true,
     this.labelColor,
     this.labelWeight,
   });
@@ -1089,10 +1089,8 @@ class _NeuFieldState extends State<NeuField> {
   @override
   Widget build(BuildContext context) {
     final hasLabel = widget.label.isNotEmpty || widget.labelAction != null;
-    // On desktop every field is the compact one, whatever a screen asked for.
     final roomy = RoomyForm.on(context);
-    final desktop = AppTheme.isDesktop(context) && !roomy;
-    final dense = widget.dense || desktop;
+    final dense = widget.dense && !roomy;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1126,7 +1124,7 @@ class _NeuFieldState extends State<NeuField> {
             ],
           ),
           SizedBox(
-            height: roomy ? 6 : (dense ? (desktop ? 3 : AppTheme.s4) : AppTheme.s8),
+            height: roomy ? 6 : (dense ? AppTheme.s4 : AppTheme.s8),
           ),
         ],
         NeuPressed(
@@ -1163,7 +1161,7 @@ class _NeuFieldState extends State<NeuField> {
                   onChanged: widget.onChanged,
                   style: TextStyle(
                     color: AppTheme.heading,
-                    fontSize: roomy ? 15.5 : (desktop ? 13.5 : (dense ? 14 : 16)),
+                    fontSize: roomy ? 15.5 : (dense ? 14 : 16),
                   ),
                   cursorColor: AppTheme.accent,
                   decoration: InputDecoration(
@@ -1176,7 +1174,7 @@ class _NeuFieldState extends State<NeuField> {
                     counterText: '',
                     isDense: true,
                     contentPadding: EdgeInsets.symmetric(
-                      vertical: roomy ? 8 : (desktop ? 4 : (dense ? 6 : 10)),
+                      vertical: roomy ? 8 : (dense ? 6 : 10),
                     ),
                   ),
                 ),
@@ -1237,8 +1235,7 @@ class NeuNotice extends StatelessWidget {
 }
 
 /// The round filter icon that sits beside a list's search box and view
-/// toggle. Tapping it opens [builder]'s panel in the standard filter bottom
-/// sheet; [active] lights it while a filter is narrowing the list. [builder]
+/// toggle. Tapping it drops [builder]'s panel down under it; [active] lights it while a filter is narrowing the list. [builder]
 /// is handed a close callback, and the list is rebuilt when the sheet is
 /// dismissed.
 class NeuFilterButton extends StatelessWidget {

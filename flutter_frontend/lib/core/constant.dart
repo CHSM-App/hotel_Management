@@ -20,7 +20,5 @@ const String baseUrl = String.fromEnvironment(
   'API_BASE_URL',
   // defaultValue: 'http://192.168.1.10:5000',
   defaultValue: 'https://hotel.vengurlatech.com',
-
 );
 
- 

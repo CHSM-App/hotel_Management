@@ -4,6 +4,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'widgets/compact_date_picker.dart';
 import 'core/network/dio_provider.dart';
 import 'core/network/token_provider.dart';
 import 'core/push/push_service.dart';
@@ -23,6 +24,7 @@ final routeObserver = RouteObserver<ModalRoute<void>>();
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  trackTapsForDatePickers();
   AppDatabase.init();
 
   // The session is read off disk before the first frame, and the warmed

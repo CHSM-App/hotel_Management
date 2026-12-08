@@ -2,6 +2,7 @@ const { Router } = require('express');
 const { ApiError } = require('../../middleware/errorHandler');
 const { credentialsMatch } = require('./channel.mapper');
 const service = require('./channel.service');
+const { aiosellAuthLimiter } = require('../../middleware/rateLimit');
 
 // Aiosell's reservation webhook. Not on the site JWT: Aiosell signs in with the
 // Basic credentials we gave it at onboarding, which live in their own env vars,
@@ -32,7 +33,7 @@ router.get('/health', (req, res) =>
 );
 
 // POST /integrations/aiosell/reservation  (book | modify | cancel, by `action`)
-router.post('/reservation', requireAiosellAuth, async (req, res, next) => {
+router.post('/reservation', aiosellAuthLimiter, requireAiosellAuth, async (req, res, next) => {
   try {
     const { message } = await service.handleReservation(req.body);
     res.json({ success: true, message });

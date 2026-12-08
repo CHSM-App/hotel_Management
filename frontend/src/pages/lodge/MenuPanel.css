@@ -873,7 +873,9 @@
   gap: 8px;
 }
 
-.menu-type__option {
+/* Two classes, to beat the form's own `.field label { display: block }`, which
+   collapsed the veg/non-veg mark to a sliver. */
+.menu-type .menu-type__option {
   position: relative;
   display: inline-flex;
   align-items: center;

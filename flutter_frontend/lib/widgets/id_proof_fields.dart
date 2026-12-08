@@ -10,36 +10,41 @@ import '../screens/theme.dart';
 import 'neu.dart';
 import 'id_stitch.dart';
 import 'photo_source_sheet.dart';
+import 'windows_camera.dart';
 
 /// Lets the desk take an ID proof photo with the camera or pull one from the
 /// gallery — the same either-or the web form gets from its file input's own
 /// camera affordance, offered explicitly here since a phone has both and no
 /// single tap picks between them.
 Future<XFile?> pickIdProofPhoto(BuildContext context) async {
-  // image_picker has no gallery/camera on Windows; use the native file dialog.
-  Future<XFile?> pickOne(ImageSource? source) async {
-    if (source == null) {
-      final r = await FilePicker.pickFiles(type: FileType.image);
-      final path = r?.files.single.path;
-      return path == null ? null : XFile(path);
+  final source = await showPhotoSourceSheet(
+    context,
+    title: 'Upload ID proof',
+    subtitle: Platform.isWindows
+        ? 'Use the webcam or pick a file'
+        : 'Take a photo or pick one from your gallery',
+  );
+  if (source == null || !context.mounted) return null;
+
+  // image_picker has neither on Windows: our webcam dialog and the file dialog.
+  Future<XFile?> pickOne() async {
+    if (!Platform.isWindows) {
+      return ImagePicker().pickImage(
+        source: source,
+        imageQuality: 85,
+        maxWidth: 1600,
+      );
     }
-    return ImagePicker().pickImage(
-      source: source,
-      imageQuality: 85,
-      maxWidth: 1600,
-    );
+    if (source == ImageSource.camera) {
+      final shots = await captureWithWindowsCamera(context);
+      return shots.isEmpty ? null : shots.first;
+    }
+    final r = await FilePicker.pickFiles(type: FileType.image);
+    final path = r?.files.single.path;
+    return path == null ? null : XFile(path);
   }
 
-  ImageSource? source;
-  if (!Platform.isWindows) {
-    source = await showPhotoSourceSheet(
-      context,
-      title: 'Upload ID proof',
-      subtitle: 'Take a photo or pick one from your gallery',
-    );
-    if (source == null) return null;
-  }
-  final front = await pickOne(source);
+  final front = await pickOne();
   if (front == null || !context.mounted) return front;
 
   // One document slot holds both sides: a back photo is joined to the front.
@@ -60,19 +65,34 @@ Future<XFile?> pickIdProofPhoto(BuildContext context) async {
       ],
     ),
   );
-  if (addBack != true) return front;
-  final back = await pickOne(source);
+  if (addBack != true || !context.mounted) return front;
+  final back = await pickOne();
   if (back == null) return front;
   return stitchIdSides([front, back]);
 }
 
 /// Many ID photos in one go, for the AI scan — gallery multi-select (or the
-/// native file dialog on Windows). Camera users scan again to add more.
+/// native file dialog on Windows, or several webcam shots there).
 /// Capped at [kMaxScanPhotos]: 10 cards, front and back.
 const kMaxScanPhotos = 20;
 
 Future<List<XFile>> pickIdScanPhotos(BuildContext context) async {
+  final source = await showPhotoSourceSheet(
+    context,
+    title: 'Scan ID cards',
+    subtitle: Platform.isWindows
+        ? 'Use the webcam, or pick many files'
+        : 'Take a photo, or pick many from your gallery',
+  );
+  if (source == null || !context.mounted) return [];
   if (Platform.isWindows) {
+    if (source == ImageSource.camera) {
+      return captureWithWindowsCamera(
+        context,
+        title: 'Scan ID cards',
+        multiple: true,
+      );
+    }
     final r = await FilePicker.pickFiles(
       type: FileType.image,
       allowMultiple: true,
@@ -82,12 +102,6 @@ Future<List<XFile>> pickIdScanPhotos(BuildContext context) async {
         if (f.path != null) XFile(f.path!),
     ];
   }
-  final source = await showPhotoSourceSheet(
-    context,
-    title: 'Scan ID cards',
-    subtitle: 'Take a photo, or pick many from your gallery',
-  );
-  if (source == null) return [];
   if (source == ImageSource.camera) {
     final one = await ImagePicker().pickImage(
       source: source,

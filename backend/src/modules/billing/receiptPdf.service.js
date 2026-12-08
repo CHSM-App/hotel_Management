@@ -390,6 +390,7 @@ function renderReceiptPdf(receipt) {
       if (roundOff !== 0) totalRows.push(['Sub Total', round2(stayTotal - roundOff), false]);
       if (roundOff !== 0) totalRows.push(['Round off', roundOff, false]);
       totalRows.push(['Stay Total', stayTotal, false]);
+      if (receipt.servicesTotal > 0) totalRows.push(['Services used', receipt.servicesTotal, false]);
       totalRows.push(['Less: Advance Received', receipt.amountReceived, false]);
       totalRows.push(['BALANCE DUE', receipt.balanceDue, true]);
     }

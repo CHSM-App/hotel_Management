@@ -186,12 +186,12 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
     };
   }
 
-  /// The date shortcuts and the status cut, in one bottom sheet behind the
-  /// funnel icon. Statuses are multi-select, so the sheet stays open and
+  /// The date shortcuts and the status cut, dropped down under the funnel
+  /// icon. Statuses are multi-select, so the panel stays open and
   /// rebuilds itself as they toggle; a date shortcut applies and closes.
-  Future<void> _openFilter() {
+  Future<void> _openFilter(BuildContext button) {
     return showNeuFilterSheet(
-      context,
+      button,
       multi: true,
       (close) => StatefulBuilder(
         builder: (context, setSheet) {
@@ -327,6 +327,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
       // In table view the toolbar stays put and the table takes the rest of the
       // window; otherwise the page scrolls as one.
       child: TablePageBody(
+        collapse: true,
         table: AppTheme.isDesktop(context) && _asTable,
         padding: EdgeInsets.fromLTRB(
           AppTheme.s16,
@@ -455,7 +456,7 @@ class _RangeAndSearch extends StatelessWidget {
   final int activeFilterCount;
   final void Function(String from, String to) onFromTo;
   final ValueChanged<String> onSearch;
-  final VoidCallback onToggleFilter;
+  final ValueChanged<BuildContext> onToggleFilter;
 
   const _RangeAndSearch({
     required this.fromDate,
@@ -592,7 +593,8 @@ class _RangeAndSearch extends StatelessWidget {
 /// sheet over the rest of the screen.
 class _FilterButton extends StatelessWidget {
   final int count;
-  final VoidCallback onTap;
+  /// Handed this button's context, to drop the filters under it.
+  final ValueChanged<BuildContext> onTap;
 
   const _FilterButton({required this.count, required this.onTap});
 
@@ -600,7 +602,7 @@ class _FilterButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final on = count > 0;
     return GestureDetector(
-      onTap: onTap,
+      onTap: () => onTap(context),
       child: Container(
         width: _kControlHeight,
         height: _kControlHeight,
@@ -916,17 +918,16 @@ class _RegisterTable extends StatelessWidget {
       child: ClipRRect(
         borderRadius: BorderRadius.circular(AppTheme.rMedium),
         child: HScrollTable(
-          rowsScrollbar: true,
           child: TableSheet(
             width: width,
             child: StickyHeaderTable(
               header: Container(
                 decoration: const BoxDecoration(
-                  color: AppTheme.sidebarBrandWash,
+                  color: AppTheme.tableHead,
                   border: Border(
                     bottom: BorderSide(
-                      color: AppTheme.sidebarBrandWashEdge,
-                      width: 0.8,
+                      color: AppTheme.tableHeadEdge,
+                      width: 2,
                     ),
                   ),
                 ),
@@ -937,20 +938,17 @@ class _RegisterTable extends StatelessWidget {
                       TableCol(
                         width: _cols[i].$2,
                         child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: AppTheme.s8,
-                            vertical: 10,
-                          ),
+                          padding: _cellPadding(i, 12),
                           child: Text(
                             _cols[i].$1.toUpperCase(),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             textAlign: _cols[i].$3 ? TextAlign.right : TextAlign.left,
                             style: const TextStyle(
-                              color: AppTheme.muted,
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 0.3,
+                              color: AppTheme.sidebarBrand,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 0.5,
                             ),
                           ),
                         ),
@@ -960,7 +958,8 @@ class _RegisterTable extends StatelessWidget {
               ),
               rows: [
                 for (final d in drafts) _draftRow(context, d, () => onOpenDraft(d)),
-                for (final b in bookings) _bookingRow(context, b, () => onOpen(b)),
+                for (final (i, b) in bookings.indexed)
+                  _bookingRow(context, b, () => onOpen(b), shaded: i.isOdd),
               ],
             ),
           ),
@@ -970,12 +969,20 @@ class _RegisterTable extends StatelessWidget {
   }
 }
 
+/// The first and last columns keep clear of the card's edges.
+EdgeInsets _cellPadding(int i, double vertical) => EdgeInsets.fromLTRB(
+  i == 0 ? AppTheme.s16 : AppTheme.s8,
+  vertical,
+  i == _RegisterTable._cols.length - 1 ? AppTheme.s16 : AppTheme.s8,
+  vertical,
+);
+
 Widget _cell(BuildContext context, int i, Widget child) => _RegisterTable.hidden(context, i)
     ? const SizedBox.shrink()
     : TableCol(
         width: _RegisterTable._cols[i].$2,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: AppTheme.s8, vertical: 12),
+          padding: _cellPadding(i, 12),
           child: child,
         ),
       );
@@ -1010,7 +1017,7 @@ Widget _statusTag(IconData icon, String label, Color color, {Color? ink}) => Ali
   ),
 );
 
-Widget _bookingRow(BuildContext context, Booking b, VoidCallback onTap) {
+Widget _bookingRow(BuildContext context, Booking b, VoidCallback onTap, {bool shaded = false}) {
   final cameIn = b.actualCheckInAt;
   final left = b.actualCheckOutAt;
   final statusColor = BookingActions.statusColor(b.status);
@@ -1019,8 +1026,9 @@ Widget _bookingRow(BuildContext context, Booking b, VoidCallback onTap) {
 
   return _HoverRow(
     onTap: onTap,
+    color: shaded ? const Color(0xFFFAFAFA) : AppTheme.card,
     children: [
-      cell(0, txt(b.bookingNumber ?? '—', c: AppTheme.muted, w: FontWeight.w700)),
+      cell(0, txt(b.bookingNumber ?? '—', c: AppTheme.heading, w: FontWeight.w700)),
       cell(
         1,
         Row(
@@ -1042,7 +1050,7 @@ Widget _bookingRow(BuildContext context, Booking b, VoidCallback onTap) {
           ],
         ),
       ),
-      cell(2, txt((b.guestPhone ?? '').isEmpty ? '—' : b.guestPhone!)),
+      cell(2, txt((b.guestPhone ?? '').isEmpty ? '—' : b.guestPhone!, c: AppTheme.heading)),
       cell(
         3,
         Row(
@@ -1061,7 +1069,7 @@ Widget _bookingRow(BuildContext context, Booking b, VoidCallback onTap) {
           cameIn != null
               ? formatDateTime(cameIn)
               : 'Due ${formatIsoDate(b.checkInDate)}',
-          c: cameIn != null ? AppTheme.text : AppTheme.muted,
+          c: cameIn != null ? AppTheme.heading : AppTheme.muted,
         ),
       ),
       cell(
@@ -1072,7 +1080,7 @@ Widget _bookingRow(BuildContext context, Booking b, VoidCallback onTap) {
               : cameIn != null
               ? 'Still staying'
               : 'Due ${formatCheckOut(b.checkOutDate)}',
-          c: left != null ? AppTheme.text : AppTheme.muted,
+          c: left != null ? AppTheme.heading : AppTheme.muted,
         ),
       ),
       cell(6, _statusTag(_kStatusIcon[b.status] ?? Icons.circle, kRegisterStatusLabel[b.status] ?? b.status ?? '', statusColor)),
@@ -1080,7 +1088,7 @@ Widget _bookingRow(BuildContext context, Booking b, VoidCallback onTap) {
         7,
         txt(
           formatPrice(b.billAmount ?? b.totalPrice),
-          c: AppTheme.accent,
+          c: AppTheme.heading,
           w: FontWeight.w700,
           a: TextAlign.right,
         ),
@@ -1162,6 +1170,8 @@ class _HoverRowState extends State<_HoverRow> {
 }
 
 
+/// One stay, read top to bottom: who and what state, which room, when, how much.
+/// One stay in three lines: who and how much, which room and what state, when.
 class _RegisterCard extends StatelessWidget {
   final Booking booking;
   final VoidCallback onTap;
@@ -1173,193 +1183,95 @@ class _RegisterCard extends StatelessWidget {
     final b = booking;
     final cameIn = b.actualCheckInAt;
     final left = b.actualCheckOutAt;
-    final amount = b.billAmount ?? b.totalPrice;
-    final statusColor = BookingActions.statusColor(b.status);
+    final name = (b.guestName ?? '').trim().isEmpty ? 'Guest' : capitalizeWords(b.guestName);
+    final from = cameIn != null ? formatDateTime(cameIn) : formatIsoDate(b.checkInDate);
+    final to = left != null
+        ? formatDateTime(left)
+        : b.status == 'CHECKED_IN'
+        ? 'Still staying'
+        : formatCheckOut(b.checkOutDate);
 
-    return GestureDetector(
-      onTap: onTap,
-      child: NeuCard(
-        radius: AppTheme.rMedium,
-        shadow: AppTheme.extruded,
-        padding: EdgeInsets.zero,
-        child: IntrinsicHeight(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(
-                    AppTheme.s16,
-                    AppTheme.s12,
-                    AppTheme.s12,
-                    AppTheme.s12,
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              (b.guestName ?? '').trim().isEmpty
-                                  ? 'Guest'
-                                  : capitalizeWords(b.guestName),
-                              style: const TextStyle(
-                                color: AppTheme.heading,
-                                fontWeight: FontWeight.w700,
-                                fontSize: 15,
-                                letterSpacing: -0.1,
-                              ),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          if (b.isOta) ...[
-                            const SizedBox(width: 6),
-                            OtaPill(isOta: true, channel: b.channel),
-                          ],
-                          if (b.hasIdProofDocument) _IdChip(booking: b),
-                          const SizedBox(width: AppTheme.s8),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 9,
-                              vertical: 4,
-                            ),
-                            decoration: BoxDecoration(
-                              color: statusColor.withValues(alpha: 0.12),
-                              borderRadius: BorderRadius.circular(999),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  _kStatusIcon[b.status] ?? Icons.circle,
-                                  size: 11,
-                                  color: statusColor,
-                                ),
-                                const SizedBox(width: 4),
-                                Text(
-                                  kRegisterStatusLabel[b.status] ??
-                                      b.status ??
-                                      '',
-                                  style: TextStyle(
-                                    color: statusColor,
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        '${b.bookingNumber != null ? '${b.bookingNumber} · ' : ''}'
-                        'Room ${b.roomNumber ?? '—'}'
-                        '${b.categoryName != null ? ' · ${b.categoryName}' : ''}'
-                        '${(b.guestPhone ?? '').isNotEmpty ? ' · ${b.guestPhone}' : ''}',
-                        style: const TextStyle(
-                          color: AppTheme.muted,
-                          fontSize: 12,
-                        ),
+    return Container(
+      decoration: BoxDecoration(
+        color: AppTheme.card,
+        borderRadius: BorderRadius.circular(AppTheme.rMedium),
+        border: Border.all(color: AppTheme.border),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: AppTheme.s12, vertical: 10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        name,
+                        maxLines: 1,
                         overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: AppTheme.heading, fontSize: 14.5, fontWeight: FontWeight.w700),
                       ),
-                      const SizedBox(height: AppTheme.s12),
-                      Container(height: 1, color: AppTheme.border),
-                      const SizedBox(height: AppTheme.s12),
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            flex: 3,
-                            child: _Field(
-                              label: 'Came in',
-                              value: cameIn != null
-                                  ? formatDateTime(cameIn)
-                                  : 'Due ${formatIsoDate(b.checkInDate)}',
-                            ),
-                          ),
-                          const SizedBox(width: AppTheme.s8),
-                          Expanded(
-                            flex: 3,
-                            child: _Field(
-                              label: 'Left',
-                              value: left != null
-                                  ? formatDateTime(left)
-                                  : cameIn != null
-                                  ? 'Still staying'
-                                  : 'Due ${formatCheckOut(b.checkOutDate)}',
-                            ),
-                          ),
-                          const SizedBox(width: AppTheme.s8),
-                          Expanded(
-                            flex: 2,
-                            child: _Field(
-                              label: 'Amount',
-                              value: formatPrice(amount),
-                              accent: true,
-                              alignEnd: true,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
+                    ),
+                    if (b.isOta) ...[const SizedBox(width: 6), OtaPill(isOta: true, channel: b.channel)],
+                    if (b.hasIdProofDocument) _IdChip(booking: b),
+                    const SizedBox(width: AppTheme.s8),
+                    Text(
+                      formatPrice(b.billAmount ?? b.totalPrice),
+                      style: const TextStyle(color: AppTheme.heading, fontSize: 15, fontWeight: FontWeight.w800),
+                    ),
+                  ],
                 ),
-              ),
-            ],
+                const SizedBox(height: 6),
+                Row(
+                  children: [
+                    _roomTag('Room ${b.roomNumber ?? '—'}'),
+                    const SizedBox(width: AppTheme.s8),
+                    Expanded(
+                      child: Text(
+                        [
+                          if ((b.guestPhone ?? '').isNotEmpty) b.guestPhone!,
+                          if (b.bookingNumber != null) b.bookingNumber!,
+                        ].join(' · '),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: AppTheme.muted, fontSize: 12),
+                      ),
+                    ),
+                    const SizedBox(width: AppTheme.s8),
+                    _statusTag(
+                      _kStatusIcon[b.status] ?? Icons.circle,
+                      kRegisterStatusLabel[b.status] ?? b.status ?? '',
+                      BookingActions.statusColor(b.status),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Row(
+                  children: [
+                    const Icon(Icons.calendar_today_rounded, size: 13, color: AppTheme.muted),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        '$from  →  $to',
+                        maxLines: 2,
+                        style: const TextStyle(color: AppTheme.text, fontSize: 12.5, fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
       ),
     );
   }
 }
-
-class _Field extends StatelessWidget {
-  final String label;
-  final String value;
-  final bool accent;
-  final bool alignEnd;
-
-  const _Field({
-    required this.label,
-    required this.value,
-    this.accent = false,
-    this.alignEnd = false,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: alignEnd
-          ? CrossAxisAlignment.end
-          : CrossAxisAlignment.start,
-      children: [
-        Text(
-          label,
-          style: const TextStyle(
-            color: AppTheme.muted,
-            fontSize: 10,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-        const SizedBox(height: 2),
-        Text(
-          value,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          textAlign: alignEnd ? TextAlign.end : TextAlign.start,
-          style: TextStyle(
-            color: accent ? AppTheme.accent : AppTheme.heading,
-            fontSize: accent ? 13 : 12,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-      ],
-    );
-  }
-}
-
 
 /// Tap to open the guest's stored ID proof straight from the register.
 class _IdChip extends ConsumerWidget {

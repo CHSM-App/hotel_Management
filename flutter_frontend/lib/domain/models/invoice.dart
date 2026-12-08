@@ -1349,6 +1349,9 @@ class AdvanceReceipt {
   final num roundOff;
   final num balanceDue;
 
+  /// Unbilled services on the room bill, already counted in [balanceDue].
+  final num servicesTotal;
+
   /// The priced lines the stay total is made of (room rent, extras) — empty
   /// for an event receipt or one from before the server sent them.
   final List<BillLine> roomCharges;
@@ -1418,6 +1421,7 @@ class AdvanceReceipt {
     this.stayTotal = 0,
     this.roundOff = 0,
     this.balanceDue = 0,
+    this.servicesTotal = 0,
     this.roomCharges = const [],
     this.paymentMethod,
     this.paymentReference,
@@ -1468,6 +1472,7 @@ class AdvanceReceipt {
     stayTotal: asNum(json['stayTotal']),
     roundOff: asNum(json['roundOff']),
     balanceDue: asNum(json['balanceDue']),
+    servicesTotal: asNum(json['servicesTotal']),
     roomCharges:
         (json['roomCharges'] as List?)
             ?.map((e) => BillLine.fromJson(e as Map<String, dynamic>))

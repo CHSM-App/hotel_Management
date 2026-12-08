@@ -29,6 +29,8 @@ import '../../widgets/payment_row.dart';
 import '../rooms/room_form_pieces.dart';
 import '../../widgets/pending_credit_notice.dart';
 import '../theme.dart';
+import 'form_c.dart';
+import '../../core/network/dio_provider.dart';
 import 'advance_receipt_screen.dart';
 import 'billed_edit_panels.dart';
 import 'booking_actions.dart';
@@ -193,6 +195,64 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
   /// The rows as they are sent: a child needs no details, so a row left empty
   /// is dropped (the count already holds that child), and one with only an ID
   /// typed gets a placeholder name so the record still has something to show.
+  /// Form C particulars of foreign guests, by guest row; null is the primary
+  /// guest. Saved right after the booking is created.
+  final Map<GuestDraft?, FormCData> _foreign = {};
+
+  /// The rows [_guestsForSave] sends, in its order — what the server's guest
+  /// ids line up with.
+  List<GuestDraft> _guestsSent() => [
+    for (final g in _guests)
+      if (!g.isChild ||
+          g.name.trim().isNotEmpty ||
+          g.idProofType != null ||
+          g.idProofNumber.trim().isNotEmpty ||
+          g.idProofFile != null ||
+          _foreign.containsKey(g))
+        g,
+  ];
+
+  /// Best-effort, as on the web: the booking is already safe.
+  Future<void> _saveFormC(int bookingId) async {
+    try {
+      final api = ref.read(apiServiceProvider);
+      final sent = _guestsSent();
+      final saved = (await ref.read(bookingUsecaseProvider).booking(bookingId)).guests;
+      await api.saveFormC(bookingId, [
+        for (final e in _foreign.entries)
+          if (e.key == null)
+            formCPayload(e.value, null)
+          else if (sent.contains(e.key) && sent.indexOf(e.key!) < saved.length)
+            formCPayload(e.value, saved[sent.indexOf(e.key!)].id),
+      ]);
+    } catch (_) {
+      if (mounted) _warn('Booking saved, but Form C was not. Open the stay and use Form C.');
+    }
+  }
+
+  /// The Form C section. New bookings only; a saved stay has its own button.
+  List<Widget> _formCWidgets() => [
+    _SectionLabel(
+      'Foreign guests (Form C)',
+      number: 5,
+      trailing: _foreign.isEmpty ? null : '${_foreign.length}',
+    ),
+    for (final (g, name) in <(GuestDraft?, String)>[
+      (null, _name.text.trim().isEmpty ? 'Primary guest' : _name.text.trim()),
+      for (final (i, g) in _guests.indexed)
+        (g, g.name.trim().isEmpty ? 'Guest ${i + 2}' : g.name.trim()),
+    ])
+      ForeignGuestCard(
+        key: ObjectKey(g ?? _foreign),
+        name: name,
+        value: _foreign[g],
+        hint: (g == null ? _idProofType : g.idProofType) == 'PASSPORT'
+            ? 'Passport chosen as ID — foreign national?'
+            : null,
+        onToggle: (on) => setState(() => on ? _foreign[g] = {} : _foreign.remove(g)),
+      ),
+  ];
+
   List<GuestDraft> _guestsForSave() {
     final out = <GuestDraft>[];
     var childNo = 0;
@@ -205,7 +265,8 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
           g.name.trim().isNotEmpty ||
           g.idProofType != null ||
           g.idProofNumber.trim().isNotEmpty ||
-          g.idProofFile != null;
+          g.idProofFile != null ||
+          _foreign.containsKey(g);
       if (!hasDetail) continue;
       childNo++;
       out.add(
@@ -247,9 +308,6 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
   /// Set only when the desk types in the advance amount; until then the
   /// amount follows the quote total.
   bool _advanceTyped = false;
-  // Last quote total seen; a change means the top amount was edited, so the
-  // advance re-syncs to it even after the desk typed in the payment box.
-  num? _lastAutoTotal;
 
   bool get _editing => widget.editBooking != null;
 
@@ -507,6 +565,9 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
       _idProofNumber.text = g.idProofNumber;
       _idProofFile = g.idProofFile;
       _guests.removeAt(guestIndex);
+      _foreign.remove(null);
+      final chosen = _foreign.remove(g);
+      if (chosen != null) _foreign[null] = chosen;
     });
     _checkCapacityCrossing(state);
   }
@@ -945,6 +1006,40 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
     );
   }
 
+  /// Swaps the adult at [guestIndex] with the primary guest. The row gets a new
+  /// draft object, so its card (keyed by it) rebuilds with the swapped values.
+  void _makePrimary(int guestIndex) {
+    final g = _guests[guestIndex];
+    final old = GuestDraft(
+      name: _name.text,
+      phone: _phone.text,
+      idProofType: _idProofType,
+      idProofNumber: _idProofNumber.text,
+      idProofFile: _idProofFile,
+    );
+    _namePortal.hide();
+    _phonePortal.hide();
+    setState(() {
+      _name.text = g.name;
+      _phone.text = g.phone;
+      _idProofType = g.idProofType;
+      _idProofNumber.text = g.idProofNumber;
+      _idProofFile = g.idProofFile;
+      // The returning-guest line and stored scan belonged to the old primary.
+      _pickedGuest = null;
+      _idFieldsPickedFor = null;
+      _namePicked = g.name;
+      _phonePicked = g.phone;
+      _nameMatches = [];
+      _phoneMatches = [];
+      _guests[guestIndex] = old;
+      final wasPrimary = _foreign.remove(null);
+      final chosen = _foreign.remove(g);
+      if (chosen != null) _foreign[null] = chosen;
+      if (wasPrimary != null) _foreign[old] = wasPrimary;
+    });
+  }
+
   /// The stay holding a stored ID scan for the primary guest, if any.
   int? get _storedIdBookingId {
     final edit = widget.editBooking;
@@ -1120,6 +1215,10 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
       _scrollToError(_advanceKey);
       return;
     }
+    // A removed guest's particulars go with them.
+    _foreign.removeWhere((g, _) => g != null && !_guests.contains(g));
+    final formCProblem = _editing ? null : formCError(_foreign.values);
+    if (formCProblem != null) return _warn(formCProblem);
 
     final state0 = ref.read(bookingViewModelProvider);
 
@@ -1248,6 +1347,8 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
       }
     }
 
+    setState(() => _saveError = null);
+
     final Booking? booking;
     if (_editing) {
       booking = await vm.updateBooking(
@@ -1287,9 +1388,35 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
 
     if (!mounted) return;
     if (booking == null) {
-      return _say(
-        ref.read(bookingViewModelProvider).error ?? 'Could not save.',
+      // Stays on screen until the next save or a different room or date.
+      final after = ref.read(bookingViewModelProvider);
+      setState(() {
+        _saveError = after.error ?? 'Could not save.';
+        _saveErrorFor = (after.room?.id, after.checkIn);
+      });
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (ctx) => AlertDialog(
+          icon: const Icon(Icons.error_rounded, color: AppTheme.danger),
+          title: const Text(
+            'Booking not saved',
+            style: TextStyle(color: AppTheme.danger),
+          ),
+          content: Text(
+            _saveError!,
+            style: const TextStyle(color: AppTheme.danger),
+          ),
+          actions: [
+            FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: AppTheme.danger),
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('OK'),
+            ),
+          ],
+        ),
       );
+      return;
     }
     // Opened from a saved quotation: now that the stay exists, the quotation
     // reads Booked instead of waiting to expire. Best-effort — the booking is
@@ -1301,6 +1428,10 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
             .read(roomsViewModelProvider.notifier)
             .markQuotationBooked(quotationId, booking.id);
       } catch (_) {}
+      if (!mounted) return;
+    }
+    if (!_editing && past == null && _foreign.isNotEmpty) {
+      await _saveFormC(booking.id);
       if (!mounted) return;
     }
     // The web form's own "Booking saved" card, offered on a fresh booking
@@ -1418,6 +1549,9 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
       Navigator.of(context).pop(false);
     }
   }
+
+  String? _saveError;
+  (int?, DateTime?)? _saveErrorFor;
 
   Future<void> _saveDraft() async {
     final state = ref.read(bookingViewModelProvider);
@@ -1740,10 +1874,6 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
               _syncPastWindow(state);
               final desktop = AppTheme.isDesktop(context);
               final autoTotal = state.quote?.totalPrice;
-              if (autoTotal != _lastAutoTotal) {
-                _lastAutoTotal = autoTotal;
-                if (_advance.length == 1) _advanceTyped = false;
-              }
               if (_advanceAuto &&
                   !_advanceTyped &&
                   !_editing &&
@@ -1772,7 +1902,6 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
                     );
                   },
                 ),
-                const SizedBox(height: AppTheme.s4),
                 KeyedSubtree(
                   key: _advanceKey,
                   child: _AdvanceCard(
@@ -1801,7 +1930,6 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
                   number: vehiclesNumber,
                   trailing: _vehicles.isEmpty ? null : '${_vehicles.length}',
                 ),
-                const SizedBox(height: AppTheme.s4),
                 _VehicleList(
                   vehicles: _vehicles,
                   onAdd: () => setState(() => _vehicles.add(VehicleDraft())),
@@ -1809,27 +1937,20 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
                   onChanged: () => setState(() {}),
                 ),
               ];
-              Widget addGuestBtn(BookingState s, bool child) => NeuButton(
-                expand: true,
+              Widget addGuestBtn(BookingState s, bool child) => _AddButton(
+                label: child
+                    ? 'Add child details (optional)'
+                    : 'Add adult details (optional)',
                 onPressed: () {
                   setState(() => _guests.add(GuestDraft(isChild: child)));
                   _checkCapacityCrossing(s);
                 },
-                padding: const EdgeInsets.symmetric(vertical: AppTheme.s4),
-                soft: true,
-                minHeight: 34,
-                child: Text(
-                  child
-                      ? '+ Add child details (optional)'
-                      : '+ Add adult details (optional)',
-                ),
               );
               Widget addAdultBtn(BookingState s) => addGuestBtn(s, false);
               Widget addChildBtn(BookingState s) => addGuestBtn(s, true);
-              // Close / Save draft / primary. Wide: one right-aligned row in a
-              // footer that stays put while the form scrolls. Narrow: stacked
-              // under the form, as before.
-              Widget actions(bool bar) {
+              // Close / Save draft / primary, stacked. Wide: under the price
+              // summary. Narrow: under the form.
+              Widget actions() {
                 final busy = state.submitting;
                 final close = NeuButton(
                   expand: true,
@@ -1838,24 +1959,6 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
                   onPressed: busy ? null : _requestClose,
                   child: const Text('Close'),
                 );
-                // Only on a new booking — an edit already has somewhere to keep
-                // its answers, the booking itself.
-                final draft = _editing
-                    ? null
-                    : NeuButton(
-                        expand: true,
-                        minHeight: 46,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: AppTheme.s8,
-                        ),
-                        onPressed: (busy || _savingDraft) ? null : _saveDraft,
-                        soft: true,
-                        softColor: AppTheme.draft,
-                        softTextColor: Colors.black,
-                        child: Text(
-                          state.draftId != null ? 'Update draft' : 'Save draft',
-                        ),
-                      );
                 // Held shut while the request is in flight, and until there is
                 // a room to save against. The server holds a lock that stops two
                 // devices booking one room; nothing stops one device asking twice.
@@ -1879,32 +1982,37 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
                       ? 'Add and check in'
                       : 'Create reservation',
                 );
-                if (bar) {
-                  return Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
-                    children: [
-                      SizedBox(width: 130, child: close),
-                      if (draft != null) ...[
-                        const SizedBox(width: AppTheme.s12),
-                        SizedBox(width: 170, child: draft),
-                      ],
-                      const SizedBox(width: AppTheme.s12),
-                      SizedBox(width: 260, child: primary),
-                    ],
-                  );
-                }
+                final error =
+                    _saveErrorFor == (state.room?.id, state.checkIn)
+                    ? _saveError
+                    : null;
+                final banner = error == null
+                    ? null
+                    : Semantics(
+                        liveRegion: true,
+                        child: Container(
+                          width: double.infinity,
+                          margin: const EdgeInsets.only(bottom: AppTheme.s8),
+                          padding: const EdgeInsets.all(AppTheme.s12),
+                          decoration: BoxDecoration(
+                            color: AppTheme.danger.withValues(alpha: 0.08),
+                            border: Border.all(color: AppTheme.danger),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            error,
+                            style: const TextStyle(
+                              color: AppTheme.danger,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      );
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Row(
-                      children: [
-                        Expanded(child: close),
-                        if (draft != null) ...[
-                          const SizedBox(width: AppTheme.s8),
-                          Expanded(child: draft),
-                        ],
-                      ],
-                    ),
+                    ?banner,
+                    close,
                     const SizedBox(height: AppTheme.s4),
                     primary,
                   ],
@@ -1967,24 +2075,12 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
                       const SizedBox(height: AppTheme.s4),
                     ],
 
-                    // Everything the desk fills in lives on one card — the numbered
-                    // steps used to be separate cards with headings; a section label
-                    // plus a hairline divider says the same thing in less height.
-                    NeuCard(
-                      radius: AppTheme.rLarge,
-                      shadow: AppTheme.elevated,
-                      borderColor: AppTheme.border2,
-                      // Desktop: the card breathes — a phone keeps its tight one.
-                      padding: EdgeInsets.all(
-                        desktop ? AppTheme.s16 : AppTheme.s4,
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
+                    // One card per numbered step; a [_SectionDivider] in the list
+                    // is where one card ends and the next begins.
+                    ..._sectionCards(
+                      desktop,
+                      [
                           const _SectionLabel('Stay & room', number: 1),
-                          SizedBox(
-                            height: desktop ? AppTheme.s12 : AppTheme.s4,
-                          ),
 
                           // On a multi-room booking, room 1 reads as one of a set
                           // rather than as the form itself — the same bordered box
@@ -2055,7 +2151,8 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
                             ],
                           ],
 
-                          if (state.room != null) ...[
+                          // The whole form shows with or without a room picked.
+                          ...[
                             if (state.multiRoomMode) ...[
                               const SizedBox(height: AppTheme.s8),
                               KeyedSubtree(
@@ -2086,19 +2183,13 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
                                         ),
                                       ),
                                     if (!state.revising)
-                                      NeuButton(
-                                        expand: true,
-                                        soft: true,
-                                        minHeight: 38,
-                                        padding: const EdgeInsets.symmetric(
-                                          vertical: AppTheme.s8,
-                                        ),
+                                      _AddButton(
+                                        label: 'Add another room',
                                         onPressed: () => ref
                                             .read(
                                               bookingViewModelProvider.notifier,
                                             )
                                             .addExtraRoom(),
-                                        child: const Text('+ Add another room'),
                                       ),
                                   ],
                                 ),
@@ -2150,12 +2241,13 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
 
                             // On a wide window the quote sits in its own column beside
                             // the form instead (see the split below).
-                            if (!split) ...[
+                            if (!split && state.room != null) ...[
                               const SizedBox(height: AppTheme.s4),
                               KeyedSubtree(
                                 key: _priceKey,
                                 child: _QuoteCard(
                                   state: state,
+                                  advance: sumPayments(_advance.where((l) => l.value > 0).toList()),
                                   submitAttempted: _submitAttempted,
                                 ),
                               ),
@@ -2467,6 +2559,9 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
                                   guest: _guests[i],
                                   bookingId: widget.editBooking?.id,
                                   index: i,
+                                  // A new booking only, as on the web: an
+                                  // edit's primary guest is already fixed.
+                                  onMakePrimary: _editing ? null : () => _makePrimary(i),
                                   onRemove: () {
                                     setState(() => _guests.removeAt(i));
                                     _checkCapacityCrossing(state);
@@ -2478,9 +2573,13 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
                             // Desktop, no children yet: both add buttons share a row
                             // and the empty "Children" heading is skipped.
                             if (desktop && children.isEmpty) ...[
-                              addAdultBtn(state),
-                              const SizedBox(height: AppTheme.s4),
-                              addChildBtn(state),
+                              Row(
+                                children: [
+                                  Expanded(child: addAdultBtn(state)),
+                                  const SizedBox(width: AppTheme.s8),
+                                  Expanded(child: addChildBtn(state)),
+                                ],
+                              ),
                             ] else ...[
                               addAdultBtn(state),
 
@@ -2530,42 +2629,40 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
                             // the other, as on a phone.
                             if (split && !state.revising) ...[
                               const _SectionDivider(),
-                              Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: paymentWidgets,
-                                    ),
-                                  ),
-                                  const SizedBox(width: AppTheme.s24),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: vehicleWidgets,
-                                    ),
-                                  ),
-                                ],
+                              _OwnCards(
+                                child: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Expanded(child: _sectionCard(desktop, paymentWidgets)),
+                                    const SizedBox(width: AppTheme.s12),
+                                    Expanded(child: _sectionCard(desktop, vehicleWidgets)),
+                                  ],
+                                ),
                               ),
+                              // Full width, under both.
+                              if (!_editing) ...[
+                                const _SectionDivider(),
+                                ..._formCWidgets(),
+                              ],
                             ] else ...[
                               if (!state.revising) ...[
                                 const _SectionDivider(),
                                 ...paymentWidgets,
                               ],
+                              if (!_editing) ...[
+                                const _SectionDivider(),
+                                ..._formCWidgets(),
+                              ],
                               const _SectionDivider(),
                               ...vehicleWidgets,
                             ],
                           ],
-                        ],
-                      ),
+                      ],
                     ),
 
                     if (!split) ...[
                       const SizedBox(height: AppTheme.s8),
-                      actions(false),
+                      actions(),
                     ],
                   ],
                 ),
@@ -2589,6 +2686,7 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
                       key: _priceKey,
                       child: _QuoteCard(
                         state: state,
+                        advance: sumPayments(_advance.where((l) => l.value > 0).toList()),
                         submitAttempted: _submitAttempted,
                       ),
                     )
@@ -2608,35 +2706,18 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [const _SummaryHeading(), summary],
+                        children: [
+                          const _SummaryHeading(),
+                          summary,
+                          const SizedBox(height: AppTheme.s12),
+                          actions(),
+                        ],
                       ),
                     ),
                   ),
                 ],
               );
-              return Column(
-                children: [
-                  Expanded(child: wide),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: AppTheme.s24,
-                      vertical: AppTheme.s12,
-                    ),
-                    decoration: const BoxDecoration(
-                      color: Colors.white,
-                      border: Border(top: BorderSide(color: AppTheme.border2)),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Color(0x1416212E),
-                          offset: Offset(0, -4),
-                          blurRadius: 12,
-                        ),
-                      ],
-                    ),
-                    child: actions(true),
-                  ),
-                ],
-              );
+              return wide;
             },
           ),
         ),
@@ -2703,6 +2784,7 @@ const _kSectionIcons = <int, IconData>{
   1: Icons.calendar_month_rounded,
   2: Icons.groups_rounded,
   3: Icons.payments_rounded,
+  5: Icons.public_rounded,
 };
 
 class _SectionLabel extends StatelessWidget {
@@ -2728,7 +2810,7 @@ class _SectionLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
+    final row = Row(
       children: [
         if (number != null) ...[
           Container(
@@ -2777,6 +2859,16 @@ class _SectionLabel extends StatelessWidget {
           ),
       ],
     );
+    if (number == null) return row;
+    return Column(
+      children: [
+        row,
+        const Padding(
+          padding: EdgeInsets.symmetric(vertical: AppTheme.s12),
+          child: Divider(height: 1, thickness: 1, color: AppTheme.border2),
+        ),
+      ],
+    );
   }
 }
 
@@ -2803,7 +2895,7 @@ class _AiBalanceChip extends StatelessWidget {
           borderRadius: BorderRadius.circular(999),
         ),
         child: Text(
-          'Balance: $text',
+          'Balance Credit: $text',
           style: TextStyle(
             color: color,
             fontSize: 12,
@@ -2815,16 +2907,45 @@ class _AiBalanceChip extends StatelessWidget {
   }
 }
 
+Widget _sectionCard(bool desktop, List<Widget> children) => NeuCard(
+  radius: AppTheme.rLarge,
+  shadow: AppTheme.elevated,
+  borderColor: AppTheme.border2,
+  padding: EdgeInsets.all(desktop ? AppTheme.s16 : AppTheme.s12),
+  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: children),
+);
+
+/// [children] cut at each [_SectionDivider] into evenly spaced cards.
+List<Widget> _sectionCards(bool desktop, List<Widget> children) {
+  final groups = <List<Widget>>[[]];
+  for (final w in children) {
+    w is _SectionDivider ? groups.add([]) : groups.last.add(w);
+  }
+  return [
+    for (final (i, group) in groups.indexed) ...[
+      if (i > 0) const SizedBox(height: AppTheme.s12),
+      group.length == 1 && group.single is _OwnCards
+          ? group.single
+          : _sectionCard(desktop, group),
+    ],
+  ];
+}
+
+/// A section that already draws its own cards, so it is not wrapped in one.
+class _OwnCards extends StatelessWidget {
+  final Widget child;
+  const _OwnCards({required this.child});
+
+  @override
+  Widget build(BuildContext context) => child;
+}
+
+/// Marks where [_sectionCards] starts the next card; never drawn itself.
 class _SectionDivider extends StatelessWidget {
   const _SectionDivider();
 
   @override
-  Widget build(BuildContext context) {
-    return const Padding(
-      padding: EdgeInsets.symmetric(vertical: AppTheme.s16),
-      child: Divider(height: 1, thickness: 1, color: AppTheme.border2),
-    );
-  }
+  Widget build(BuildContext context) => const SizedBox.shrink();
 }
 
 /// The form's main call to action — a gradient-filled, elevated button so the
@@ -3245,6 +3366,13 @@ class _DatesRow extends ConsumerWidget {
           ? picked
           : checkIn.add(const Duration(days: 1));
       await vm.setDates(checkIn, checkOut);
+    }
+    // Say so when the picked room is taken on the new dates.
+    final problem = ref.read(bookingViewModelProvider).error;
+    if (context.mounted && problem != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(problem), backgroundColor: AppTheme.danger),
+      );
     }
   }
 
@@ -5332,6 +5460,58 @@ class _Stepper extends StatelessWidget {
   }
 }
 
+/// The form's secondary "add" action: white with a navy outline, the same look
+/// as the chart's Quotation button, so it stands out without competing with
+/// Save.
+class _AddButton extends StatelessWidget {
+  final String label;
+  final VoidCallback onPressed;
+
+  const _AddButton({required this.label, required this.onPressed});
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: double.infinity,
+    child: CustomPaint(
+      foregroundPainter: const _DashedBorder(),
+      child: TextButton(
+        onPressed: onPressed,
+        style: TextButton.styleFrom(
+          foregroundColor: AppTheme.sidebarBrand,
+          backgroundColor: const Color(0xFFEAF1FB),
+          minimumSize: const Size(0, 40),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          padding: const EdgeInsets.symmetric(horizontal: AppTheme.s12),
+          textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppTheme.rMedium)),
+        ),
+        child: Text('+ $label', maxLines: 1, overflow: TextOverflow.ellipsis),
+      ),
+    ),
+  );
+}
+
+class _DashedBorder extends CustomPainter {
+  const _DashedBorder();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = AppTheme.sidebarBrand
+      ..style = PaintingStyle.stroke;
+    final outline = Path()
+      ..addRRect(RRect.fromRectAndRadius((Offset.zero & size).deflate(0.5), const Radius.circular(AppTheme.rMedium)));
+    for (final m in outline.computeMetrics()) {
+      for (var d = 0.0; d < m.length; d += 7) {
+        canvas.drawPath(m.extractPath(d, d + 4), paint);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_DashedBorder oldDelegate) => false;
+}
+
 // ── What it costs ───────────────────────────────────────────────────────────
 
 /// Every line the desk can move is a box.
@@ -5344,7 +5524,14 @@ class _QuoteCard extends ConsumerWidget {
   final BookingState state;
   final bool submitAttempted;
 
-  const _QuoteCard({required this.state, this.submitAttempted = false});
+  /// Money put down on the advance rows.
+  final num advance;
+
+  const _QuoteCard({
+    required this.state,
+    required this.advance,
+    this.submitAttempted = false,
+  });
 
   /// Whether one quote line's own box is sitting blank right now, having
   /// actually been typed into — never one simply carrying its default,
@@ -5587,6 +5774,71 @@ class _QuoteCard extends ConsumerWidget {
               ],
             ),
           ),
+          for (final (label, amount, strong) in [
+            ('Advance taken', advance, false),
+            (
+              'Balance due at checkout',
+              _previewTotal(quote) > advance ? _previewTotal(quote) - advance : 0,
+              true,
+            ),
+          ])
+            Padding(
+              padding: const EdgeInsets.fromLTRB(AppTheme.s8, AppTheme.s4, AppTheme.s8, 0),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      label,
+                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                        fontWeight: strong ? FontWeight.w700 : null,
+                        color: strong ? AppTheme.heading : null,
+                      ),
+                    ),
+                  ),
+                  Text(
+                    formatPrice(amount),
+                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: strong && amount > 0 ? AppTheme.danger : AppTheme.heading,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          // Said at once, not on save: the figures above stop at zero, so on
+          // their own they would hide that something went below it.
+          for (final warning in [
+            // The server caps a discount at the stay's price without saying.
+            if (!state.quoting &&
+                (num.tryParse(state.discount.trim()) ?? 0) > quote.totalPrice + quote.discountAmount)
+              'Discount is more than the stay price of '
+                  '${formatPrice(quote.totalPrice + quote.discountAmount)}.',
+            if (!state.quoting && advance > _previewTotal(quote) + 0.005)
+              'Advance is ${formatPrice(advance - _previewTotal(quote))} more than '
+                  'the stay total. Reduce the advance.',
+          ])
+            Container(
+              width: double.infinity,
+              margin: const EdgeInsets.only(top: AppTheme.s4),
+              padding: const EdgeInsets.all(AppTheme.s8),
+              decoration: BoxDecoration(
+                color: AppTheme.danger.withValues(alpha: 0.08),
+                borderRadius: BorderRadius.circular(AppTheme.rSmall),
+                border: Border.all(color: AppTheme.danger.withValues(alpha: 0.35)),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.warning_amber_rounded, size: 16, color: AppTheme.danger),
+                  const SizedBox(width: AppTheme.s8),
+                  Expanded(
+                    child: Text(
+                      warning,
+                      style: const TextStyle(color: AppTheme.danger, fontSize: 12, fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                ],
+              ),
+            ),
           const SizedBox(height: AppTheme.s4),
           Align(
             alignment: Alignment.centerLeft,
@@ -5858,7 +6110,11 @@ class _GuestCard extends ConsumerStatefulWidget {
   /// A child's details are optional — the head count already holds them.
   final bool optionalName;
 
+  /// Shows "Make primary" on an adult's card when set.
+  final VoidCallback? onMakePrimary;
+
   const _GuestCard({
+    this.onMakePrimary,
     super.key,
     required this.guest,
     required this.index,
@@ -5888,22 +6144,65 @@ class _GuestCardState extends ConsumerState<_GuestCard> {
     super.dispose();
   }
 
+  /// A returning guest picked off the suggestions fills this row.
+  void _pick(GuestMatch match) {
+    setState(() {
+      _name.text = widget.guest.name = match.name;
+      _phone.text = widget.guest.phone = match.phone ?? '';
+      _number.text = widget.guest.idProofNumber = match.idProofNumber ?? '';
+      // A type with no number or photo is refused on save.
+      widget.guest.idProofType = _number.text.isEmpty
+          ? null
+          : match.idProofType;
+    });
+    widget.onChanged();
+  }
+
   @override
   Widget build(BuildContext context) {
     return NeuCard(
       shadow: AppTheme.subtle,
       padding: const EdgeInsets.all(AppTheme.s8),
-      child: LayoutBuilder(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (widget.onMakePrimary != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: AppTheme.s4),
+              child: OutlinedButton.icon(
+                onPressed: widget.onMakePrimary,
+                icon: const Icon(Icons.swap_vert_rounded, size: 15),
+                label: const Text('Make primary'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppTheme.sidebarBrand,
+                  side: const BorderSide(color: AppTheme.sidebarBrandWashEdge),
+                  backgroundColor: AppTheme.sidebarBrandWash,
+                  minimumSize: const Size(0, 28),
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                  shape: const StadiumBorder(),
+                ),
+              ),
+            ),
+          LayoutBuilder(
         builder: (context, box) {
           // Wide: the delete button ends the single row of fields. Narrow:
           // it trails the "Name" label instead, where there is no spare width.
           final wide = box.maxWidth >= _kGuestRowWide;
           final fields = _IdProofFields(
             leading: [
-              NeuField(
+              _GuestSuggestField(
+                minChars: 2,
+                onPick: _pick,
+                builder: (search, reopen) => NeuField(
                 controller: _name,
                 label: widget.optionalName ? 'Name (optional)' : 'Name',
-                onChanged: (v) => widget.guest.name = v,
+                onTap: reopen,
+                onChanged: (v) {
+                  widget.guest.name = v;
+                  search(v);
+                },
                 forceCapitalizeWords: true,
                 dense: true,
                 // 16px tall so the label row is no taller than its
@@ -5922,15 +6221,24 @@ class _GuestCardState extends ConsumerState<_GuestCard> {
                           constraints: const BoxConstraints(),
                         ),
                       ),
+                ),
               ),
-              NeuField(
-                controller: _phone,
-                label: 'Mobile (optional)',
-                hint: '10-digit mobile',
-                keyboardType: TextInputType.phone,
-                maxLength: 10,
-                onChanged: (v) => widget.guest.phone = v,
-                dense: true,
+              _GuestSuggestField(
+                minChars: 3,
+                onPick: _pick,
+                builder: (search, reopen) => NeuField(
+                  controller: _phone,
+                  label: 'Mobile (optional)',
+                  hint: '10-digit mobile',
+                  keyboardType: TextInputType.phone,
+                  maxLength: 10,
+                  onTap: reopen,
+                  onChanged: (v) {
+                    widget.guest.phone = v;
+                    search(v);
+                  },
+                  dense: true,
+                ),
               ),
             ],
             type: widget.guest.idProofType,
@@ -5972,6 +6280,105 @@ class _GuestCardState extends ConsumerState<_GuestCard> {
             ],
           );
         },
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A field with the returning-guest list under it, for the extra guest rows.
+class _GuestSuggestField extends ConsumerStatefulWidget {
+  final int minChars;
+  final ValueChanged<GuestMatch> onPick;
+  final Widget Function(ValueChanged<String> search, VoidCallback reopen)
+  builder;
+
+  const _GuestSuggestField({
+    required this.minChars,
+    required this.onPick,
+    required this.builder,
+  });
+
+  @override
+  ConsumerState<_GuestSuggestField> createState() => _GuestSuggestFieldState();
+}
+
+class _GuestSuggestFieldState extends ConsumerState<_GuestSuggestField> {
+  final _portal = OverlayPortalController();
+  final _link = LayerLink();
+  Timer? _debounce;
+  List<GuestMatch> _matches = [];
+  int _token = 0;
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    super.dispose();
+  }
+
+  void _search(String value) {
+    _debounce?.cancel();
+    final term = value.trim();
+    final token = ++_token;
+    if (term.length < widget.minChars) {
+      _matches = [];
+      _portal.hide();
+      return;
+    }
+    _debounce = Timer(const Duration(milliseconds: 250), () async {
+      final matches = await ref
+          .read(bookingViewModelProvider.notifier)
+          .searchGuests(term);
+      if (!mounted || token != _token) return;
+      setState(() => _matches = matches);
+      matches.isEmpty ? _portal.hide() : _portal.show();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return CompositedTransformTarget(
+      link: _link,
+      child: OverlayPortal(
+        controller: _portal,
+        overlayChildBuilder: (_) => Stack(
+          children: [
+            Positioned.fill(
+              child: GestureDetector(
+                behavior: HitTestBehavior.translucent,
+                onTap: _portal.hide,
+              ),
+            ),
+            CompositedTransformFollower(
+              link: _link,
+              showWhenUnlinked: false,
+              targetAnchor: Alignment.bottomLeft,
+              followerAnchor: Alignment.topLeft,
+              offset: const Offset(0, AppTheme.s4),
+              child: Align(
+                alignment: Alignment.topLeft,
+                child: Material(
+                  color: Colors.transparent,
+                  child: SizedBox(
+                    width: _link.leaderSize?.width ?? 280,
+                    child: _GuestSuggestions(
+                      matches: _matches,
+                      onPick: (match) {
+                        _portal.hide();
+                        _matches = [];
+                        widget.onPick(match);
+                      },
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+        child: widget.builder(_search, () {
+          if (_matches.isNotEmpty) _portal.show();
+        }),
       ),
     );
   }
@@ -6005,13 +6412,9 @@ class _VehicleList extends StatelessWidget {
               onChanged: onChanged,
             ),
           ),
-        NeuButton(
-          expand: true,
+        _AddButton(
+          label: 'Add vehicle',
           onPressed: onAdd,
-          padding: const EdgeInsets.symmetric(vertical: AppTheme.s4),
-          soft: true,
-          minHeight: 34,
-          child: const Text('+ Add a vehicle'),
         ),
       ],
     );
@@ -6176,8 +6579,6 @@ class _AdvanceCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final total = sumPayments(lines.where((l) => l.value > 0).toList());
-
     return NeuCard(
       padding: const EdgeInsets.all(AppTheme.s8),
       child: Column(
@@ -6214,31 +6615,10 @@ class _AdvanceCard extends StatelessWidget {
               ),
             ),
           if (canAdd && lines.length < 5)
-            NeuButton(
-              expand: true,
+            _AddButton(
+              label: 'Add another payment',
               onPressed: onAdd,
-              padding: const EdgeInsets.symmetric(vertical: AppTheme.s4),
-              soft: true,
-              minHeight: 34,
-              child: const Text('+ Add another payment'),
             ),
-          if (total > 0) ...[
-            const Divider(height: AppTheme.s12),
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    'Advance taken',
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
-                ),
-                Text(
-                  formatPrice(total),
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-              ],
-            ),
-          ],
         ],
       ),
     );

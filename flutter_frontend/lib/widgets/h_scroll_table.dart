@@ -221,6 +221,13 @@ class _RowsScroll extends InheritedWidget {
       old.controller != controller || old.headerHeight != headerHeight;
 }
 
+class _Collapsing extends InheritedWidget {
+  const _Collapsing({required super.child});
+
+  @override
+  bool updateShouldNotify(_Collapsing old) => false;
+}
+
 /// Reports its child's laid-out height into [height] after each layout.
 class _ReportHeight extends SingleChildRenderObjectWidget {
   final ValueNotifier<double> height;
@@ -279,12 +286,22 @@ class StickyHeaderTable extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final bounded = constraints.hasBoundedHeight;
-        final body = ListView(
-          controller: HScrollTable.rowsControllerOf(context),
-          primary: false,
-          shrinkWrap: true,
-          padding: EdgeInsets.zero,
-          children: rows,
+        final rowsController = HScrollTable.rowsControllerOf(context);
+        // Desktop adds a scrollbar of its own to every list; switch it off
+        // when the HScrollTable already draws one, or two show side by side.
+        final body = ScrollConfiguration(
+          behavior: ScrollConfiguration.of(
+            context,
+          ).copyWith(scrollbars: rowsController == null),
+          child: ListView(
+            controller: rowsController,
+            // In a collapsing page the rows drive the page's own scroll.
+            primary:
+                context.dependOnInheritedWidgetOfExactType<_Collapsing>() != null,
+            shrinkWrap: true,
+            padding: EdgeInsets.zero,
+            children: rows,
+          ),
         );
         final headerHeight = context
             .dependOnInheritedWidgetOfExactType<_RowsScroll>()
@@ -332,8 +349,13 @@ class TablePageBody extends StatelessWidget {
   /// that stacks it with another section (Orders & Billing's "All").
   final bool embedded;
 
+  /// The part above the table scrolls away first, leaving the column titles
+  /// at the top. The table's [HScrollTable] must not use `rowsScrollbar`.
+  final bool collapse;
+
   const TablePageBody({
     super.key,
+    this.collapse = false,
     this.embedded = false,
     required this.table,
     this.padding,
@@ -353,6 +375,28 @@ class TablePageBody extends StatelessWidget {
         padding: padding,
         physics: const AlwaysScrollableScrollPhysics(),
         children: children,
+      );
+    }
+    if (collapse) {
+      return Padding(
+        padding: padding ?? EdgeInsets.zero,
+        // One scrollbar, the rows' own; none for the page around them.
+        child: ScrollConfiguration(
+          behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
+          child: NestedScrollView(
+            headerSliverBuilder: (context, _) => [
+              SliverToBoxAdapter(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: children.sublist(0, children.length - 1),
+                ),
+              ),
+            ],
+            body: _Collapsing(
+              child: Align(alignment: Alignment.topCenter, child: children.last),
+            ),
+          ),
+        ),
       );
     }
     return Padding(

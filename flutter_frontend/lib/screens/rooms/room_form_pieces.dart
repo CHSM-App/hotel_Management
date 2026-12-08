@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../domain/models/category.dart';
 import '../../domain/models/room.dart';
@@ -804,32 +805,7 @@ class DormitoryBedCountField extends StatelessWidget {
       children: [
         const RequiredLabel('Beds'),
         const SizedBox(height: AppTheme.s8),
-        Row(
-          children: [
-            IconButton(
-              icon: const Icon(Icons.remove_circle_outline_rounded),
-              color: AppTheme.muted,
-              onPressed: count <= 0 ? null : () => onChanged(count - 1),
-            ),
-            SizedBox(
-              width: 48,
-              child: Text(
-                '$count',
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  color: AppTheme.heading,
-                  fontWeight: FontWeight.w700,
-                  fontSize: 16,
-                ),
-              ),
-            ),
-            IconButton(
-              icon: const Icon(Icons.add_circle_outline_rounded),
-              color: AppTheme.accent,
-              onPressed: count >= 60 ? null : () => onChanged(count + 1),
-            ),
-          ],
-        ),
+        BedStepper(count: count, onChanged: onChanged),
         if (beds.isNotEmpty) ...[
           const SizedBox(height: AppTheme.s8),
           Wrap(
@@ -856,6 +832,99 @@ class DormitoryBedCountField extends StatelessWidget {
             ],
           ),
         ],
+      ],
+    );
+  }
+}
+
+/// [-] 25 [+] where the number can also be typed. Held to 1-60, the server's
+/// own limit for one dormitory.
+class BedStepper extends StatefulWidget {
+  final int count;
+  final ValueChanged<int> onChanged;
+
+  const BedStepper({super.key, required this.count, required this.onChanged});
+
+  @override
+  State<BedStepper> createState() => _BedStepperState();
+}
+
+class _BedStepperState extends State<BedStepper> {
+  static const _max = 60;
+  late final _text = TextEditingController(text: '${widget.count}');
+
+  @override
+  void didUpdateWidget(BedStepper old) {
+    super.didUpdateWidget(old);
+    // Only when the count moved from outside, so typing is never overwritten.
+    if (old.count != widget.count && int.tryParse(_text.text) != widget.count) {
+      _text.text = '${widget.count}';
+    }
+  }
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  void _set(int value) {
+    _text.text = '$value';
+    widget.onChanged(value);
+  }
+
+  void _typed(String value) {
+    final n = int.tryParse(value);
+    // Mid-edit blank or 0: wait for the next digit.
+    if (n == null || n < 1) return;
+    n > _max ? _set(_max) : widget.onChanged(n);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        IconButton(
+          icon: const Icon(Icons.remove_circle_outline_rounded),
+          color: AppTheme.muted,
+          tooltip: 'One bed less',
+          onPressed: widget.count <= 1 ? null : () => _set(widget.count - 1),
+        ),
+        SizedBox(
+          width: 64,
+          child: TextField(
+            controller: _text,
+            textAlign: TextAlign.center,
+            keyboardType: TextInputType.number,
+            inputFormatters: [
+              FilteringTextInputFormatter.digitsOnly,
+              LengthLimitingTextInputFormatter(2),
+            ],
+            decoration: const InputDecoration(
+              isDense: true,
+              border: OutlineInputBorder(),
+              contentPadding: EdgeInsets.symmetric(vertical: 8),
+            ),
+            style: const TextStyle(
+              color: AppTheme.heading,
+              fontWeight: FontWeight.w700,
+              fontSize: 16,
+            ),
+            onChanged: _typed,
+            // Left blank or 0: show the count that will be saved.
+            onTapOutside: (_) {
+              _text.text = '${widget.count}';
+              FocusManager.instance.primaryFocus?.unfocus();
+            },
+          ),
+        ),
+        IconButton(
+          icon: const Icon(Icons.add_circle_outline_rounded),
+          color: AppTheme.accent,
+          tooltip: 'One bed more',
+          onPressed: widget.count >= _max ? null : () => _set(widget.count + 1),
+        ),
       ],
     );
   }

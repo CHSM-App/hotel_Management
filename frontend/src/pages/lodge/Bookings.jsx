@@ -368,8 +368,7 @@ const windowStartFor = (dateStr) => addDays(dateStr, -WINDOW_PAST_DAYS);
 
 // "23 Aug – 21 Sep" and the year beneath, or just the month when the window
 // happens to sit inside one.
-function formatViewLabel(windowStart) {
-  const end = addDays(windowStart, WINDOW_DAYS - 1);
+function formatViewLabel(windowStart, end) {
   const from = new Date(`${windowStart}T00:00:00Z`);
   const to = new Date(`${end}T00:00:00Z`);
   const day = (d) => d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'UTC' });
@@ -800,6 +799,32 @@ export default function Bookings({
     [dates]
   );
 
+  const scrollers = useRef(new Set());
+  // First and last night whose column is on screen, for the stepper's label.
+  const [shownNights, setShownNights] = useState(null); // [first, last]
+  const measureShownNights = (el) => {
+    const corner = el.querySelector('.tape-month__corner');
+    const day = el.querySelector('.tape-month__date');
+    if (!corner || !day?.offsetWidth) return;
+    // Rounded, so a column more than half in view counts.
+    const at = (px) => Math.round(px / day.offsetWidth);
+    const first = Math.min(at(el.scrollLeft), dates.length - 1);
+    const last = Math.min(first + at(el.clientWidth - corner.offsetWidth), dates.length) - 1;
+    const next = [dates[first], dates[Math.max(first, last)]];
+    setShownNights((now) => (now?.[0] === next[0] && now?.[1] === next[1] ? now : next));
+  };
+  // Re-measured when the nights change and when the chart is resized (window,
+  // or the sidebar opening and closing). Scrolling is handled on scroll.
+  useEffect(() => {
+    const [el] = scrollers.current;
+    if (!el) return undefined;
+    // Fires once on observe, which does the first measurement.
+    const observer = new ResizeObserver(() => measureShownNights(el));
+    observer.observe(el);
+    return () => observer.disconnect();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dates, tapeData]);
+
   const rangeStart = month;
   // Exclusive, as before — the fetch asks for the night after the last column.
   const rangeEnd = useMemo(() => addDays(month, windowDays), [month, windowDays]);
@@ -890,7 +915,6 @@ export default function Bookings({
   // Each category is its own scroller, so they are kept in step: scrolling
   // Deluxe into September while Standard sat in August would put two different
   // fortnights one above the other under headers that both claim otherwise.
-  const scrollers = useRef(new Set());
   const syncing = useRef(false);
   // Where the chart was a moment ago, so a scroll can be told which way it
   // went. Reaching the left edge only means "show me earlier nights" if the
@@ -906,6 +930,7 @@ export default function Bookings({
     // The pointer is no longer over whatever the card is describing.
     setHoverTile(null);
     const el = e.currentTarget;
+    measureShownNights(el);
     const wentLeft = el.scrollLeft < lastLeft.current;
     lastLeft.current = el.scrollLeft;
 
@@ -2941,6 +2966,7 @@ export default function Bookings({
         // A walk-in is checked in right below, which sends its own welcome —
         // skip the booking confirmation so the guest gets one message, not two.
         if (bookingForm.bookingType === 'WALK_IN') formData.append('sendWhatsApp', 'false');
+        if (!pastMode) formData.append('bookingType', bookingForm.bookingType);
         if (pastMode) {
           // Same-format strings, so plain sorting finds the earliest and latest.
           formData.append('checkedInAt', pastRoomTimes.map((t) => t.checkedInAt).sort()[0]);
@@ -3853,7 +3879,10 @@ export default function Bookings({
     return () => cancelAnimationFrame(frame);
   }, [flash]);
 
-  const viewLabel = formatViewLabel(month);
+  // The nights actually on screen; the first 30 until the chart is measured.
+  const viewLabel = formatViewLabel(
+    ...(shownNights ?? [month, addDays(month, WINDOW_DAYS - 1)])
+  );
 
   // Each category prints the same month, so the header of dates is built once
   // here and repeated at the top of every category's own calendar. The hovered
@@ -4880,7 +4909,7 @@ export default function Bookings({
                 one is made rather than only that there are none. */}
             {drafts.length === 0 && (
               <div className="dash-state">
-                Nothing parked right now. “Save draft” on a half-filled booking form puts it here.
+                Nothing parked right now. Close a half-filled booking form and choose “Save as draft” to put it here.
               </div>
             )}
 
@@ -5675,7 +5704,7 @@ export default function Bookings({
                         title="Credit left for AI ID scan (Claude tokens)"
                         style={{ padding: '2px 10px', borderRadius: 999, fontSize: 12, fontWeight: 700, background: '#fff', border: `1px solid ${aiScanLeft > 0 ? '#bbf7d0' : '#fecaca'}`, color: aiScanLeft > 0 ? '#15803d' : '#b91c1c' }}
                       >
-                        Balance: {aiScanLeft.toLocaleString()}
+                        Balance Credit: {aiScanLeft.toLocaleString()}
                       </span>
                       <button
                         type="button"
@@ -5961,13 +5990,6 @@ export default function Bookings({
                   <MotionButton type="button" className="btn-secondary btn-close-red" onClick={requestCloseBookingForm} disabled={submitting}>
                     Close
                   </MotionButton>
-                  {/* New bookings only. An edit already has somewhere to keep
-                      its answers — the booking it is editing. */}
-                  {!editing && !pastMode && (
-                    <MotionButton type="button" className="btn-secondary" onClick={saveDraft} disabled={submitting}>
-                      {draftId ? 'Update draft' : 'Save draft'}
-                    </MotionButton>
-                  )}
                   <MotionButton className="btn-accent" type="submit" disabled={submitting}>
                     {editing
                       ? submitting

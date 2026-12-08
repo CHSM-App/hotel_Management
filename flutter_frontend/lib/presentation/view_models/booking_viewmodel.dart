@@ -1003,11 +1003,14 @@ class BookingViewModel extends StateNotifier<BookingState> {
   /// changing them — a room free last week may not be free this one, and a
   /// quote for three nights means nothing once it is four.
   Future<void> setDates(DateTime checkIn, DateTime? checkOut) async {
-    // A billed stay keeps its room: moving the dates re-checks that room for
-    // the new nights instead of sending the desk back to the picker.
-    final keep = state.revising ? state.room : null;
+    // Moving the dates keeps the picked room, its extras and agreed rate, as
+    // long as the room is still free for the new nights.
+    final keep = state.room;
     final keepBeds = state.bedIds;
     final keepBuyout = state.buyout;
+    final keepExtras = state.extras;
+    final rate = perNight(state.roomTotal, state.nights);
+    final rateTouched = state.roomTotalTouched;
     await _setDates(checkIn, checkOut);
     if (keep == null) return;
     final match = state.rooms?.valueOrNull
@@ -1022,13 +1025,18 @@ class BookingViewModel extends StateNotifier<BookingState> {
       return;
     }
     await selectRoom(match);
-    if (match.isDormitory) {
-      state = state.copyWith(
-        bedIds: keepBeds,
-        clearBedIds: keepBeds.isEmpty,
-        buyout: keepBuyout,
-      );
-    }
+    final total = rate == null ? null : rate * state.nights;
+    state = state.copyWith(
+      extras: keepExtras,
+      roomTotal: total == null
+          ? ''
+          : '${total == total.roundToDouble() ? total.round() : total}',
+      roomTotalTouched: rateTouched,
+      bedIds: match.isDormitory ? keepBeds : null,
+      clearBedIds: !match.isDormitory || keepBeds.isEmpty,
+      buyout: match.isDormitory ? keepBuyout : null,
+    );
+    await refreshQuote();
   }
 
   Future<void> _setDates(DateTime checkIn, DateTime? checkOut) async {

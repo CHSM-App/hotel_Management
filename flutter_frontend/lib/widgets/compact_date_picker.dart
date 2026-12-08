@@ -1,6 +1,95 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 
 import '../screens/theme.dart';
+
+PointerDownEvent? _lastTap;
+
+/// Call once at start-up: the calendars open under whatever was last tapped.
+void trackTapsForDatePickers() {
+  GestureBinding.instance.pointerRouter.addGlobalRoute((event) {
+    if (event is PointerDownEvent) _lastTap = event;
+  });
+}
+
+/// Where the field that opened a picker sits: [anchor] when the caller passed
+/// one, else the first field-sized box under the last tap. Null (nothing was
+/// tapped) falls back to a centred dialog.
+// ponytail: "field-sized" is a height guess; pass anchor: where it lands wrong.
+Rect? _fieldRect(BuildContext? anchor) {
+  RenderBox? box;
+  final object = anchor?.findRenderObject();
+  if (object is RenderBox && object.hasSize) {
+    box = object;
+  } else if (_lastTap != null) {
+    final hit = HitTestResult();
+    GestureBinding.instance.hitTestInView(
+      hit,
+      _lastTap!.position,
+      _lastTap!.viewId,
+    );
+    for (final entry in hit.path) {
+      final target = entry.target;
+      if (target is RenderBox &&
+          target.hasSize &&
+          target.size.height >= 36 &&
+          target.size.width >= 36) {
+        // A tap on empty page lands on something huge: no field there.
+        if (target.size.height <= 90) box = target;
+        break;
+      }
+    }
+  }
+  return box == null ? null : box.localToGlobal(Offset.zero) & box.size;
+}
+
+/// Opens [picker] right under [field], or above it when there is no room.
+Future<T?> _showUnder<T>(BuildContext context, Rect field, Widget picker) =>
+    showGeneralDialog<T>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: 'Close',
+      barrierColor: Colors.transparent,
+      transitionDuration: const Duration(milliseconds: 120),
+      pageBuilder: (ctx, _, _) => CustomSingleChildLayout(
+        delegate: _UnderField(field),
+        child: SingleChildScrollView(child: picker),
+      ),
+    );
+
+class _UnderField extends SingleChildLayoutDelegate {
+  final Rect field;
+  const _UnderField(this.field);
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) {
+    final width = field.width
+        .clamp(280.0, 300.0)
+        .clamp(0.0, constraints.maxWidth - 16);
+    return BoxConstraints(
+      minWidth: width,
+      maxWidth: width,
+      maxHeight: constraints.maxHeight - 16,
+    );
+  }
+
+  @override
+  Offset getPositionForChild(Size size, Size child) {
+    double within(double v, double max) => v.clamp(8.0, max < 8 ? 8.0 : max);
+    var top = field.bottom + 4;
+    if (top + child.height > size.height - 8) {
+      top = field.top - 4 - child.height;
+    }
+    return Offset(
+      within(field.left, size.width - child.width - 8),
+      within(top, size.height - child.height - 8),
+    );
+  }
+
+  @override
+  bool shouldRelayout(_UnderField old) => old.field != field;
+}
 
 /// Drop-in replacement for [showDatePicker] that renders a small, single
 /// screen calendar card (month header with prev/next arrows, a weekday row,
@@ -24,43 +113,19 @@ Future<DateTime?> showAppDatePicker({
   final clampedInitial = initialDate.isBefore(firstDate)
       ? firstDate
       : (initialDate.isAfter(lastDate) ? lastDate : initialDate);
-  final box = anchor?.findRenderObject();
-  if (box is RenderBox && box.hasSize) {
-    // Dropdown style: the calendar opens right under the [anchor] field (or
-    // above it when there is no room) and a day tap picks and closes.
-    final rect = box.localToGlobal(Offset.zero) & box.size;
-    return showGeneralDialog<DateTime>(
-      context: context,
-      barrierDismissible: true,
-      barrierLabel: 'Close',
-      barrierColor: Colors.transparent,
-      transitionDuration: const Duration(milliseconds: 120),
-      pageBuilder: (ctx, _, __) {
-        final screen = MediaQuery.of(ctx).size;
-        final width = rect.width.clamp(280.0, 340.0);
-        final left = rect.left.clamp(
-          8.0,
-          (screen.width - width - 8).clamp(8.0, double.infinity),
-        );
-        final fitsBelow = rect.bottom + 4 + 360 <= screen.height;
-        return Stack(
-          children: [
-            Positioned(
-              left: left,
-              width: width,
-              top: fitsBelow ? rect.bottom + 4 : null,
-              bottom: fitsBelow ? null : screen.height - rect.top + 4,
-              child: _CompactDatePickerDialog(
-                initialDate: DateUtils.dateOnly(clampedInitial),
-                firstDate: DateUtils.dateOnly(firstDate),
-                lastDate: DateUtils.dateOnly(lastDate),
-                helpText: helpText,
-                anchored: true,
-              ),
-            ),
-          ],
-        );
-      },
+  // Dropdown style: a day tap picks and closes.
+  final field = _fieldRect(anchor);
+  if (field != null) {
+    return _showUnder<DateTime>(
+      context,
+      field,
+      _CompactDatePickerDialog(
+        initialDate: DateUtils.dateOnly(clampedInitial),
+        firstDate: DateUtils.dateOnly(firstDate),
+        lastDate: DateUtils.dateOnly(lastDate),
+        helpText: helpText,
+        anchored: true,
+      ),
     );
   }
   return showDialog<DateTime>(
@@ -90,18 +155,24 @@ Future<DateTimeRange?> showAppDateRangePicker({
   final now = DateUtils.dateOnly(DateTime.now());
   final start = clamp(DateUtils.dateOnly(initialDateRange?.start ?? now));
   final end = clamp(DateUtils.dateOnly(initialDateRange?.end ?? start));
+  final field = _fieldRect(null);
+  final picker = _CompactDatePickerDialog(
+    initialDate: start,
+    firstDate: DateUtils.dateOnly(firstDate),
+    lastDate: DateUtils.dateOnly(lastDate),
+    helpText: helpText,
+    isRange: true,
+    initialRangeStart: start,
+    initialRangeEnd: end,
+    anchored: field != null,
+  );
+  if (field != null) {
+    return _showUnder<DateTimeRange>(context, field, picker);
+  }
   return showDialog<DateTimeRange>(
     context: context,
     barrierDismissible: true,
-    builder: (ctx) => _CompactDatePickerDialog(
-      initialDate: start,
-      firstDate: DateUtils.dateOnly(firstDate),
-      lastDate: DateUtils.dateOnly(lastDate),
-      helpText: helpText,
-      isRange: true,
-      initialRangeStart: start,
-      initialRangeEnd: end,
-    ),
+    builder: (ctx) => picker,
   );
 }
 
@@ -276,12 +347,15 @@ class _CompactDatePickerDialogState extends State<_CompactDatePickerDialog> {
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Text(
-                            '${_monthLabels[_displayedMonth.month - 1]} ${_displayedMonth.year}',
-                            style: const TextStyle(
-                              color: AppTheme.heading,
-                              fontSize: 16,
-                              fontWeight: FontWeight.w700,
+                          Flexible(
+                            child: Text(
+                              '${_monthLabels[_displayedMonth.month - 1]} ${_displayedMonth.year}',
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: AppTheme.heading,
+                                fontSize: 16,
+                                fontWeight: FontWeight.w700,
+                              ),
                             ),
                           ),
                           const SizedBox(width: 4),
@@ -435,7 +509,7 @@ class _CompactDatePickerDialogState extends State<_CompactDatePickerDialog> {
                 ),
             ],
             const SizedBox(height: 4),
-            if (!widget.anchored)
+            if (!widget.anchored || widget.isRange)
               Row(
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [

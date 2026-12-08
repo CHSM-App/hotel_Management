@@ -7,6 +7,13 @@ import '../../presentation/providers/channel_provider.dart';
 import '../theme.dart';
 import 'feature.dart';
 
+// Colours of the closed (icons-only) rail on its navy fill, from
+// OwnerDashboard.css `.dash-sidebar--icon-only`.
+const _railIcon = Color(0xE0FFFFFF);
+const _railLine = Color(0x24FFFFFF);
+const _railHoverFill = Color(0x1FFFFFFF);
+const _railDanger = Color(0xFFFFB4A8);
+
 /// The section list the web dashboard puts in its left rail — same tokens
 /// (OwnerDashboard.css / index.css: --brand-wash, --brand-ink, --text-muted,
 /// --radius-tile…), same grouping, same collapsible headers, so the rail
@@ -53,10 +60,6 @@ class Sidebar extends StatelessWidget {
   /// drawer, which has nothing to gain from shrinking further.
   final bool collapsed;
 
-  /// Toggles [collapsed]. Null hides the control entirely — the drawer
-  /// passes null since collapsing an already-dismissible overlay has no use.
-  final VoidCallback? onToggleCollapsed;
-
   const Sidebar({
     super.key,
     required this.features,
@@ -69,7 +72,6 @@ class Sidebar extends StatelessWidget {
     required this.onProfileTap,
     required this.onLogoutTap,
     this.collapsed = false,
-    this.onToggleCollapsed,
   });
 
   @override
@@ -79,24 +81,21 @@ class Sidebar extends StatelessWidget {
     final web = AppTheme.isDesktop(context);
     return Container(
       decoration: BoxDecoration(
-        color: web ? Colors.white : null,
-        gradient: web
+        // The closed rail is solid navy, as `.dash-sidebar--icon-only` is.
+        color: collapsed ? AppTheme.sidebarBrandInk : (web ? Colors.white : null),
+        gradient: collapsed || web
             ? null
             : const LinearGradient(
                 begin: Alignment.topCenter,
                 end: Alignment.bottomCenter,
                 colors: [Color(0xFFF7FAFE), AppTheme.sidebarBrandWash],
               ),
-        boxShadow: web
-            ? const [BoxShadow(color: Color(0x0F16212E), offset: Offset(1, 0), blurRadius: 8)]
-            : null,
       ),
       child: Column(
         children: [
           _SidebarHeader(
             me: me,
             collapsed: collapsed,
-            onToggleCollapsed: onToggleCollapsed,
           ),
           Expanded(
             child: _SidebarNav(
@@ -296,7 +295,7 @@ class _SidebarNavState extends State<_SidebarNav> {
                         child: Divider(
                           height: 1,
                           thickness: 1,
-                          color: AppTheme.sidebarBorder,
+                          color: _railLine,
                         ),
                       ),
                     for (final f in features.where((f) => f.group == groups[i]))
@@ -330,10 +329,10 @@ class _SidebarNavState extends State<_SidebarNav> {
           // own header.
           Padding(
             padding: const EdgeInsets.symmetric(vertical: AppTheme.s8),
-            child: const Divider(
+            child: Divider(
               height: 1,
               thickness: 1,
-              color: AppTheme.sidebarBorder,
+              color: collapsed ? _railLine : AppTheme.sidebarBorder,
             ),
           ),
           _SettingsNavRow(collapsed: collapsed, onTap: widget.onProfileTap),
@@ -346,18 +345,14 @@ class _SidebarNavState extends State<_SidebarNav> {
 /// The rail's own header: the property's name on top and, directly below
 /// it, who is signed into it — the same "which workspace, which account"
 /// pairing Slack/Notion put at the head of their own rail, now anchored here
-/// instead of floating in a gradient top bar. Also carries the collapse
-/// toggle, so shrinking the rail is reachable from the same place its
-/// identity lives.
+/// instead of floating in a gradient top bar.
 class _SidebarHeader extends StatelessWidget {
   final Me? me;
   final bool collapsed;
-  final VoidCallback? onToggleCollapsed;
 
   const _SidebarHeader({
     required this.me,
     required this.collapsed,
-    required this.onToggleCollapsed,
   });
 
   @override
@@ -422,15 +417,11 @@ class _SidebarHeader extends StatelessWidget {
           horizontal: AppTheme.s8,
         ),
         decoration: const BoxDecoration(
-          border: Border(bottom: BorderSide(color: AppTheme.sidebarBorder)),
+          border: Border(bottom: BorderSide(color: _railLine)),
         ),
         child: Column(
           children: [
             Tooltip(message: lodgeName, child: badge),
-            if (onToggleCollapsed != null) ...[
-              const SizedBox(height: AppTheme.s12),
-              _RailToggle(collapsed: true, onTap: onToggleCollapsed!),
-            ],
           ],
         ),
       );
@@ -466,8 +457,6 @@ class _SidebarHeader extends StatelessWidget {
                   ),
                 ),
               ),
-              if (onToggleCollapsed != null)
-                _RailToggle(collapsed: false, onTap: onToggleCollapsed!),
             ],
           ),
           // Who is logged in, right below the property name — its own line
@@ -537,42 +526,6 @@ class _SidebarHeader extends StatelessWidget {
   }
 }
 
-/// The small square button that shrinks/restores the rail — a chevron pair
-/// rather than a hamburger, so it reads as "collapse this panel" rather than
-/// "open a menu" (the phone drawer already owns that icon in the top bar).
-class _RailToggle extends StatelessWidget {
-  final bool collapsed;
-  final VoidCallback onTap;
-
-  const _RailToggle({required this.collapsed, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: Colors.transparent,
-      borderRadius: BorderRadius.circular(AppTheme.rSmall),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(AppTheme.rSmall),
-        hoverColor: AppTheme.bg,
-        onTap: onTap,
-        child: Tooltip(
-          message: collapsed ? 'Expand sidebar' : 'Collapse sidebar',
-          child: Padding(
-            padding: const EdgeInsets.all(AppTheme.s4),
-            child: Icon(
-              collapsed
-                  ? Icons.keyboard_double_arrow_right_rounded
-                  : Icons.keyboard_double_arrow_left_rounded,
-              size: 18,
-              color: AppTheme.sidebarTextMuted,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 /// Pinned to the very bottom of the rail regardless of how the nav above
 /// scrolls — Sign out, and nothing else. Settings lives just above the nav
 /// list's own [_SettingsNavRow] instead: this footer is the one action left
@@ -591,24 +544,24 @@ class _SidebarFooter extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final enabled = me != null;
-    const icon = Icon(Icons.logout_rounded, size: 18, color: AppTheme.danger);
+    final icon = Icon(Icons.logout_rounded, size: 18, color: collapsed ? _railDanger : AppTheme.danger);
 
     final content = collapsed
-        ? const Padding(
-            padding: EdgeInsets.symmetric(vertical: AppTheme.s12 - 2),
+        ? Padding(
+            padding: const EdgeInsets.symmetric(vertical: AppTheme.s12 - 2),
             child: Center(child: icon),
           )
-        : const Padding(
-            padding: EdgeInsets.symmetric(
+        : Padding(
+            padding: const EdgeInsets.symmetric(
               horizontal: AppTheme.s12 - 2,
               vertical: AppTheme.s12 - 2,
             ),
             child: Row(
               children: [
-                SizedBox(width: AppTheme.s8),
+                const SizedBox(width: AppTheme.s8),
                 icon,
-                SizedBox(width: AppTheme.s12 - 2),
-                Text(
+                const SizedBox(width: AppTheme.s12 - 2),
+                const Text(
                   'Sign out',
                   style: TextStyle(
                     fontSize: 14,
@@ -621,8 +574,8 @@ class _SidebarFooter extends StatelessWidget {
           );
 
     return Container(
-      decoration: const BoxDecoration(
-        border: Border(top: BorderSide(color: AppTheme.sidebarBorder)),
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: collapsed ? _railLine : AppTheme.sidebarBorder)),
       ),
       padding: const EdgeInsets.all(AppTheme.s8 + 2),
       child: Material(
@@ -662,11 +615,11 @@ class _SidebarItem extends StatelessWidget {
     // 3px blue bar (OwnerDashboard.css aria-current). Phone keeps navy fill.
     final web = AppTheme.isDesktop(context);
     final radius = BorderRadius.circular(web ? AppTheme.rSmall : AppTheme.rLarge - 6);
-    final selFg = web ? AppTheme.link : Colors.white;
+    final selFg = web && !collapsed ? AppTheme.link : Colors.white;
     final icon = Icon(
       feature.icon,
       size: collapsed ? 20 : 18,
-      color: selected ? selFg : AppTheme.sidebarTextMuted,
+      color: selected ? selFg : (collapsed ? _railIcon : AppTheme.sidebarTextMuted),
     );
 
     final row = collapsed
@@ -730,7 +683,9 @@ class _SidebarItem extends StatelessWidget {
             ],
           );
 
-    final selBg = web ? AppTheme.focusWash : AppTheme.sidebarBrand;
+    final selBg = collapsed
+        ? Colors.white.withValues(alpha: 0.2)
+        : (web ? AppTheme.focusWash : AppTheme.sidebarBrand);
     final button = Material(
       color: selected ? selBg : Colors.transparent,
       borderRadius: radius,
@@ -738,6 +693,8 @@ class _SidebarItem extends StatelessWidget {
         borderRadius: radius,
         hoverColor: selected
             ? selBg
+            : collapsed
+            ? _railHoverFill
             : (web
                 ? const Color(0x0A000000)
                 : AppTheme.sidebarBrandWashEdge.withValues(alpha: 0.4)),
@@ -745,7 +702,9 @@ class _SidebarItem extends StatelessWidget {
         child: Container(
           decoration: BoxDecoration(
             borderRadius: radius,
-            border: selected && web ? Border.all(color: AppTheme.focusWashEdge) : null,
+            border: selected && (web || collapsed)
+                ? Border.all(color: collapsed ? Colors.white.withValues(alpha: 0.3) : AppTheme.focusWashEdge)
+                : null,
           ),
           padding: collapsed
               ? EdgeInsets.zero
@@ -795,7 +754,7 @@ class _SettingsNavRowState extends State<_SettingsNavRow> {
         borderRadius: BorderRadius.circular(AppTheme.rLarge - 6),
         child: InkWell(
           borderRadius: BorderRadius.circular(AppTheme.rLarge - 6),
-          hoverColor: AppTheme.bg,
+          hoverColor: _railHoverFill,
           onTap: onTap,
           child: const SizedBox(
             height: 40,
@@ -803,7 +762,7 @@ class _SettingsNavRowState extends State<_SettingsNavRow> {
               child: Icon(
                 Icons.settings_outlined,
                 size: 20,
-                color: AppTheme.sidebarTextMuted,
+                color: _railIcon,
               ),
             ),
           ),

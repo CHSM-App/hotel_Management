@@ -120,6 +120,32 @@ test('webhook: a malformed body is a 400 before any lookup', async () => {
   assert.ok(ApiError);
 });
 
+test('webhook: guessing the password is throttled after 20 failures', async () => {
+  process.env.AIOSELL_WEBHOOK_USER = 'aio';
+  process.env.AIOSELL_WEBHOOK_PASS = 'secret';
+  const a = app();
+  const bad = 'Basic ' + Buffer.from('aio:nope').toString('base64');
+  let last;
+  for (let i = 0; i < 25; i += 1) last = await request(a).post('/integrations/aiosell/reservation').set('Authorization', bad).send(book());
+  assert.strictEqual(last.status, 429);
+});
+
+test('junk amounts and over-long ids cannot reach the database layer', () => {
+  const p = book();
+  p.amount = { tax: 'abc', tcs: {}, commission: '12.5' };
+  p.specialRequests = { x: 1 };
+  p.guest.email = 'a'.repeat(500);
+  const ota = mapper.otaOf(p);
+  assert.strictEqual(ota.tax, null);
+  assert.strictEqual(ota.tcs, null);
+  assert.strictEqual(ota.commission, 12.5);
+  assert.strictEqual(ota.specialRequests, null);
+  assert.strictEqual(ota.guestEmail.length, 200);
+  assert.match(mapper.validate({ ...book(), bookingId: 'x'.repeat(101) }), /too long/);
+  p.rooms[0].prices = [];
+  assert.ok(Number.isFinite(mapper.nightsOf(p, p.rooms[0])[0].amount));
+});
+
 // ---- outbound helpers -------------------------------------------------------
 
 const push = require('../src/modules/channelManager/channel.push');

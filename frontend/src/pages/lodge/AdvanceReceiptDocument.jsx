@@ -80,6 +80,7 @@ const STRINGS_EN = {
   advanceReceived: 'ADVANCE RECEIVED',
   taxableValue: 'Taxable Value',
   stayTotal: 'Stay Total',
+  services: 'Services used',
   lessAdvance: 'Less: Advance Received',
   subTotal: 'Sub Total',
   roundOff: 'Round off',
@@ -437,6 +438,7 @@ const AdvanceReceiptDocument = forwardRef(function AdvanceReceiptDocument({ rece
             {roundOff !== 0 && <Money label={T.subTotal} value={round2(stayTotal - roundOff)} />}
             {roundOff !== 0 && <Money label={T.roundOff} value={roundOff} />}
             <Money label={T.stayTotal} value={stayTotal} rule />
+            {receipt.servicesTotal > 0 && <Money label={T.services} value={receipt.servicesTotal} />}
             <Money label={T.lessAdvance} value={receipt.amountReceived} />
             <Money label={T.balanceDue} value={receipt.balanceDue} strong rule />
           </tbody>

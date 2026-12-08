@@ -29,6 +29,7 @@ function validate(payload) {
   if (!ACTIONS.has(payload.action)) return 'action must be book, modify or cancel.';
   for (const key of ['hotelCode', 'channel', 'bookingId']) {
     if (typeof payload[key] !== 'string' || !payload[key].trim()) return `${key} is required.`;
+    if (payload[key].trim().length > 100) return `${key} is too long.`;
   }
   if (payload.action !== 'cancel') {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(payload.checkin || '') || !/^\d{4}-\d{2}-\d{2}$/.test(payload.checkout || '')) {
@@ -47,6 +48,11 @@ function validate(payload) {
 const channelKey = (channel) => String(channel).trim().toLowerCase();
 
 const round2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
+
+// Untrusted JSON: a number or nothing, text cut to its column. A stray "abc" or
+// object would otherwise fail the SQL parameter (a 500, so Aiosell retries).
+const num = (v) => (v === null || v === '' || typeof v === 'object' || !Number.isFinite(Number(v)) ? null : Number(v));
+const text = (v, max) => (v == null || typeof v === 'object' ? null : String(v).slice(0, max));
 
 function datesBetween(checkin, checkout) {
   const out = [];
@@ -67,7 +73,7 @@ function nightsOf(payload, room) {
   if (dates.every((d) => Number.isFinite(byDate.get(d)))) {
     return dates.map((date) => ({ date, amount: round2(byDate.get(date)) }));
   }
-  const total = Number(payload.amount?.amountAfterTax ?? payload.amount?.amountBeforeTax ?? 0);
+  const total = num(payload.amount?.amountAfterTax) ?? num(payload.amount?.amountBeforeTax) ?? 0;
   const share = total / Math.max(1, payload.rooms.length) / dates.length;
   return dates.map((date) => ({ date, amount: round2(share) }));
 }
@@ -127,18 +133,18 @@ function addressOf(g) {
 function otaOf(payload) {
   return {
     mealPlan: mealPlanOf(payload),
-    guestEmail: payload.guest?.email || null,
-    guestAddress: addressOf(payload.guest),
-    bookedOn: payload.bookedOn || null,
-    tax: payload.amount?.tax ?? null,
-    tcs: payload.amount?.tcs ?? null,
-    tds: payload.amount?.tds ?? null,
+    guestEmail: text(payload.guest?.email, 200) || null,
+    guestAddress: text(addressOf(payload.guest), 500),
+    bookedOn: text(payload.bookedOn, 30),
+    tax: num(payload.amount?.tax),
+    tcs: num(payload.amount?.tcs),
+    tds: num(payload.amount?.tds),
     channel: channelKey(payload.channel),
     externalBookingId: payload.bookingId.trim(),
-    cmBookingId: payload.cmBookingId ?? null,
-    pah: Boolean(payload.pah),
-    commission: payload.amount?.commission ?? null,
-    specialRequests: payload.specialRequests ?? null,
+    cmBookingId: text(payload.cmBookingId, 100),
+    pah: payload.pah === true || payload.pah === 'true',
+    commission: num(payload.amount?.commission),
+    specialRequests: text(payload.specialRequests, 4000),
   };
 }
 

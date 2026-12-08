@@ -326,6 +326,8 @@ const createBookingSchema = z
     // transaction; see enquiries.service.js's linkConvertedBooking. Absent on
     // every ordinary booking.
     enquiryId: z.coerce.number().int().positive().optional(),
+    // 'WALK_IN' means the client checks the stay in straight after saving it.
+    bookingType: z.string().optional(),
   })
   .refine((data) => data.checkOutDate > data.checkInDate, {
     message: 'Check-out date must be after check-in date.',

@@ -704,3 +704,55 @@
 .field .svc-unit-other {
   margin-top: 6px;
 }
+
+/* Price chart cards: icon header over the list. Two
+   columns on a wide screen: categories + seasons | extras. */
+@media (min-width: 900px) {
+  .price-chart {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: auto 1fr;
+    align-items: start;
+  }
+
+  .price-chart > .chart-section:nth-of-type(2) {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
+}
+
+.price-chart .chart-section {
+  padding: 16px;
+}
+
+.price-chart .chart-section__header {
+  align-items: center;
+  justify-content: flex-start;
+  flex-wrap: nowrap;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.chart-section__icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+}
+
+.chart-section__icon {
+  background: var(--brand);
+  color: #fff;
+}
+
+.chart-section__icon svg { width: 18px; height: 18px; }
+
+/* Compact, and held to the right by .chart-section__add. */
+.price-chart .chart-section__add button {
+  min-height: 38px;
+  padding: 8px 16px;
+  border-radius: 10px;
+  font-size: 14px;
+}

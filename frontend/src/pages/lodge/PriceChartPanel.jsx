@@ -18,12 +18,24 @@ const emptyCategoryForm = { name: '', basePrice: '', tapeOrder: '' };
 const emptyChargeForm = { name: '', chargePerNight: '', isCounter: false, hiddenWhenChargeId: '' };
 const emptySeasonForm = () => ({ name: '', startDate: todayIso(), endDate: todayIso(), adjustmentPercent: '' });
 
-function ChartSection({ title, hint, children }) {
+const icon = (d) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d={d} />
+  </svg>
+);
+const CategoryIcon = icon('M12 3l5 8H7zM4 14h6v6H4zM17.5 14a3 3 0 1 0 0 6 3 3 0 0 0 0-6z');
+const ExtraIcon = icon('M3 3h8l10 10-8 8L3 11zM7.5 7.5h.01');
+const SeasonIcon = icon('M4 5h16v16H4zM4 10h16M8 3v4M16 3v4');
+
+function ChartSection({ icon: sectionIcon, title, hint, children }) {
   return (
     <div className="dash-card chart-section">
       <div className="chart-section__header">
-        <h3>{title}</h3>
-        {hint && <span className="chart-section__hint">{hint}</span>}
+        <span className="chart-section__icon">{sectionIcon}</span>
+        <div>
+          <h3>{title}</h3>
+          {hint && <span className="chart-section__hint">{hint}</span>}
+        </div>
       </div>
       {children}
     </div>
@@ -483,7 +495,7 @@ export default function PriceChartPanel() {
 
   return (
     <div className="price-chart">
-      <ChartSection title="Categories" hint="Base price is the cheapest version of that room">
+      <ChartSection icon={CategoryIcon} title="Categories" hint="Base price is the cheapest version of that room">
         {categories.length > 0 && (
           <div className="chart-list">
             {categories.map((c) => (
@@ -593,7 +605,7 @@ export default function PriceChartPanel() {
         </Modal>
       )}
 
-      <ChartSection title="Booking extras" hint="Optional add-ons staff can check off for a guest at booking time">
+      <ChartSection icon={ExtraIcon} title="Booking extras" hint="Optional add-ons staff can check off for a guest at booking time">
         {switchableCharges.length > 0 && (
           <div className="chart-list">
             {switchableCharges.map((c) => (
@@ -635,7 +647,7 @@ export default function PriceChartPanel() {
         </div>
       </ChartSection>
 
-      <ChartSection title="Seasons" hint="Paint festivals and weekends onto the calendar">
+      <ChartSection icon={SeasonIcon} title="Seasons" hint="Paint festivals and weekends onto the calendar">
         {seasons.length > 0 && (
           <div className="chart-list">
             {seasons.map((s) => (

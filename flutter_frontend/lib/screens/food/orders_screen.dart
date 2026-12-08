@@ -248,7 +248,7 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
             : sorted.where((o) => o.matchesSearch(_queueSearchText)).toList();
 
         return [
-          _ToolbarRow(search: _SearchField(
+          _ToolbarRow(search: OrdersSearchField(
                   controller: _queueSearch,
                   hint: 'Order #, room/table, guest, dish…',
                   onChanged: (v) => setState(() => _queueSearchText = v),
@@ -353,12 +353,12 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
     }
 
     final head = <Widget>[
-      _ToolbarRow(search: _SearchField(
+      _ToolbarRow(search: OrdersSearchField(
               controller: _historySearch,
               hint: 'Order #, room/table, guest, dish…',
               onChanged: vm.setHistorySearch,
             ), toggle: OrdersViewToggle(view: state.listView, onChanged: vm.setListView),
-        below: _PeriodChipsRow(
+        below: PeriodChipsRow(
         period: state.historyPeriod,
         from: state.historyCustomFrom,
         to: state.historyCustomTo,
@@ -496,7 +496,7 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
         // right for whichever one is actually showing nothing.
         final onQueueTab = state.tab == OrdersTab.queue;
         final head = <Widget>[
-          _ToolbarRow(search: _SearchField(
+          _ToolbarRow(search: OrdersSearchField(
                   controller: _historySearch,
                   hint: 'Order #, room/table, guest, dish…',
                   onChanged: vm.setHistorySearch,
@@ -587,8 +587,8 @@ class _ToolbarRow extends StatelessWidget {
   final Widget search;
   final Widget toggle;
 
-  /// Period chips (History). Desktop: same row as the search, after the
-  /// toggle. Phone: on their own row underneath, as before.
+  /// Period chips (History). Desktop: same row as the search. Phone: on
+  /// their own row underneath.
   final Widget? below;
 
   const _ToolbarRow({required this.search, required this.toggle, this.below});
@@ -596,29 +596,20 @@ class _ToolbarRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (AppTheme.isDesktop(context)) {
-      // One tidy row: search then the view toggle; History's period chips sit
-      // on a second row underneath.
-      return LayoutBuilder(
-        builder: (context, c) {
-          const toggleW = 84.0;
-          final searchW = (c.maxWidth - toggleW - AppTheme.s12).clamp(220.0, 420.0);
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  SizedBox(width: searchW, child: search),
-                  const SizedBox(width: AppTheme.s12),
-                  SizedBox(width: toggleW, child: toggle),
-                ],
-              ),
-              if (below != null) ...[
-                const SizedBox(height: AppTheme.s8),
-                below!,
-              ],
-            ],
-          );
-        },
+      // One row: search, period chips, view toggle. Wraps if the window can't
+      // hold them.
+      return SizedBox(
+        width: double.infinity,
+        child: Wrap(
+          spacing: AppTheme.s12,
+          runSpacing: AppTheme.s8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            SizedBox(width: 360, child: search),
+            if (below != null) below!,
+            SizedBox(width: 84, child: toggle),
+          ],
+        ),
       );
     }
     final phone = AppTheme.isPhone(context);
@@ -788,22 +779,23 @@ class _TabRow extends StatelessWidget {
 /// income_list_panel.dart) — a circular accent-tinted icon badge, a borderless
 /// field, and a clear (×) button once there is something to clear — rather
 /// than the plain boxed [NeuField] this screen's search used before.
-class _SearchField extends StatefulWidget {
+class OrdersSearchField extends StatefulWidget {
   final TextEditingController controller;
   final String hint;
   final ValueChanged<String> onChanged;
 
-  const _SearchField({
+  const OrdersSearchField({
+    super.key,
     required this.controller,
     required this.hint,
     required this.onChanged,
   });
 
   @override
-  State<_SearchField> createState() => _SearchFieldState();
+  State<OrdersSearchField> createState() => _SearchFieldState();
 }
 
-class _SearchFieldState extends State<_SearchField> {
+class _SearchFieldState extends State<OrdersSearchField> {
   final _focusNode = FocusNode();
 
   @override
@@ -969,7 +961,7 @@ class OrdersViewToggle extends StatelessWidget {
 
     return Align(
       alignment: Alignment.centerRight,
-      // Same 40px height as _SearchField so the two sit level in a row.
+      // Same 40px height as OrdersSearchField so the two sit level in a row.
       child: SizedBox(
         height: 40,
         child: NeuCard(
@@ -993,13 +985,14 @@ class OrdersViewToggle extends StatelessWidget {
 /// History's own period picker — Today, This month, This year, or a custom
 /// range, as always-visible chips, same as OrdersPanel.jsx's own
 /// `order-history__filters` period row — not folded behind a funnel icon.
-class _PeriodChipsRow extends StatelessWidget {
+class PeriodChipsRow extends StatelessWidget {
   final String period;
   final DateTime from;
   final DateTime to;
   final ValueChanged<String> onSelect;
 
-  const _PeriodChipsRow({
+  const PeriodChipsRow({
+    super.key,
     required this.period,
     required this.from,
     required this.to,

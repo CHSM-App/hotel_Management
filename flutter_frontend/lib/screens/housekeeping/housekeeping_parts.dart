@@ -140,9 +140,9 @@ class _FilterDropdownButtonState extends State<FilterDropdownButton> {
     );
   }
 
-  void _open() {
+  void _open(BuildContext button) {
     showNeuFilterSheet(
-      context,
+      button,
       multi: widget.extraOptions != null,
       onReset: () {
         setState(() {
@@ -193,20 +193,22 @@ class _FilterDropdownButtonState extends State<FilterDropdownButton> {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        GestureDetector(
-          onTap: _open,
-          behavior: HitTestBehavior.opaque,
-          child: Container(
-            width: 38,
-            height: 38,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: active ? AppTheme.accent : AppTheme.card,
-              shape: BoxShape.circle,
-              border: Border.all(color: active ? AppTheme.accent : AppTheme.shadowDark, width: 1.3),
-              boxShadow: AppTheme.subtle,
+        Builder(
+          builder: (button) => GestureDetector(
+            onTap: () => _open(button),
+            behavior: HitTestBehavior.opaque,
+            child: Container(
+              width: 38,
+              height: 38,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: active ? AppTheme.accent : AppTheme.card,
+                shape: BoxShape.circle,
+                border: Border.all(color: active ? AppTheme.accent : AppTheme.shadowDark, width: 1.3),
+                boxShadow: AppTheme.subtle,
+              ),
+              child: Icon(Icons.filter_alt_rounded, size: 17, color: active ? Colors.white : AppTheme.accent),
             ),
-            child: Icon(Icons.filter_alt_rounded, size: 17, color: active ? Colors.white : AppTheme.accent),
           ),
         ),
         if (!widget.compact) ...[

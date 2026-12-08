@@ -19,6 +19,7 @@ import '../billing/bill_pdf.dart';
 import '../theme.dart';
 import 'advance_receipt_screen.dart';
 import 'booking_actions.dart';
+import 'form_c.dart';
 import 'id_proof_viewer_screen.dart';
 import 'receipt_download.dart';
 import 'take_booking_screen.dart';
@@ -225,6 +226,17 @@ class _BookingDetailScreenState extends ConsumerState<BookingDetailScreen> {
           '${widget.readOnly ? 'Stay summary' : 'Guest stay'}'
           '${booking?.bookingNumber != null ? ' · ${booking!.bookingNumber}' : ''}',
         ),
+        actions: [
+          if (booking != null && booking.status != 'CANCELLED' && !widget.readOnly)
+            Padding(
+              padding: const EdgeInsets.only(right: AppTheme.s8),
+              child: TextButton.icon(
+                onPressed: () => showFormCDialog(context, booking),
+                icon: const Icon(Icons.public_rounded, size: 18),
+                label: const Text('Form C'),
+              ),
+            ),
+        ],
       ),
       body: SafeArea(
         child: _loading
@@ -334,12 +346,13 @@ class _BookingDetailScreenState extends ConsumerState<BookingDetailScreen> {
                       guest,
                       online,
                       extras,
-                      if (billed) ...[charges, food, services],
+                      services,
+                      if (billed) ...[charges, food],
                     ];
                     final right = <Widget?>[
                       if (!billed) charges,
                       actions,
-                      if (!billed) ...[food, services],
+                      if (!billed) food,
                       bill,
                     ];
 

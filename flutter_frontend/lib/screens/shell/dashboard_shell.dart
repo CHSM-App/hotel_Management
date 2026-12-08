@@ -68,15 +68,10 @@ class _DashboardShellState extends ConsumerState<DashboardShell> {
   final Map<String, bool> _groupToggle = {};
 
   /// Icon-only rail — only meaningful for the permanent rail; the phone
-  /// drawer never collapses (see [Sidebar.onToggleCollapsed]).
-  /// The desk's own choice (button / Ctrl+B); null means "follow the tier":
+  /// drawer never collapses.
+  /// The desk's own choice (menu button / Ctrl+B); null means "follow the tier":
   /// icons only on a tablet or laptop, the full rail from a desktop up.
   bool? _railOverride;
-
-  /// The mouse is over the icon rail: it opens over the content (not pushing
-  /// it) and closes when the pointer leaves. Touch never triggers this, and
-  /// nothing depends on it — the toggle button and Ctrl+B do the same.
-  bool _railHover = false;
 
   bool _railCollapsed(BuildContext context) =>
       _railOverride ?? AppTheme.tier(context).index < Tier.desktop.index;
@@ -248,9 +243,12 @@ class _DashboardShellState extends ConsumerState<DashboardShell> {
                 axis: Axis.vertical,
                 child: _TopBar(
                 title: me == null ? null : _activeTitle(_features(me)),
-                onMenuTap: (me != null && compact)
+                // Phone: opens the drawer. Wider: shrinks or restores the rail.
+                onMenuTap: me == null
+                    ? null
+                    : compact
                     ? () => _scaffoldKey.currentState?.openDrawer()
-                    : null,
+                    : _toggleRail,
                 onToggleFocus: compact ? null : _toggleFocus,
                 lodgeName: me?.lodge.name,
                 aiCredit: (me != null && me.lodge.aiIdScan) ? me.lodge.aiScanRemaining : null,
@@ -287,37 +285,42 @@ class _DashboardShellState extends ConsumerState<DashboardShell> {
                         _Collapse(
                           open: !_focus,
                           axis: Axis.horizontal,
-                          child: MouseRegion(
-                            onEnter: (_) {
-                              if (_railCollapsed(context) && !_railHover) {
-                                setState(() => _railHover = true);
-                              }
-                            },
-                            child: _rail(me, issueCount),
-                          ),
+                          child: _rail(me, issueCount),
                         ),
                       Expanded(
-                        child: _ResponsiveBody(
-                          child: _body(state.isLoading, state.error, me),
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            _ResponsiveBody(
+                              // A closed rail hands the page the whole window.
+                              fill: _railCollapsed(context),
+                              child: _body(state.isLoading, state.error, me),
+                            ),
+                            // The web rail's edge: no line, a soft shadow
+                            // cast onto the page. Drawn here because the page
+                            // background would paint over the rail's own.
+                            if (me != null && !compact && !_focus)
+                              const Positioned(
+                                left: 0,
+                                top: 0,
+                                bottom: 0,
+                                width: 12,
+                                child: IgnorePointer(
+                                  child: DecoratedBox(
+                                    decoration: BoxDecoration(
+                                      gradient: LinearGradient(
+                                        colors: [Color(0x1F16212E), Color(0x0816212E), Color(0x0016212E)],
+                                        stops: [0, 0.45, 1],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
                         ),
                       ),
                     ],
                   ),
-                  if (me != null && !compact && !_focus && _railHover && _railCollapsed(context))
-                    Positioned(
-                      left: 0,
-                      top: 0,
-                      bottom: 0,
-                      width: 240,
-                      child: MouseRegion(
-                        onExit: (_) => setState(() => _railHover = false),
-                        child: Material(
-                          elevation: 8,
-                          color: AppTheme.card,
-                          child: _railSidebar(me, issueCount, _features(me), collapsed: false),
-                        ),
-                      ),
-                    ),
                     ],
                   ),
                 ),
@@ -433,7 +436,6 @@ class _DashboardShellState extends ConsumerState<DashboardShell> {
     // Dates carried over from a report apply to the move they came with only.
     ref.read(reportRangeProvider.notifier).state = null;
     _section = key;
-    _railHover = false;
     // Every section change drops whatever icon is up there right away,
     // unconditionally — relying on the outgoing screen's own dispose() to
     // clear it instead left a stale icon showing on whatever opened next
@@ -462,20 +464,19 @@ class _DashboardShellState extends ConsumerState<DashboardShell> {
     if (features.isEmpty) return const SizedBox.shrink();
     final collapsed = _railCollapsed(context);
     final railWidth = collapsed ? 64.0 : 240.0;
-    // Framer-style: a fast-in, soft-landing curve on the width (only layout
+    // Framer-style: an ease-in-out curve on the width (only layout
     // property animated), while the content cross-fades between the two
     // layouts, each laid out at its own final width and merely revealed by the
     // clip — so labels never squash or overflow mid-animation.
     return AnimatedContainer(
-      duration: AppMotion.of(context, const Duration(milliseconds: 280)),
-      curve: const Cubic(0.22, 1, 0.36, 1),
+      duration: AppMotion.of(context, const Duration(milliseconds: 320)),
+      curve: Curves.easeInOutCubic,
       width: railWidth,
       clipBehavior: Clip.hardEdge,
-      decoration: const BoxDecoration(
-        border: Border(right: BorderSide(color: AppTheme.sidebarBorder)),
-      ),
+      // Container refuses to clip without one.
+      decoration: const BoxDecoration(),
       child: AnimatedSwitcher(
-        duration: AppMotion.of(context, const Duration(milliseconds: 200)),
+        duration: AppMotion.of(context, const Duration(milliseconds: 320)),
         switchInCurve: AppMotion.enter,
         switchOutCurve: AppMotion.leave,
         layoutBuilder: (current, previous) => Stack(
@@ -485,8 +486,8 @@ class _DashboardShellState extends ConsumerState<DashboardShell> {
         child: OverflowBox(
           key: ValueKey(collapsed),
           alignment: Alignment.centerLeft,
-          minWidth: railWidth - 1,
-          maxWidth: railWidth - 1,
+          minWidth: railWidth,
+          maxWidth: railWidth,
           child: _railSidebar(me, issueCount, features),
         ),
       ),
@@ -507,7 +508,6 @@ class _DashboardShellState extends ConsumerState<DashboardShell> {
         ),
         onLogoutTap: () => _confirmSignOut(context),
         collapsed: collapsed ?? _railCollapsed(context),
-        onToggleCollapsed: _toggleRail,
     );
   }
 
@@ -712,7 +712,10 @@ class _Collapse extends StatelessWidget {
 class _ResponsiveBody extends StatelessWidget {
   final Widget child;
 
-  const _ResponsiveBody({required this.child});
+  /// Drops the content-width cap, so no empty margins at the sides.
+  final bool fill;
+
+  const _ResponsiveBody({required this.child, this.fill = false});
 
   @override
   Widget build(BuildContext context) {
@@ -726,7 +729,7 @@ class _ResponsiveBody extends StatelessWidget {
           // centred). A tablet gets the whole pane too: each screen sizes its
           // own columns by that width, so a 768 px tablet shows two card
           // columns rather than one stretched phone column.
-          maxWidth: AppTheme.contentMaxWidth(context),
+          maxWidth: fill ? double.infinity : AppTheme.contentMaxWidth(context),
         ),
         // Pages carry their own 12-16px gutter; +16 lands near the web's 32.
         child: desktop
@@ -925,7 +928,7 @@ class _TopBar extends StatelessWidget {
           children: [
             if (onMenuTap != null)
               IconButton(
-                tooltip: 'Sections',
+                tooltip: AppTheme.isPhone(context) ? 'Sections' : 'Show or hide menu (Ctrl+B)',
                 icon: const Icon(Icons.menu_rounded, color: Colors.white, size: 22),
                 visualDensity: VisualDensity.compact,
                 style: IconButton.styleFrom(

@@ -16,7 +16,7 @@ import 'orders_screen.dart';
 
 /// "Orders & Billing" for the restaurant and the bar in one place, mirroring
 /// OrdersBilling.jsx: one tab row (Open orders / History / Bills / Quotation),
-/// an All | Restaurant | Bar filter, and one Take order button. A side exists
+/// a Restaurant | Bar switch, and one Take order button. A side exists
 /// only if the property has it and the login may work it.
 class FoodBillingScreen extends ConsumerStatefulWidget {
   const FoodBillingScreen({super.key});
@@ -27,7 +27,7 @@ class FoodBillingScreen extends ConsumerStatefulWidget {
 
 class _FoodBillingScreenState extends ConsumerState<FoodBillingScreen> {
   String _tab = 'open';
-  String _side = 'all';
+  String _side = 'restaurant';
 
   @override
   Widget build(BuildContext context) {
@@ -84,24 +84,22 @@ class _FoodBillingScreenState extends ConsumerState<FoodBillingScreen> {
     final takeBar = hasBar && can('bar.take');
     final canTake = tab == 'open' && ((showRest && takeRest) || (showBar && takeBar));
 
-    // Both on screen: one scrolling page, so neither side scrolls on its own.
-    final stacked = showRest && showBar && rest.contains(tab) && bar.contains(tab);
     final Widget? r = !showRest || !rest.contains(tab)
         ? null
         : switch (tab) {
-            'quotation' => QuotationsBody(key: const ValueKey('q-food'), kind: 'FOOD', embedded: stacked),
-            'bills' => BillingScreen(key: const ValueKey('rest-bills'), restaurantOnly: true, issuedOnly: true, embedded: stacked),
+            'quotation' => QuotationsBody(key: const ValueKey('q-food'), kind: 'FOOD'),
+            'bills' => BillingScreen(key: const ValueKey('rest-bills'), restaurantOnly: true, issuedOnly: true),
             _ => canOrders
-                ? OrdersScreen(hideTabs: true, hideTake: true, embedded: stacked)
-                : BillingScreen(key: const ValueKey('rest-to-bill'), restaurantOnly: true, embedded: stacked),
+                ? OrdersScreen(hideTabs: true, hideTake: true)
+                : BillingScreen(key: const ValueKey('rest-to-bill'), restaurantOnly: true),
           };
     final Widget? b = !showBar || !bar.contains(tab)
         ? null
         : switch (tab) {
-            'quotation' => QuotationsBody(key: const ValueKey('q-bar'), kind: 'BAR', embedded: stacked),
-            'bills' => BarHistoryPanel(key: const ValueKey('bar-bills'), bills: true, embedded: stacked),
-            'history' => BarHistoryPanel(key: const ValueKey('bar-history'), bills: false, embedded: stacked),
-            _ => BarOrdersPanel(hideTake: true, embedded: stacked),
+            'quotation' => QuotationsBody(key: const ValueKey('q-bar'), kind: 'BAR'),
+            'bills' => BarHistoryPanel(key: const ValueKey('bar-bills'), bills: true),
+            'history' => BarHistoryPanel(key: const ValueKey('bar-history'), bills: false),
+            _ => BarOrdersPanel(hideTake: true),
           };
 
     final strip = PillTabs(
@@ -122,7 +120,6 @@ class _FoodBillingScreenState extends ConsumerState<FoodBillingScreen> {
                 selectedForegroundColor: Colors.white,
               ),
               segments: const [
-                ButtonSegment(value: 'all', label: Text('All')),
                 ButtonSegment(value: 'restaurant', label: Text('Restaurant')),
                 ButtonSegment(value: 'bar', label: Text('Bar')),
               ],
@@ -151,7 +148,7 @@ class _FoodBillingScreenState extends ConsumerState<FoodBillingScreen> {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              if (stacked) _Stacked(restaurant: r!, bar: b!) else r ?? b ?? const SizedBox.shrink(),
+              r ?? b ?? const SizedBox.shrink(),
               if (canTake)
                 Positioned(
                   right: AppTheme.s16,
@@ -191,33 +188,4 @@ class _FoodBillingScreenState extends ConsumerState<FoodBillingScreen> {
     }
     if (takeBar) ref.read(barViewModelProvider.notifier).loadOrders(silent: true);
   }
-}
-
-/// "All": the restaurant first, then the bar below it, as one page (like web).
-class _Stacked extends StatelessWidget {
-  final Widget restaurant;
-  final Widget bar;
-
-  const _Stacked({required this.restaurant, required this.bar});
-
-  Widget _heading(BuildContext context, String label) => Padding(
-    padding: EdgeInsets.fromLTRB(AppTheme.gutter(context), AppTheme.s12, AppTheme.gutter(context), 0),
-    child: Text(label, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16, color: AppTheme.heading)),
-  );
-
-  @override
-  Widget build(BuildContext context) => SingleChildScrollView(
-    // Room to scroll the last card clear of the Take order button.
-    padding: const EdgeInsets.only(bottom: 96),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _heading(context, 'Restaurant'),
-        restaurant,
-        const Divider(height: 32),
-        _heading(context, 'Bar'),
-        bar,
-      ],
-    ),
-  );
 }

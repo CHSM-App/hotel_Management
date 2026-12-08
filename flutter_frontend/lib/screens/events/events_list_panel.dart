@@ -91,8 +91,8 @@ class _EventsListPanelState extends ConsumerState<EventsListPanel> {
 
   /// Date shortcuts and the status cut, in one bottom sheet behind the
   /// funnel icon. Picking either applies it and closes the sheet.
-  Future<void> _openFilter() => showNeuFilterSheet(
-    context,
+  Future<void> _openFilter(BuildContext button) => showNeuFilterSheet(
+    button,
     multi: true,
     (close) => NeuFilterPanel(
       title: 'DATE',
@@ -413,7 +413,7 @@ class _EventDateField extends StatelessWidget {
 class _StatusFilterButton extends StatelessWidget {
   final String selected;
   final bool open;
-  final VoidCallback onTap;
+  final ValueChanged<BuildContext> onTap;
 
   const _StatusFilterButton({required this.selected, required this.open, required this.onTap});
 
@@ -421,7 +421,7 @@ class _StatusFilterButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final on = selected.isNotEmpty || open;
     return GestureDetector(
-      onTap: onTap,
+      onTap: () => onTap(context),
       child: Container(
         width: 40,
         height: 40,

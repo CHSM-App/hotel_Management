@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../domain/models/credit.dart';
 import '../../presentation/providers/view_model_provider.dart';
 import '../../presentation/view_models/credit_viewmodel.dart';
+import '../../widgets/compact_date_picker.dart';
 import '../../widgets/format.dart';
 import '../../widgets/neu.dart';
 import '../theme.dart';
@@ -1206,7 +1207,7 @@ class _RegisterViewState extends ConsumerState<_RegisterView> {
   }
 
   Future<void> _pick(bool from) async {
-    final picked = await showDatePicker(
+    final picked = await showAppDatePicker(
       context: context,
       initialDate: from ? _from : _to,
       firstDate: DateTime(2020),

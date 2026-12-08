@@ -41,10 +41,10 @@ class RoomsUsecase {
   Future<void> deleteCategory(int id) => repository.deleteCategory(id);
 
   Future<List<SwitchableChargeListing>> switchableCharges() => repository.switchableCharges();
-  Future<void> createSwitchableCharge({required String name, required num chargePerNight, int? hiddenWhenChargeId}) =>
-      repository.createSwitchableCharge(name: name, chargePerNight: chargePerNight, hiddenWhenChargeId: hiddenWhenChargeId);
-  Future<void> updateSwitchableCharge(int id, {required String name, required num chargePerNight, int? hiddenWhenChargeId}) =>
-      repository.updateSwitchableCharge(id, name: name, chargePerNight: chargePerNight, hiddenWhenChargeId: hiddenWhenChargeId);
+  Future<void> createSwitchableCharge({required String name, required num chargePerNight, required bool isCounter, int? hiddenWhenChargeId}) =>
+      repository.createSwitchableCharge(name: name, chargePerNight: chargePerNight, isCounter: isCounter, hiddenWhenChargeId: hiddenWhenChargeId);
+  Future<void> updateSwitchableCharge(int id, {required String name, required num chargePerNight, required bool isCounter, int? hiddenWhenChargeId}) =>
+      repository.updateSwitchableCharge(id, name: name, chargePerNight: chargePerNight, isCounter: isCounter, hiddenWhenChargeId: hiddenWhenChargeId);
   Future<void> setSwitchableChargeActive(int id, bool isActive) =>
       repository.setSwitchableChargeActive(id, isActive);
   Future<void> deleteSwitchableCharge(int id) => repository.deleteSwitchableCharge(id);

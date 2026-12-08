@@ -12,6 +12,10 @@ import '../../widgets/neu.dart';
 import '../../widgets/photo_source_sheet.dart';
 import '../rooms/room_form_pieces.dart';
 import '../theme.dart';
+import 'menu_panel.dart' show showDishPhoto, showSectionForm;
+
+// The section dropdown's last row — not a section id, opens the New section dialog.
+const _kAddSection = 'add-section';
 
 const _kFoodTypes = [
   ('VEG', 'Veg'),
@@ -38,14 +42,12 @@ class _PortionRow {
 /// system rather than two different form languages.
 Future<void> showMenuItemFormPage(
   BuildContext context, {
-  required List<MenuSection> sections,
   MenuItem? item,
   int? defaultCategoryId,
 }) {
   return Navigator.of(context).push(
     MaterialPageRoute(
       builder: (_) => MenuItemFormPage(
-        sections: sections,
         item: item,
         defaultCategoryId: defaultCategoryId,
       ),
@@ -54,11 +56,10 @@ Future<void> showMenuItemFormPage(
 }
 
 class MenuItemFormPage extends ConsumerStatefulWidget {
-  final List<MenuSection> sections;
   final MenuItem? item;
   final int? defaultCategoryId;
 
-  const MenuItemFormPage({super.key, required this.sections, this.item, this.defaultCategoryId});
+  const MenuItemFormPage({super.key, this.item, this.defaultCategoryId});
 
   @override
   ConsumerState<MenuItemFormPage> createState() => _MenuItemFormPageState();
@@ -108,64 +109,32 @@ class _MenuItemFormPageState extends ConsumerState<MenuItemFormPage> {
     super.dispose();
   }
 
+  Future<void> _addSection() async {
+    Set<int> ids() => {for (final s in ref.read(menuViewModelProvider).sections) s.id};
+    final before = ids();
+    await showSectionForm(context, ref);
+    if (!mounted) return;
+    final added = ids().difference(before);
+    if (added.isNotEmpty) setState(() => _categoryId = added.first);
+  }
+
   @override
   Widget build(BuildContext context) {
     final submitting = ref.watch(menuViewModelProvider).submitting;
+    final sections = ref.watch(menuViewModelProvider).sections;
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(
-          _editing ? 'Edit dish' : 'Add a dish',
-          overflow: TextOverflow.ellipsis,
-          maxLines: 1,
-        ),
-      ),
-      body: SafeArea(
-        child: Align(
-          alignment: Alignment.topCenter,
-          child: ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: AppTheme.formMaxWidth(context)),
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(AppTheme.s12, AppTheme.s12, AppTheme.s12, AppTheme.s16),
-              children: [
-                if (_error != null) ...[
-                  Container(
-                    padding: const EdgeInsets.all(AppTheme.s12),
-                    decoration: BoxDecoration(
-                      color: AppTheme.danger.withValues(alpha: 0.08),
-                      borderRadius: BorderRadius.circular(AppTheme.rSmall),
-                    ),
-                    child: Row(
-                      children: [
-                        const Icon(Icons.error_outline, color: AppTheme.danger, size: 18),
-                        const SizedBox(width: AppTheme.s8),
-                        Expanded(
-                          child: Text(_error!, style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: AppTheme.danger)),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: AppTheme.s12),
-                ],
-
-                NeuCard(
-                  radius: AppTheme.rLarge,
-                  shadow: AppTheme.elevated,
-                  padding: const EdgeInsets.all(AppTheme.s16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
+    final details = <Widget>[
                       const SectionLabel('Section & name', number: 1, icon: Icons.category_rounded),
                       const SizedBox(height: AppTheme.s12),
                       const RequiredLabel('Section'),
                       const SizedBox(height: AppTheme.s8),
                       OptionDropdown(
-                        values: [for (final s in widget.sections) '${s.id}'],
-                        labels: {for (final s in widget.sections) '${s.id}': s.name},
-                        selected: widget.sections.any((s) => s.id == _categoryId) ? '$_categoryId' : null,
+                        values: [for (final s in sections) '${s.id}', _kAddSection],
+                        labels: {for (final s in sections) '${s.id}': s.name, _kAddSection: '+ Add section'},
+                        selected: sections.any((s) => s.id == _categoryId) ? '$_categoryId' : null,
                         hint: 'Choose a section',
                         hasError: _categoryError != null,
-                        onSelect: (v) => setState(() => _categoryId = int.parse(v)),
+                        onSelect: (v) => v == _kAddSection ? _addSection() : setState(() => _categoryId = int.parse(v)),
                       ),
                       if (_categoryError != null) ...[
                         const SizedBox(height: AppTheme.s4),
@@ -202,7 +171,7 @@ class _MenuItemFormPageState extends ConsumerState<MenuItemFormPage> {
                         ],
                       ),
 
-                      const SectionDivider(),
+      const SectionDivider(),
                       const SectionLabel('Description & photo', number: 2, icon: Icons.photo_camera_rounded),
                       const SizedBox(height: AppTheme.s12),
                       NeuField(
@@ -216,8 +185,8 @@ class _MenuItemFormPageState extends ConsumerState<MenuItemFormPage> {
                       Text('Photo', style: AppTheme.fieldLabel(context)),
                       const SizedBox(height: AppTheme.s8),
                       _photoPicker(),
-
-                      const SectionDivider(),
+    ];
+    final pricing = <Widget>[
                       Row(
                         children: [
                           const Expanded(
@@ -305,17 +274,89 @@ class _MenuItemFormPageState extends ConsumerState<MenuItemFormPage> {
                           onChanged: (v) => setState(() => _trackStock = v),
                         ),
                       ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: AppTheme.s16),
-                _Footer(
-                  submitting: submitting,
-                  onCancel: () => Navigator.of(context).pop(),
-                  onSubmit: _submit,
-                  editing: _editing,
-                ),
-              ],
+    ];
+
+    Widget card(List<Widget> children) => NeuCard(
+      radius: AppTheme.rLarge,
+      shadow: AppTheme.elevated,
+      padding: const EdgeInsets.all(AppTheme.s16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: children,
+      ),
+    );
+
+    // Desktop: two cards side by side. Phone and narrow windows: one card.
+    final wide = MediaQuery.sizeOf(context).width >= 900;
+    final maxWidth = wide ? 1100.0 : AppTheme.formMaxWidth(context);
+
+    final footer = _Footer(
+      submitting: submitting,
+      onCancel: () => Navigator.of(context).pop(),
+      onSubmit: _submit,
+      editing: _editing,
+    );
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(
+          _editing ? 'Edit dish' : 'Add a dish',
+          overflow: TextOverflow.ellipsis,
+          maxLines: 1,
+        ),
+      ),
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(AppTheme.s12),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: maxWidth),
+              child: Column(
+                children: [
+                  if (_error != null) ...[
+                    Container(
+                      padding: const EdgeInsets.all(AppTheme.s12),
+                      decoration: BoxDecoration(
+                        color: AppTheme.danger.withValues(alpha: 0.08),
+                        borderRadius: BorderRadius.circular(AppTheme.rSmall),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.error_outline, color: AppTheme.danger, size: 18),
+                          const SizedBox(width: AppTheme.s8),
+                          Expanded(
+                            child: Text(_error!, style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: AppTheme.danger)),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: AppTheme.s12),
+                  ],
+                  if (wide)
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(child: card(details)),
+                        const SizedBox(width: AppTheme.s16),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              card(pricing),
+                              const SizedBox(height: AppTheme.s16),
+                              footer,
+                            ],
+                          ),
+                        ),
+                      ],
+                    )
+                  else ...[
+                    card([...details, const SectionDivider(), ...pricing]),
+                    const SizedBox(height: AppTheme.s16),
+                    footer,
+                  ],
+                ],
+              ),
             ),
           ),
         ),
@@ -337,15 +378,26 @@ class _MenuItemFormPageState extends ConsumerState<MenuItemFormPage> {
       runSpacing: AppTheme.s8,
       children: [
         if (preview != null)
-          PhotoThumb(
-            imageProvider: preview,
-            onRemove: () => setState(() {
-              if (_newPhoto != null) {
-                _newPhoto = null;
-              } else {
-                _removeImage = true;
-              }
-            }),
+          // Tap to view large; the thumb's own × still removes it.
+          MouseRegion(
+            cursor: SystemMouseCursors.zoomIn,
+            child: GestureDetector(
+              onTap: () => showDishPhoto(
+                context,
+                _name.text.trim().isEmpty ? 'Dish photo' : _name.text.trim(),
+                preview!,
+              ),
+              child: PhotoThumb(
+                imageProvider: preview,
+                onRemove: () => setState(() {
+                  if (_newPhoto != null) {
+                    _newPhoto = null;
+                  } else {
+                    _removeImage = true;
+                  }
+                }),
+              ),
+            ),
           )
         else
           AddPhotoTile(onTap: _pickPhoto),

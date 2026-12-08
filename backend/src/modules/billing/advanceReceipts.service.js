@@ -165,6 +165,10 @@ function mapReceipt(row) {
   const live = row.status === 'ISSUED' && row.subject_status !== 'CANCELLED' && row.subject_total != null;
   const stayTotal = live ? Math.round(Number(row.subject_total)) : Number(row.stay_total);
   const roundOff = live ? round2(stayTotal - Number(row.subject_total)) : Number(row.round_off ?? 0);
+  // Services the desk put on the room bill and has not billed yet: the guest
+  // owes these on top of the stay.
+  const settled = row.subject_status === 'CANCELLED' || row.subject_invoiced;
+  const servicesTotal = live && !settled ? Number(row.services_total ?? 0) : 0;
   return {
     id: row.id,
     bookingId: row.booking_id ?? null,
@@ -207,10 +211,8 @@ function mapReceipt(row) {
     // tax invoice is what actually collects whatever the advance didn't
     // cover, so a receipt sitting beside an ISSUED invoice is not a debt,
     // it is a payment the bill already accounted for.
-    balanceDue:
-      row.subject_status === 'CANCELLED' || row.subject_invoiced
-        ? 0
-        : Math.max(0, round2(stayTotal - amountReceived)),
+    servicesTotal,
+    balanceDue: settled ? 0 : Math.max(0, round2(stayTotal + servicesTotal - amountReceived)),
     paymentMethod: row.payment_method,
     paymentReference: row.payment_reference ?? null,
     // Every way this advance was handed over. A receipt taken before split
@@ -335,6 +337,9 @@ const RECEIPT_SELECT = `
            SELECT 1 FROM dbo.invoices i
            WHERE i.status = 'ISSUED' AND (i.booking_id = b.id OR i.event_booking_id = eb.id)
          ) THEN 1 ELSE 0 END AS subject_invoiced,
+         (SELECT SUM(su.line_total) FROM dbo.service_usages su
+           WHERE su.booking_id = b.id AND su.lodge_id = b.lodge_id AND su.status = 'COMPLETED'
+             AND su.on_room_bill = 1 AND su.invoice_id IS NULL) AS services_total,
          ${LODGE_COLUMNS}
   FROM dbo.advance_receipts ar
   -- LEFT on both parents: a receipt is against a stay or against a function.

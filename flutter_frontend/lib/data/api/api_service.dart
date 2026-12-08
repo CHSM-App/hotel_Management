@@ -462,6 +462,18 @@ class ApiService {
         .toList();
   }
 
+  /// Form C particulars of a stay's foreign guests.
+  Future<List<Map<String, dynamic>>> formC(int bookingId) async {
+    final res = await _dio.get('/formc/bookings/$bookingId');
+    return (_map(res.data)['guests'] as List? ?? []).cast<Map<String, dynamic>>();
+  }
+
+  /// Replaces them with [guests] (an empty list clears them).
+  Future<List<Map<String, dynamic>>> saveFormC(int bookingId, List<Map<String, dynamic>> guests) async {
+    final res = await _dio.put('/formc/bookings/$bookingId', data: {'guests': guests});
+    return (_map(res.data)['guests'] as List? ?? []).cast<Map<String, dynamic>>();
+  }
+
   /// Take a booking. Multipart, for the reason in the class comment.
   Future<Booking> createBooking(FormData form, {String? idempotencyKey}) async {
     final res = await _dio.post('/bookings', data: form, options: _keyed(idempotencyKey));
@@ -1517,6 +1529,7 @@ class ApiService {
   Future<void> createSwitchableCharge({
     required String name,
     required num chargePerNight,
+    required bool isCounter,
     int? hiddenWhenChargeId,
   }) async {
     await _dio.post(
@@ -1524,6 +1537,7 @@ class ApiService {
       data: {
         'name': name,
         'chargePerNight': chargePerNight,
+        'isCounter': isCounter,
         'hiddenWhenChargeId': hiddenWhenChargeId,
       },
     );
@@ -1533,6 +1547,7 @@ class ApiService {
     int id, {
     required String name,
     required num chargePerNight,
+    required bool isCounter,
     int? hiddenWhenChargeId,
   }) async {
     await _dio.patch(
@@ -1541,6 +1556,7 @@ class ApiService {
       data: {
         'name': name,
         'chargePerNight': chargePerNight,
+        'isCounter': isCounter,
         'hiddenWhenChargeId': hiddenWhenChargeId,
       },
     );

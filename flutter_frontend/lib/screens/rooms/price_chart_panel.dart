@@ -96,7 +96,9 @@ class _Section extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return NeuCard(
-      radius: AppTheme.rLarge,
+      radius: 16,
+      borderColor: AppTheme.sidebarBorder,
+      shadow: AppTheme.raised,
       padding: const EdgeInsets.all(AppTheme.s12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -104,25 +106,14 @@ class _Section extends StatelessWidget {
           Row(
             children: [
               Container(
-                width: 28,
-                height: 28,
+                width: 34,
+                height: 34,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  gradient: const LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [AppTheme.accent, Color(0xFF10499A)],
-                  ),
+                  color: AppTheme.sidebarBrand,
                   borderRadius: BorderRadius.circular(AppTheme.rSmall),
-                  boxShadow: const [
-                    BoxShadow(
-                      color: Color(0x2A1457AD),
-                      offset: Offset(0, 2),
-                      blurRadius: 5,
-                    ),
-                  ],
                 ),
-                child: Icon(icon, size: 14, color: Colors.white),
+                child: Icon(icon, size: 18, color: Colors.white),
               ),
               const SizedBox(width: AppTheme.s8),
               Expanded(
@@ -156,52 +147,53 @@ class _Section extends StatelessWidget {
   }
 }
 
-/// A compact, card-styled item row — an icon badge, a name (with an
-/// "Inactive" pill when relevant) and an optional subtitle on the left, the
-/// value on the right, and edit/delete tucked into one overflow menu instead
-/// of two separate icon buttons crowding the row.
+/// A flat list row, as on web: name (and optional subtitle) on the left, the
+/// value then edit/delete buttons on the right, a hairline between rows.
 class _Row extends StatelessWidget {
-  final IconData icon;
   final String name;
   final String? subtitle;
   final bool? isActive;
   final String value;
+  final bool isLast;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
 
   const _Row({
-    required this.icon,
     required this.name,
     this.subtitle,
     this.isActive,
     required this.value,
+    required this.isLast,
     required this.onEdit,
     required this.onDelete,
   });
 
+  Widget _action(String label, IconData icon, Color color, VoidCallback onTap) {
+    return Padding(
+      padding: const EdgeInsets.only(left: 8),
+      child: IconButton(
+        tooltip: '$label $name',
+        onPressed: onTap,
+        icon: Icon(icon, size: 18, color: color),
+        padding: EdgeInsets.zero,
+        constraints: const BoxConstraints.tightFor(width: 34, height: 34),
+        style: IconButton.styleFrom(
+          backgroundColor: AppTheme.bg,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Container(
-      margin: const EdgeInsets.only(bottom: 6),
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      padding: const EdgeInsets.symmetric(vertical: 8),
       decoration: BoxDecoration(
-        color: AppTheme.bg,
-        borderRadius: BorderRadius.circular(AppTheme.rSmall),
-        border: Border.all(color: AppTheme.border),
+        border: isLast ? null : const Border(bottom: BorderSide(color: AppTheme.sidebarBorder)),
       ),
       child: Row(
         children: [
-          Container(
-            width: 26,
-            height: 26,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: AppTheme.accent.withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(AppTheme.rSmall - 2),
-            ),
-            child: Icon(icon, size: 13, color: AppTheme.accent),
-          ),
-          const SizedBox(width: 8),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -212,9 +204,7 @@ class _Row extends StatelessWidget {
                     Flexible(
                       child: Text(
                         name,
-                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                              fontSize: 13,
-                            ),
+                        style: const TextStyle(color: AppTheme.heading, fontWeight: FontWeight.w500, fontSize: 14),
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
@@ -234,22 +224,26 @@ class _Row extends StatelessWidget {
                 if (subtitle != null)
                   Text(
                     subtitle!,
-                    style: const TextStyle(color: AppTheme.muted, fontSize: 11),
+                    style: const TextStyle(color: AppTheme.muted, fontSize: 12),
                     overflow: TextOverflow.ellipsis,
                   ),
               ],
             ),
           ),
-          const SizedBox(width: 6),
-          Text(
-            value,
-            style: const TextStyle(
-              color: AppTheme.heading,
-              fontWeight: FontWeight.w600,
-              fontSize: 12,
+          const SizedBox(width: 8),
+          // Capped, not Flexible: a flex child takes half the row and leaves the
+          // buttons ending at a different x on every line.
+          ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.35),
+            child: Text(
+              value,
+              textAlign: TextAlign.end,
+              style: const TextStyle(color: AppTheme.sidebarBrandInk, fontWeight: FontWeight.w600, fontSize: 14),
             ),
           ),
-          NeuRowMenu(onEdit: onEdit, onDelete: onDelete),
+          const SizedBox(width: 4),
+          _action('Edit', Icons.edit_outlined, AppTheme.focus, onEdit),
+          _action('Delete', Icons.delete_outline_rounded, AppTheme.danger, onDelete),
         ],
       ),
     );
@@ -268,25 +262,26 @@ class _AddToggleRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
+    return Align(
+      alignment: Alignment.centerRight,
+      child: InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(AppTheme.rSmall),
       child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 8),
-        alignment: Alignment.center,
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
         decoration: BoxDecoration(
-          color: AppTheme.accent.withValues(alpha: 0.06),
+          color: AppTheme.cta,
           borderRadius: BorderRadius.circular(AppTheme.rSmall),
-          border: Border.all(color: AppTheme.accent.withValues(alpha: 0.3)),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.add, size: 16, color: AppTheme.accent),
+            const Icon(Icons.add, size: 16, color: AppTheme.ctaInk),
             const SizedBox(width: 6),
-            Text(label, style: const TextStyle(color: AppTheme.accent, fontWeight: FontWeight.w600, fontSize: 13)),
+            Text(label, style: const TextStyle(color: AppTheme.ctaInk, fontWeight: FontWeight.w600, fontSize: 13)),
           ],
         ),
+      ),
       ),
     );
   }
@@ -580,15 +575,15 @@ class _CategoriesSectionState extends ConsumerState<_CategoriesSection> {
       children: [
         for (final c in widget.categories)
           _Row(
-            icon: Icons.category_outlined,
+            isLast: c == widget.categories.last,
             name: c.name,
             isActive: c.isActive,
-            value: formatPrice(c.basePrice),
+            value: '${formatPrice(c.basePrice)}${c.isDormitory ? '/bed/night' : '/night'}',
             onEdit: () => _open(c),
             onDelete: () => _delete(c),
           ),
         const SizedBox(height: AppTheme.s8),
-        _AddToggleRow(label: 'Add category', onTap: _open),
+        _AddToggleRow(label: 'Add New Category', onTap: _open),
       ],
     );
   }
@@ -610,6 +605,7 @@ class _ChargesSectionState extends ConsumerState<_ChargesSection> {
   final _error = ValueNotifier<String?>(null);
   int? _editingId;
   int? _hiddenWhenChargeId;
+  bool _isCounter = false;
 
   @override
   void dispose() {
@@ -624,6 +620,7 @@ class _ChargesSectionState extends ConsumerState<_ChargesSection> {
     _name.text = c?.name ?? '';
     _amount.text = c != null ? '${c.chargePerNight}' : '';
     _hiddenWhenChargeId = c?.hiddenWhenChargeId;
+    _isCounter = c?.isCounter ?? false;
     _error.value = null;
     await showAppDialog<void>(context, builder: _form);
     _editingId = null;
@@ -645,6 +642,7 @@ class _ChargesSectionState extends ConsumerState<_ChargesSection> {
       id: _editingId,
       name: _name.text.trim(),
       chargePerNight: amount,
+      isCounter: _isCounter,
       hiddenWhenChargeId: _hiddenWhenChargeId,
     );
     if (ok) {
@@ -697,6 +695,18 @@ class _ChargesSectionState extends ConsumerState<_ChargesSection> {
             keyboardType: TextInputType.number,
           ),
         ),
+        StatefulBuilder(
+          builder: (context, setD) => SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Charge per unit', style: TextStyle(fontSize: 14)),
+            subtitle: const Text(
+              'Turn on if a guest can take more than one (like extra beds); the amount is multiplied by the quantity entered at booking.',
+              style: TextStyle(color: AppTheme.muted, fontSize: 12),
+            ),
+            value: _isCounter,
+            onChanged: (v) => setD(() => _isCounter = v),
+          ),
+        ),
         if (hideChoices.isNotEmpty)
           StatefulBuilder(
             builder: (context, setD) => Column(
@@ -745,15 +755,15 @@ class _ChargesSectionState extends ConsumerState<_ChargesSection> {
       children: [
         for (final c in widget.charges)
           _Row(
-            icon: Icons.local_offer_outlined,
+            isLast: c == widget.charges.last,
             name: c.name,
             isActive: c.isActive,
-            value: '${formatPrice(c.chargePerNight)}/night${_hiddenNote(c)}',
+            value: '${formatPrice(c.chargePerNight)}${c.isCounter ? ' per unit/night' : '/night'}${_hiddenNote(c)}',
             onEdit: () => _open(c),
             onDelete: () => _delete(c),
           ),
         const SizedBox(height: AppTheme.s8),
-        _AddToggleRow(label: 'Add extra', onTap: _open),
+        _AddToggleRow(label: 'Add New Extra', onTap: _open),
       ],
     );
   }
@@ -932,7 +942,7 @@ class _SeasonsSectionState extends ConsumerState<_SeasonsSection> {
       children: [
         for (final s in widget.seasons)
           _Row(
-            icon: Icons.calendar_month_outlined,
+            isLast: s == widget.seasons.last,
             name: s.name,
             subtitle: '${s.startDate} → ${s.endDate}',
             value: '${s.adjustmentPercent > 0 ? '+' : ''}${s.adjustmentPercent}%',
@@ -940,7 +950,7 @@ class _SeasonsSectionState extends ConsumerState<_SeasonsSection> {
             onDelete: () => _delete(s),
           ),
         const SizedBox(height: AppTheme.s8),
-        _AddToggleRow(label: 'Add season', onTap: _open),
+        _AddToggleRow(label: 'Add New Season', onTap: _open),
       ],
     );
   }

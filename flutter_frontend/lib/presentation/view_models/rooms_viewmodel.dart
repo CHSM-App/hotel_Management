@@ -246,15 +246,16 @@ class RoomsViewModel extends StateNotifier<RoomsState> {
     int? id,
     required String name,
     required num chargePerNight,
+    required bool isCounter,
     int? hiddenWhenChargeId,
   }) async {
     if (state.submitting) return false;
     state = state.copyWith(submitting: true, clearError: true);
     try {
       if (id != null) {
-        await usecase.updateSwitchableCharge(id, name: name, chargePerNight: chargePerNight, hiddenWhenChargeId: hiddenWhenChargeId);
+        await usecase.updateSwitchableCharge(id, name: name, chargePerNight: chargePerNight, isCounter: isCounter, hiddenWhenChargeId: hiddenWhenChargeId);
       } else {
-        await usecase.createSwitchableCharge(name: name, chargePerNight: chargePerNight, hiddenWhenChargeId: hiddenWhenChargeId);
+        await usecase.createSwitchableCharge(name: name, chargePerNight: chargePerNight, isCounter: isCounter, hiddenWhenChargeId: hiddenWhenChargeId);
       }
       state = state.copyWith(submitting: false);
       await loadAll();

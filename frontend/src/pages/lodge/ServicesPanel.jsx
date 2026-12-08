@@ -334,6 +334,8 @@ export default function ServicesPanel({ lodge, canBill = false, canReadBills = f
   // The usage table's own cuts: free-text and the status chips above it.
   const [usageSearch, setUsageSearch] = useState('');
   const [usageStatus, setUsageStatus] = useState('ALL');
+  const [usageFrom, setUsageFrom] = useState('');
+  const [usageTo, setUsageTo] = useState('');
   // No column sorted until a heading is clicked — the list opens in the
   // order the server sent it. Clicking the sorted heading again turns it
   // round, the same as the bills table.
@@ -538,11 +540,20 @@ export default function ServicesPanel({ lodge, canBill = false, canReadBills = f
   // Search runs across who it's for, not just what was used — a desk looking
   // a use up usually has the guest or the room in hand, not the service name.
   const usageQuery = usageSearch.trim().toLowerCase();
+  // Started-on range, both ends included, in the desk's local date.
+  // ponytail: filters the loaded list (server sends 200 at most); pass from/to
+  // to /lodge-services/usages if older dates must be reachable.
+  const inUsageRange = (u) => {
+    if (!usageFrom && !usageTo) return true;
+    const day = new Date(u.startedAt).toLocaleDateString('en-CA'); // YYYY-MM-DD
+    return (!usageFrom || day >= usageFrom) && (!usageTo || day <= usageTo);
+  };
   const matchesUsageSearch = (u) =>
-    !usageQuery ||
-    [u.serviceName, u.guestName, u.roomNumber, u.guestPhone]
-      .filter(Boolean)
-      .some((v) => String(v).toLowerCase().includes(usageQuery));
+    inUsageRange(u) &&
+    (!usageQuery ||
+      [u.serviceName, u.guestName, u.roomNumber, u.guestPhone]
+        .filter(Boolean)
+        .some((v) => String(v).toLowerCase().includes(usageQuery)));
   const usageCounts = {
     ALL: (usages ?? []).filter(matchesUsageSearch).length,
     ...Object.fromEntries(
@@ -567,10 +578,12 @@ export default function ServicesPanel({ lodge, canBill = false, canReadBills = f
             : String(x).localeCompare(String(y), undefined, { numeric: true, sensitivity: 'base' });
         return order * usageSort.dir;
       });
-  const usageFiltered = Boolean(usageQuery) || usageStatus !== 'ALL';
+  const usageFiltered = Boolean(usageQuery || usageFrom || usageTo) || usageStatus !== 'ALL';
   const clearUsageFilters = () => {
     setUsageSearch('');
     setUsageStatus('ALL');
+    setUsageFrom('');
+    setUsageTo('');
   };
   // Says on the document itself which cut of the list it is — "All" read
   // alone could mean the filters were never touched or that a desk cleared
@@ -578,7 +591,7 @@ export default function ServicesPanel({ lodge, canBill = false, canReadBills = f
   // narrows the screen.
   const usageScopeLabel = `${
     usageStatus === 'ALL' ? 'All' : USAGE_STATUS_FILTERS.find((f) => f.key === usageStatus)?.label || usageStatus
-  }${usageQuery ? ` · search "${usageSearch.trim()}"` : ''}`;
+  }${usageQuery ? ` · search "${usageSearch.trim()}"` : ''}${usageFrom ? ` · from ${usageFrom}` : ''}${usageTo ? ` · to ${usageTo}` : ''}`;
 
   return (
     <div className="tables-panel">
@@ -788,6 +801,15 @@ export default function ServicesPanel({ lodge, canBill = false, canReadBills = f
                       ×
                     </button>
                   )}
+                </div>
+                <div className="billing-panel__bill-range">
+                  <div className="field">
+                    <input type="date" aria-label="Service used from" value={usageFrom} max={usageTo || undefined} onChange={(e) => setUsageFrom(e.target.value)} />
+                  </div>
+                  <span className="billing-panel__bill-range-dash" aria-hidden="true">–</span>
+                  <div className="field">
+                    <input type="date" aria-label="Service used up to" value={usageTo} min={usageFrom || undefined} onChange={(e) => setUsageTo(e.target.value)} />
+                  </div>
                 </div>
                 {/* In use is the active cut; Completed and Cancelled are the
                     history a desk checks back against once the guest has

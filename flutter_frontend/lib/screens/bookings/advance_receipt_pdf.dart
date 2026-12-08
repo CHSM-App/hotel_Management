@@ -466,6 +466,7 @@ class AdvanceReceiptPdf {
                   _moneyRow(g, 'Sub Total', _round2(r.stayTotal - r.roundOff)),
                 if (r.roundOff != 0) _moneyRow(g, 'Round off', r.roundOff),
                 _moneyRow(g, 'Stay Total', r.stayTotal, rule: true),
+                if (r.servicesTotal > 0) _moneyRow(g, 'Services used', r.servicesTotal),
                 _moneyRow(g, 'Less: Advance Received', r.amountReceived),
                 _moneyRow(g, 'BALANCE DUE', r.balanceDue, strong: true, rule: true),
               ],

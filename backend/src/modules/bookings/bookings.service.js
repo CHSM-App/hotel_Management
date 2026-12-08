@@ -2094,6 +2094,39 @@ async function getBooking(lodgeId, bookingId) {
   });
 }
 
+// Why a room can't take a new arrival: someone is still checked in there.
+// Returns null when it is free. A dormitory bed only clashes with the same bed
+// or a whole-room buyout.
+async function occupiedRoomMessage(pool, lodgeId, roomId, roomNumber, bedIds, excludeBookingId = 0) {
+  const beds = bedIds.map(Number).join(',');
+  const bedClause = beds
+    ? `b.bed_id IS NULL OR b.bed_id IN (${beds}) OR EXISTS (
+         SELECT 1 FROM dbo.booking_beds bb WHERE bb.booking_id = b.id AND bb.bed_id IN (${beds})
+       )`
+    : '1 = 1';
+  const result = await pool
+    .request()
+    .input('lodgeId', sql.BigInt, lodgeId)
+    .input('roomId', sql.BigInt, roomId)
+    .input('bookingId', sql.BigInt, excludeBookingId)
+    .query(`
+      SELECT TOP 1 b.guest_name, br.actual_check_in_at, br.check_in_date
+      FROM dbo.booking_rooms br
+      JOIN dbo.bookings b ON b.id = br.booking_id
+      WHERE b.lodge_id = @lodgeId AND br.room_id = @roomId AND br.booking_id <> @bookingId AND br.status = 'CHECKED_IN'
+        AND (${bedClause})
+    `);
+  const stay = result.recordset[0];
+  if (!stay) return null;
+  const since = new Date(stay.actual_check_in_at ?? stay.check_in_date).toLocaleDateString('en-GB', {
+    timeZone: 'Asia/Kolkata',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
+  return `Room ${roomNumber} is still occupied: ${stay.guest_name} checked in on ${since} and has not been checked out. Check out that guest first, then check in the new one.`;
+}
+
 async function createBooking(lodgeId, userId, input) {
   const pool = await getPool();
 
@@ -2107,6 +2140,17 @@ async function createBooking(lodgeId, userId, input) {
     lodgeId,
     rooms.flatMap((r) => r.switchableCharges)
   );
+
+  // "Add and check in" is two requests. Refused here, before anything is saved,
+  // or the failed check-in leaves a stray reservation behind. 400 rather than
+  // 409: the app drops the picked room on a 409, and the desk may want to keep
+  // this booking as a draft.
+  if (input.bookingType === 'WALK_IN' && !input.offlineReplay) {
+    for (const room of rooms) {
+      const occupied = await occupiedRoomMessage(pool, lodgeId, room.roomId, roomRows.get(room.roomId).room_number, room.bedIds);
+      if (occupied) throw new ApiError(occupied, 400);
+    }
+  }
 
   // A party can't outgrow the rooms it booked by more than the desk allows, but
   // the desk decides that; this only refuses the plainly impossible.
@@ -2489,24 +2533,8 @@ async function checkIn(lodgeId, bookingId, input, userId = null, { roomId = null
     const ownBedIds = ownBedsResult.recordset
       .filter((b) => Number(b.room_id) === Number(room.room_id))
       .map((b) => Number(b.id));
-    const bedClause =
-      ownBedIds.length > 0
-        ? `b.bed_id IS NULL OR b.bed_id IN (${ownBedIds.join(',')}) OR EXISTS (
-             SELECT 1 FROM dbo.booking_beds bb WHERE bb.booking_id = b.id AND bb.bed_id IN (${ownBedIds.join(',')})
-           )`
-        : '1 = 1';
-    const stillOccupiedResult = await pool
-      .request()
-      .input('roomId', sql.BigInt, room.room_id)
-      .input('bookingId', sql.BigInt, bookingId)
-      .query(`
-        SELECT TOP 1 br.id FROM dbo.booking_rooms br
-        JOIN dbo.bookings b ON b.id = br.booking_id
-        WHERE br.room_id = @roomId AND br.booking_id <> @bookingId AND br.status = 'CHECKED_IN'
-          AND (${bedClause})
-      `);
-    if (stillOccupiedResult.recordset.length > 0) {
-      const msg = `Room ${room.room_number}’s current guest hasn’t checked out yet — check them out before checking in the next booking.`;
+    const msg = await occupiedRoomMessage(pool, lodgeId, room.room_id, room.room_number, ownBedIds, bookingId);
+    if (msg) {
       // Offline-first: the guest is already in the room, so record it and flag
       // the previous occupant for the desk instead of refusing.
       if (!offlineReplay) throw new ApiError(msg, 409);
@@ -3787,7 +3815,7 @@ async function createPastBooking(lodgeId, userId, input) {
   if (!(await lodgeFlagOn(pool, lodgeId, 'can_add_past_bookings'))) {
     throw new ApiError('Adding past bookings isn’t enabled for this property. Ask support to switch it on.', 403);
   }
-  const { checkedInAt, checkedOutAt, roomTimes = [], paymentLines = [], billingSide, discountReason, ...rest } = input;
+  const { checkedInAt, checkedOutAt, roomTimes = [], paymentLines = [], billingSide, discountReason, bookingType, ...rest } = input;
   const timesOf = new Map(roomTimes.map((t) => [Number(t.roomId), t]));
   const rooms = normalizeRoomInputs(rest);
 

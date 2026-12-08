@@ -124,6 +124,13 @@ class _AdvanceReceiptScreenState extends ConsumerState<AdvanceReceiptScreen> {
     return r < 0 ? 0 : r;
   }
 
+  /// What the guest still owes: the stay and its unbilled services. [_remaining]
+  /// stays room-only, as that is the most an advance may be.
+  num get _stillToPay {
+    final r = _stayTotal + widget.booking.servicesOpenTotal - _alreadyHeld;
+    return r < 0 ? 0 : r;
+  }
+
   bool get _canTakeMore =>
       widget.booking.status != 'CANCELLED' && _remaining > 0;
 
@@ -463,7 +470,7 @@ class _AdvanceReceiptScreenState extends ConsumerState<AdvanceReceiptScreen> {
 
   Widget _header(AdvanceReceipt? shown, bool loaded, bool existing) {
     final b = widget.booking;
-    final paidInFull = loaded && _remaining <= 0;
+    final paidInFull = loaded && _stillToPay <= 0;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -506,7 +513,8 @@ class _AdvanceReceiptScreenState extends ConsumerState<AdvanceReceiptScreen> {
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          'Stay total ${formatPrice(_stayTotal)}',
+                          'Stay total ${formatPrice(_stayTotal)}'
+                          '${widget.booking.servicesOpenTotal > 0 ? ' · Services ${formatPrice(widget.booking.servicesOpenTotal)}' : ''}',
                           style: Theme.of(context).textTheme.bodySmall,
                         ),
                       ],
@@ -530,7 +538,7 @@ class _AdvanceReceiptScreenState extends ConsumerState<AdvanceReceiptScreen> {
                   Expanded(
                     child: _MoneyStat(
                       label: paidInFull ? 'Balance' : 'Still to pay',
-                      value: _remaining,
+                      value: _stillToPay,
                       color: paidInFull ? AppTheme.muted : AppTheme.draft,
                       icon: paidInFull
                           ? Icons.check_circle_rounded

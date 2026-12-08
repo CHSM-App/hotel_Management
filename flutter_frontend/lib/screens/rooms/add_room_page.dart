@@ -5,7 +5,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../../core/constant.dart';
 import '../../domain/models/category.dart';
+import '../../domain/models/room.dart';
 import '../../presentation/providers/view_model_provider.dart';
 import '../../widgets/format.dart';
 import '../../widgets/neu.dart';
@@ -26,10 +28,26 @@ Future<void> showAddRoomPage(
   );
 }
 
+/// The same page for an existing room, opened with its details filled in.
+Future<void> showRoomFormSheet(
+  BuildContext context, {
+  required List<RoomCategory> categories,
+  required RoomListing room,
+}) {
+  return Navigator.of(context).push(
+    MaterialPageRoute(
+      builder: (context) => AddRoomPage(categories: categories, room: room),
+    ),
+  );
+}
+
 class AddRoomPage extends ConsumerStatefulWidget {
   final List<RoomCategory> categories;
 
-  const AddRoomPage({super.key, required this.categories});
+  /// Set when editing this room; null when adding.
+  final RoomListing? room;
+
+  const AddRoomPage({super.key, required this.categories, this.room});
 
   @override
   ConsumerState<AddRoomPage> createState() => _AddRoomPageState();
@@ -61,6 +79,10 @@ class _AddRoomPageState extends ConsumerState<AddRoomPage> {
   String? _bathroomType;
   final List<BedDraft> _beds = [BedDraft()];
   final List<XFile> _newPhotos = [];
+  List<RoomImage> _existingPhotos = [];
+
+  bool get _editing => widget.room != null;
+  int get _photoCount => _existingPhotos.length + _newPhotos.length;
 
   // A dormitory answers "beds" and "occupancy" through its own bed count
   // instead, so it skips both fields and forces single-room mode, matching
@@ -145,7 +167,7 @@ class _AddRoomPageState extends ConsumerState<AddRoomPage> {
     final price = num.tryParse(_dormitoryPrice.text.trim());
     if (price == null || price <= 0) return 'Enter a price per night for this dormitory.';
     if (_dormitoryIsAc == null) return 'Choose AC or Non-AC.';
-    if (_dormitoryBedCount < 1) return 'Enter at least 1 bed.';
+    if (!_editing && _dormitoryBedCount < 1) return 'Enter at least 1 bed.';
     return null;
   }
 
@@ -153,6 +175,28 @@ class _AddRoomPageState extends ConsumerState<AddRoomPage> {
   void initState() {
     super.initState();
     if (widget.categories.length == 1) _categoryId = widget.categories.first.id;
+
+    final room = widget.room;
+    if (room == null) return;
+    _roomNumber.text = room.roomNumber;
+    _floor.text = room.floor ?? '';
+    _maxOccupancy.text = room.maxOccupancy?.toString() ?? '';
+    _description.text = room.description ?? '';
+    _dormitoryPrice.text = room.dormitoryPrice?.toString() ?? '';
+    _categoryId = room.category.id;
+    _bathroomType = room.bathroomType;
+    if (room.beds.isNotEmpty) {
+      _beds
+        ..clear()
+        ..addAll(room.beds.map((b) => BedDraft(size: b.size, count: b.count)));
+    }
+    _existingPhotos = List.of(room.images);
+    _isDormitory = room.isDormitory;
+    _dormitoryGender = room.dormitoryGender;
+    _dormitoryIsAc = room.dormitoryIsAc;
+    _dormitoryBedCount = room.dormitoryBeds.isNotEmpty
+        ? room.dormitoryBeds.length
+        : 1;
   }
 
   @override
@@ -373,7 +417,7 @@ class _AddRoomPageState extends ConsumerState<AddRoomPage> {
       )),
     );
     final ac = labelled(
-      'AC',
+      'Room type',
       _sized(context, OptionDropdown(
         values: dormitoryAcOptions,
         labels: dormitoryAcLabel,
@@ -402,31 +446,9 @@ class _AddRoomPageState extends ConsumerState<AddRoomPage> {
       ),
       child: Row(
         children: [
-          IconButton(
-            icon: const Icon(Icons.remove_circle_outline_rounded),
-            color: AppTheme.muted,
-            onPressed: _dormitoryBedCount <= 1
-                ? null
-                : () => setState(() => _dormitoryBedCount--),
-          ),
-          SizedBox(
-            width: 32,
-            child: Text(
-              '$_dormitoryBedCount',
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: AppTheme.heading,
-                fontWeight: FontWeight.w700,
-                fontSize: 16,
-              ),
-            ),
-          ),
-          IconButton(
-            icon: const Icon(Icons.add_circle_outline_rounded),
-            color: AppTheme.accent,
-            onPressed: _dormitoryBedCount >= 60
-                ? null
-                : () => setState(() => _dormitoryBedCount++),
+          BedStepper(
+            count: _dormitoryBedCount,
+            onChanged: (v) => setState(() => _dormitoryBedCount = v),
           ),
           const SizedBox(width: AppTheme.s4),
           Expanded(
@@ -453,7 +475,17 @@ class _AddRoomPageState extends ConsumerState<AddRoomPage> {
         child: wide ? pair(who, ac) : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [who, gap, ac]),
       ),
       gap,
-      if (wide) pair(price, beds) else ...[price, gap, beds],
+      if (_editing) ...[
+        price,
+        gap,
+        DormitoryBedCountField(
+          beds: widget.room!.dormitoryBeds,
+          count: _dormitoryBedCount,
+          onChanged: (v) => setState(() => _dormitoryBedCount = v),
+        ),
+      ] else if (wide)
+        pair(price, beds)
+      else ...[price, gap, beds],
       if (_dormitoryError != null) ...[
         const SizedBox(height: AppTheme.s4),
         Text(_dormitoryError!, style: const TextStyle(color: AppTheme.danger, fontSize: 12)),
@@ -630,19 +662,24 @@ class _AddRoomPageState extends ConsumerState<AddRoomPage> {
         'Photos',
         number: 4,
         icon: Icons.photo_camera_rounded,
-        trailing: _newPhotos.isEmpty ? null : '${_newPhotos.length}',
+        trailing: _photoCount == 0 ? null : '$_photoCount',
       ),
       const SizedBox(height: AppTheme.s8),
       Wrap(
         spacing: AppTheme.s8,
         runSpacing: AppTheme.s8,
         children: [
+          for (final img in _existingPhotos)
+            PhotoThumb(
+              imageProvider: NetworkImage('$baseUrl/room-images/${img.filename}'),
+              onRemove: () => _removeExistingPhoto(img),
+            ),
           for (final file in _newPhotos)
             PhotoThumb(
               imageProvider: FileImage(File(file.path)),
               onRemove: () => setState(() => _newPhotos.remove(file)),
             ),
-          if (_newPhotos.length < maxRoomImages)
+          if (_photoCount < maxRoomImages)
             AddPhotoTile(onTap: _pickPhotos),
         ],
       ),
@@ -667,7 +704,7 @@ class _AddRoomPageState extends ConsumerState<AddRoomPage> {
     return Scaffold(
       appBar: AppBar(
         title: Text(
-          'Add room',
+          _editing ? 'Edit room · ${widget.room!.roomNumber}' : 'Add room',
           overflow: TextOverflow.ellipsis,
           maxLines: 1,
         ),
@@ -694,8 +731,10 @@ class _AddRoomPageState extends ConsumerState<AddRoomPage> {
       onSelect: submitting || _isDormitory ? (_) {} : (v) => setState(() => _bulkMode = v == 'bulk'),
     );
     final top = <Widget>[
-      if (wide) Align(alignment: Alignment.centerLeft, child: SizedBox(width: 360, child: mode)) else mode,
-      const SizedBox(height: AppTheme.s8),
+      if (!_editing) ...[
+        if (wide) Align(alignment: Alignment.centerLeft, child: SizedBox(width: 360, child: mode)) else mode,
+        const SizedBox(height: AppTheme.s8),
+      ],
       if (_error != null &&
           _backendErrorField != 'roomNumber' &&
           _backendErrorField != 'rangeStart') ...[
@@ -719,7 +758,10 @@ class _AddRoomPageState extends ConsumerState<AddRoomPage> {
       ],
     ];
     final footer = RoomFormFooter(
-      roomCountLabel: _roomCountLabel,
+      submitLabel: _editing ? 'Save changes' : 'Add room',
+      submitIcon: _editing ? Icons.check_rounded : Icons.add_rounded,
+      cancelLabel: _editing ? 'Close' : 'Cancel',
+      roomCountLabel: _editing ? 'Room ${widget.room!.roomNumber}' : _roomCountLabel,
       category: _selectedCategory,
       submitting: submitting,
       onCancel: () => Navigator.of(context).pop(),
@@ -800,7 +842,7 @@ class _AddRoomPageState extends ConsumerState<AddRoomPage> {
   }
 
   Future<void> _pickPhotos() async {
-    final allowed = maxRoomImages - _newPhotos.length;
+    final allowed = maxRoomImages - _photoCount;
     if (allowed <= 0) return;
     final picked = await pickPhotos(
       context,
@@ -809,6 +851,19 @@ class _AddRoomPageState extends ConsumerState<AddRoomPage> {
     );
     if (picked.isEmpty) return;
     setState(() => _newPhotos.addAll(picked.take(allowed)));
+  }
+
+  Future<void> _removeExistingPhoto(RoomImage img) async {
+    final vm = ref.read(roomsViewModelProvider.notifier);
+    final ok = await vm.deleteRoomImage(widget.room!.id, img.id);
+    if (!mounted) return;
+    setState(() {
+      if (ok) {
+        _existingPhotos.removeWhere((i) => i.id == img.id);
+      } else {
+        _error = ref.read(roomsViewModelProvider).error ?? 'Could not delete this photo.';
+      }
+    });
   }
 
   Future<void> _submit() async {
@@ -868,6 +923,9 @@ class _AddRoomPageState extends ConsumerState<AddRoomPage> {
       'description': _description.text.trim(),
     };
 
+    // An edit always says which it is, so a dormitory can be switched off.
+    if (_editing) formMap['isDormitory'] = '$_isDormitory';
+
     if (_isDormitory) {
       formMap['isDormitory'] = 'true';
       formMap['dormitoryGender'] = _dormitoryGender;
@@ -898,7 +956,7 @@ class _AddRoomPageState extends ConsumerState<AddRoomPage> {
     final form = dio.FormData.fromMap(formMap);
 
     final vm = ref.read(roomsViewModelProvider.notifier);
-    final result = await vm.saveRoom(form);
+    final result = await vm.saveRoom(form, roomId: widget.room?.id);
     if (!mounted) return;
     if (!result.ok) {
       final state = ref.read(roomsViewModelProvider);
@@ -910,6 +968,18 @@ class _AddRoomPageState extends ConsumerState<AddRoomPage> {
         _scrollToError(_roomNumberKey);
       }
       return;
+    }
+
+    final room = widget.room;
+    if (room != null &&
+        _isDormitory &&
+        _dormitoryBedCount != room.dormitoryBeds.length) {
+      final bedsOk = await vm.setBedCount(room.id, _dormitoryBedCount);
+      if (!mounted) return;
+      if (!bedsOk) {
+        setState(() => _error = ref.read(roomsViewModelProvider).error ?? 'Room saved, but its bed count didn\'t.');
+        return;
+      }
     }
 
     // The room saved, but a dormitory still has no beds — a bed needs a real
@@ -1078,33 +1148,6 @@ class RoomFormFooter extends StatelessWidget {
                   Row(children: [Expanded(child: cancel), gap, Expanded(flex: 2, child: submit)]),
                 ],
               ),
-      ),
-    );
-  }
-}
-
-class RateChip extends StatelessWidget {
-  final String label;
-  final bool accent;
-
-  const RateChip(this.label, {super.key, this.accent = false});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-      decoration: BoxDecoration(
-        color: accent ? AppTheme.accent.withValues(alpha: 0.1) : AppTheme.bg,
-        border: accent ? null : Border.all(color: AppTheme.border),
-        borderRadius: BorderRadius.circular(999),
-      ),
-      child: Text(
-        label,
-        style: TextStyle(
-          color: accent ? AppTheme.accent : AppTheme.text,
-          fontSize: 12,
-          fontWeight: accent ? FontWeight.w700 : FontWeight.w400,
-        ),
       ),
     );
   }

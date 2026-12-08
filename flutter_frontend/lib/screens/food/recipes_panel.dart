@@ -39,7 +39,6 @@ class RecipesPanel extends ConsumerStatefulWidget {
 class _RecipesPanelState extends ConsumerState<RecipesPanel> {
   final _search = TextEditingController();
   String _query = '';
-  bool _missingOnly = false;
 
   @override
   void initState() {
@@ -56,7 +55,6 @@ class _RecipesPanelState extends ConsumerState<RecipesPanel> {
   List<RecipeDishSummary> _filter(List<RecipeDishSummary> all) {
     final q = _query.trim().toLowerCase();
     return all.where((d) {
-      if (_missingOnly && d.lineCount > 0 && !d.partialSizes) return false;
       if (q.isNotEmpty && !d.name.toLowerCase().contains(q)) return false;
       return true;
     }).toList();
@@ -82,9 +80,6 @@ class _RecipesPanelState extends ConsumerState<RecipesPanel> {
     final state = ref.watch(inventoryViewModelProvider);
     final dishes = _filter(state.dishes);
     final groups = _group(dishes);
-    final activeDishes = state.dishes.where((d) => d.isActive).toList();
-    final missing = activeDishes.where((d) => d.lineCount == 0).length;
-    final withRecipe = activeDishes.length - missing;
 
     if (state.isLoading && state.dishes.isEmpty) {
       return const Center(child: CircularProgressIndicator());
@@ -175,53 +170,6 @@ class _RecipesPanelState extends ConsumerState<RecipesPanel> {
                   ],
                 ),
               ),
-              const SizedBox(height: AppTheme.s8),
-              Row(
-                children: [
-                  Expanded(
-                    child: _StatTile(
-                      label: 'Dishes',
-                      value: '${state.dishes.length}',
-                      icon: Icons.restaurant_menu_rounded,
-                      color: AppTheme.accent,
-                    ),
-                  ),
-                  const SizedBox(width: AppTheme.s12),
-                  Expanded(
-                    child: _StatTile(
-                      label: 'With recipe',
-                      value: '$withRecipe',
-                      icon: Icons.check_circle_outline_rounded,
-                      color: AppTheme.vacant,
-                    ),
-                  ),
-                  const SizedBox(width: AppTheme.s12),
-                  Expanded(
-                    child: _StatTile(
-                      label: 'Missing — tap to filter',
-                      value: '$missing',
-                      icon: Icons.pending_outlined,
-                      color: AppTheme.checkout,
-                      selected: _missingOnly,
-                      onTap: () => setState(() => _missingOnly = !_missingOnly),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: AppTheme.s12),
-              Row(
-                children: [
-                  const Icon(Icons.info_outline_rounded, size: 15, color: AppTheme.muted),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      'A dish with no recipe still sells — it just doesn\'t take anything '
-                      'out of the store cupboard when it\'s cooked.',
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(fontSize: 12.5),
-                    ),
-                  ),
-                ],
-              ),
               const SizedBox(height: AppTheme.s16),
               if (dishes.isEmpty)
                 const NeuNotice(icon: Icons.search_off_rounded, message: 'No dish matches that.')
@@ -293,89 +241,6 @@ class _RecipesPanelState extends ConsumerState<RecipesPanel> {
           );
         },
       ),
-    );
-  }
-}
-
-/// A summary tile in the stats row: a tinted icon chip, a big count and its
-/// label. The "Missing" tile doubles as the no-recipe filter.
-class _StatTile extends StatelessWidget {
-  final String label;
-  final String value;
-  final IconData icon;
-  final Color color;
-  final bool selected;
-  final VoidCallback? onTap;
-
-  const _StatTile({
-    required this.label,
-    required this.value,
-    required this.icon,
-    required this.color,
-    this.selected = false,
-    this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final body = AnimatedContainer(
-      duration: const Duration(milliseconds: 150),
-      padding: const EdgeInsets.symmetric(horizontal: AppTheme.s16, vertical: AppTheme.s12),
-      decoration: BoxDecoration(
-        color: selected ? color.withValues(alpha: 0.06) : AppTheme.card,
-        borderRadius: BorderRadius.circular(AppTheme.rMedium),
-        border: Border.all(color: selected ? color : AppTheme.border, width: selected ? 1.4 : 1),
-        boxShadow: [
-          BoxShadow(
-            color: const Color(0xFF16212E).withValues(alpha: 0.05),
-            blurRadius: 14,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 40,
-            height: 40,
-            decoration: BoxDecoration(
-              color: color.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(AppTheme.rSmall),
-            ),
-            child: Icon(icon, size: 20, color: color),
-          ),
-          const SizedBox(width: AppTheme.s12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  value,
-                  style: const TextStyle(
-                    color: AppTheme.heading,
-                    fontWeight: FontWeight.w700,
-                    fontSize: 22,
-                    height: 1.1,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: selected ? color : AppTheme.muted, fontSize: 12.5),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-    if (onTap == null) return body;
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: GestureDetector(onTap: onTap, child: body),
     );
   }
 }

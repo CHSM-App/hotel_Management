@@ -13,6 +13,9 @@ import '../../widgets/pill_tabs.dart';
 import '../theme.dart';
 import '../bookings/booking_detail_screen.dart';
 import 'advance_receipt_screen.dart';
+import '../../core/network/api_error_message.dart';
+import 'bill_card.dart';
+import 'bill_pdf.dart';
 import 'invoice_preview_screen.dart';
 import 'issue_bill_screen.dart';
 import 'issue_food_bill_screen.dart';
@@ -68,7 +71,9 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
   // 'table' is the landing view — mirrors the web's own `useState('sheet')`:
   // lists open as a spreadsheet, the cards one toggle away. 'cards' is the
   // easier read for one stay/table/bill at a time on a phone.
-  String _view = 'table';
+  /// Null until the desk picks one: cards on a phone, the sheet on anything wider.
+  String? _viewChoice;
+  String get _view => _viewChoice ?? (AppTheme.isPhone(context) ? 'card' : 'table');
 
   // Ready to bill filter: 'all', or 'food' for stays with food on them.
   String _stayFilter = 'all';
@@ -142,7 +147,7 @@ class _BillingScreenState extends ConsumerState<BillingScreen> {
       BillingSearchAndViewToggle(
         controller: _search,
         view: _view,
-        onViewChanged: (v) => setState(() => _view = v),
+        onViewChanged: (v) => setState(() => _viewChoice = v),
         onSearchChanged: () => setState(() {}),
         filterMulti: billsTab,
         onFilterReset: () {
@@ -873,358 +878,75 @@ class BillingInvoiceCard extends ConsumerWidget {
   }
 }
 
-// ── An issued bill, redesigned ──────────────────────────────────────────────
-//
-// Layout (one card, any width):
-//   ┌─┬──────────────────────────────────────────────┐
-//   │▌│ [Room tile]  Tax invoice 22          20 Nov  │  ← identity
-//   │▌│              HRP2611031 · Aniket Mestry      │
-//   │▌├──────────────────────────────────────────────┤
-//   │▌│ TOTAL      ADVANCE      COLLECTED   [UPI ✓]  │  ← money strip
-//   └─┴──────────────────────────────────────────────┘
-// The left spine says status at a glance (green settled, amber balance taken,
-// red void). Below 340px the money strip wraps to a 2-up grid so nothing
-// truncates on a small phone.
+// ── An issued bill, as a card ───────────────────────────────────────────────
 
-class _InvoiceTile extends StatelessWidget {
+class _InvoiceTile extends ConsumerWidget {
   final Invoice invoice;
 
   const _InvoiceTile({required this.invoice});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final inv = invoice;
-    final place = inv.isEventBill
-        ? (inv.venueName ?? 'Function')
-        : inv.roomNumber != null
-        ? inv.roomNumber!
-        : inv.tableLabel;
-    final placeIsRoom = !inv.isEventBill && inv.roomNumber != null;
-    final title =
-        '${kDocumentLabels[inv.documentType] ?? 'Bill'} ${inv.invoiceNumber ?? ''}'
-            .trim();
-    final meta = [
-      if (inv.bookingNumber != null) inv.bookingNumber!,
-      if (inv.guestName != null) inv.guestName!,
-    ].join(' · ');
-    final method = inv.balancePaymentMethod;
+    final lodge = ref.read(authViewModelProvider).me?.lodge.name;
+    final isRoom = !inv.isEventBill && inv.roomNumber != null;
+    final advance = inv.advancePaid - inv.otaPrepaidAmount;
 
-    final figures = <Widget>[
-      _TileFigure(label: 'Total', value: inv.totalAmount),
-      if (inv.otaPrepaidAmount > 0)
-        _TileFigure(label: 'Paid online', value: inv.otaPrepaidAmount),
-      if (inv.advancePaid - inv.otaPrepaidAmount > 0)
-        _TileFigure(label: 'Advance', value: inv.advancePaid - inv.otaPrepaidAmount),
-      _TileFigure(
-        label: 'Collected',
-        value: inv.balanceCollected,
-        strong: true,
-        color: inv.isVoid ? AppTheme.muted : AppTheme.accent,
-        strike: inv.isVoid,
-      ),
-    ];
+    Future<void> run(Future<void> Function() action) async {
+      final messenger = ScaffoldMessenger.of(context);
+      try {
+        await action();
+      } catch (e) {
+        messenger.showSnackBar(SnackBar(content: Text(apiErrorMessage(e))));
+      }
+    }
 
-    return Semantics(
-      button: true,
-      label:
-          '$title, ${inv.guestName ?? ''}, total ${formatPrice(inv.totalAmount)}',
-      child: Container(
-        decoration: BoxDecoration(
-          color: AppTheme.card,
-          borderRadius: BorderRadius.circular(AppTheme.rMedium),
-          border: Border.all(color: AppTheme.border),
-          boxShadow: AppTheme.extruded,
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            highlightColor: AppTheme.accent.withValues(alpha: 0.04),
-            splashColor: AppTheme.accent.withValues(alpha: 0.08),
-            onTap: () => Navigator.of(context).push(
-              MaterialPageRoute(
-                builder: (_) => InvoicePreviewScreen(invoice: inv),
-              ),
-            ),
-            child: LayoutBuilder(
-              builder: (context, c) {
-                final narrow = c.maxWidth < 340;
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.all(AppTheme.s12),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.center,
-                        children: [
-                          if (place != null) ...[
-                            _PlaceTile(
-                              label: place,
-                              isRoom: placeIsRoom,
-                              dorm: inv.isDormitory,
-                            ),
-                            const SizedBox(width: AppTheme.s12),
-                          ],
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  title,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    color: AppTheme.heading,
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w700,
-                                    letterSpacing: -0.1,
-                                  ),
-                                ),
-                                if (meta.isNotEmpty) ...[
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    meta,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      color: AppTheme.text,
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w400,
-                                    ),
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: AppTheme.s8),
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.end,
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                formatIsoDate(inv.createdAt),
-                                style: const TextStyle(
-                                  color: AppTheme.muted,
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                              if (inv.isVoid) ...[
-                                const SizedBox(height: 4),
-                                const _TilePill('VOID', AppTheme.danger),
-                              ],
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                    Container(
-                      color: AppTheme.sidebarBrandWash.withValues(alpha: 0.55),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: AppTheme.s12,
-                        vertical: AppTheme.s8 + 2,
-                      ),
-                      child: narrow
-                          ? Wrap(
-                              spacing: AppTheme.s16,
-                              runSpacing: AppTheme.s8,
-                              children: figures,
-                            )
-                          : Row(
-                              crossAxisAlignment: CrossAxisAlignment.end,
-                              children: [
-                                for (final f in figures.take(
-                                  figures.length - 1,
-                                )) ...[f, const SizedBox(width: 20)],
-                                const Spacer(),
-                                if (method != null &&
-                                    !inv.isVoid &&
-                                    inv.tenders.length < 2) ...[
-                                  _TilePill(method, AppTheme.muted),
-                                  const SizedBox(width: AppTheme.s8),
-                                ],
-                                figures.last,
-                              ],
-                            ),
-                    ),
-                    // A split tender lists every method; a void states why.
-                    if (inv.tenders.length > 1 ||
-                        (inv.isVoid && inv.voidReason != null))
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(
-                          AppTheme.s12,
-                          AppTheme.s8,
-                          AppTheme.s12,
-                          AppTheme.s8,
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            if (inv.tenders.length > 1)
-                              Wrap(
-                                spacing: 6,
-                                runSpacing: 4,
-                                children: [
-                                  for (final t in inv.tenders)
-                                    _TilePill(
-                                      '${t.method} ${formatPrice(t.amount)}'
-                                      '${t.reference != null ? ' · ${t.reference}' : ''}',
-                                      AppTheme.muted,
-                                    ),
-                                ],
-                              ),
-                            if (inv.isVoid && inv.voidReason != null)
-                              Text(
-                                'Voided: ${inv.voidReason}',
-                                style: const TextStyle(
-                                  color: AppTheme.danger,
-                                  fontSize: 12,
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                  ],
-                );
-              },
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
+    final paidBy = inv.tenders.length > 1
+        ? inv.tenders.map((t) => '${t.method} ${formatPrice(t.amount)}').join(' + ')
+        : inv.balancePaymentMethod;
 
-/// The square "Room 101" badge — the thing a cashier scans for first.
-class _PlaceTile extends StatelessWidget {
-  final String label;
-  final bool isRoom;
-  final bool dorm;
-
-  const _PlaceTile({
-    required this.label,
-    required this.isRoom,
-    required this.dorm,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      constraints: const BoxConstraints(minWidth: 52, maxWidth: 84),
-      height: 48,
-      padding: const EdgeInsets.symmetric(horizontal: 6),
-      decoration: BoxDecoration(
-        color: AppTheme.sidebarBrandWash,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: AppTheme.sidebarBrandWashEdge),
-      ),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Text(
-            isRoom ? (dorm ? 'DORM' : 'ROOM') : 'FOR',
-            style: const TextStyle(
-              color: AppTheme.accent,
-              fontSize: 8.5,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 0.8,
-            ),
-          ),
-          Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: AppTheme.sidebarBrandInk,
-              fontSize: 16,
-              fontWeight: FontWeight.w700,
-              height: 1.1,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _TilePill extends StatelessWidget {
-  final String text;
-  final Color color;
-
-  const _TilePill(this.text, this.color);
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(999),
-      ),
-      child: Text(
-        text,
-        style: TextStyle(
-          color: color,
-          fontSize: 11,
-          fontWeight: FontWeight.w700,
-        ),
-      ),
-    );
-  }
-}
-
-class _TileFigure extends StatelessWidget {
-  final String label;
-  final num? value;
-  final bool strong;
-  final bool strike;
-  final Color? color;
-
-  const _TileFigure({
-    required this.label,
-    required this.value,
-    this.strong = false,
-    this.strike = false,
-    this.color,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(
-          label.toUpperCase(),
-          style: const TextStyle(
-            color: AppTheme.muted,
-            fontSize: 10,
-            fontWeight: FontWeight.w700,
-            letterSpacing: 0.6,
-          ),
-        ),
-        const SizedBox(height: 2),
-        Text(
-          formatPrice(value),
-          style: TextStyle(
-            color: color ?? AppTheme.heading,
-            fontSize: strong ? 17 : 14,
-            fontWeight: strong ? FontWeight.w700 : FontWeight.w600,
-            letterSpacing: -0.2,
-            decoration: strike ? TextDecoration.lineThrough : null,
-            fontFeatures: const [FontFeature.tabularFigures()],
-          ),
-        ),
+    return BillCard(
+      number: '${kDocumentLabels[inv.documentType] ?? 'Bill'} ${inv.invoiceNumber ?? ''}'.trim(),
+      guest: inv.guestName,
+      subtitle: [
+        ?inv.isEventBill
+          ? (inv.venueName ?? 'Function')
+          : isRoom
+          ? '${inv.isDormitory ? 'Dorm' : 'Room'} ${inv.roomNumber}'
+          : inv.tableLabel,
+        ?inv.bookingNumber,
+        formatIsoDate(inv.createdAt),
+      ].join('  ·  '),
+      figures: [
+        BillFigure('Total', inv.totalAmount, strike: inv.isVoid),
+        if (inv.otaPrepaidAmount > 0) BillFigure('Paid online', inv.otaPrepaidAmount),
+        if (advance > 0) BillFigure('Advance', advance),
+        BillFigure('Collected', inv.balanceCollected),
+        if (inv.creditAmount > 0) BillFigure('On credit', inv.creditAmount, color: AppTheme.warningInk),
       ],
+      status: inv.isVoid
+          ? 'Void'
+          : [inv.creditAmount > 0 ? 'Credit' : 'Paid', ?paidBy].join(' · '),
+      statusColor: inv.isVoid ? AppTheme.danger : (inv.creditAmount > 0 ? AppTheme.warningInk : AppTheme.vacant),
+      note: inv.isVoid && inv.voidReason != null ? 'Voided: ${inv.voidReason}' : null,
+      onView: () => Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => InvoicePreviewScreen(invoice: inv)),
+      ),
+      onPrint: () => run(() => BillPdf.print(inv, lodgeName: lodge)),
+      more: {
+        'Download PDF': () => run(() async {
+          final messenger = ScaffoldMessenger.of(context);
+          final where = await BillPdf.download(inv, lodgeName: lodge);
+          messenger.showSnackBar(SnackBar(content: Text('Saved to $where')));
+        }),
+        'Share': () => run(() => BillPdf.share(inv, lodgeName: lodge)),
+      },
     );
   }
 }
 
-/// The same card shape as [BillingInvoiceCard], read off an [AdvanceReceipt]
-/// instead of an [Invoice] — a receipt states what it took and what the stay
-/// or function still owes, not a tax breakdown of its own.
+/// The same card, read off an [AdvanceReceipt] — a receipt states what it took
+/// and what the stay or function still owes.
 class _AdvanceReceiptCard extends StatelessWidget {
   final AdvanceReceipt receipt;
 
@@ -1232,241 +954,29 @@ class _AdvanceReceiptCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tint = receipt.isVoid ? AppTheme.danger : AppTheme.vacant;
-
-    return Container(
-      decoration: BoxDecoration(
-        color: AppTheme.card,
-        borderRadius: BorderRadius.circular(AppTheme.rMedium),
-        border: Border.all(color: AppTheme.border),
-        boxShadow: AppTheme.extruded,
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          highlightColor: AppTheme.accent.withValues(alpha: 0.04),
-          splashColor: AppTheme.accent.withValues(alpha: 0.08),
-          onTap: () => Navigator.of(context).push(
-            MaterialPageRoute(
-              builder: (_) => AdvanceReceiptScreen(receipt: receipt),
-            ),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(height: 3, color: tint),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  AppTheme.s12,
-                  AppTheme.s8 + 2,
-                  AppTheme.s12,
-                  AppTheme.s8,
-                ),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            '${kDocumentLabels[receipt.documentType] ?? 'Receipt'} '
-                            '${receipt.receiptNumber ?? ''}',
-                            style: Theme.of(context).textTheme.titleSmall,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          const SizedBox(height: 2),
-                          Row(
-                            children: [
-                              if (receipt.guestName != null) ...[
-                                Flexible(
-                                  child: Text(
-                                    receipt.guestName!,
-                                    style: const TextStyle(
-                                      color: AppTheme.text,
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                                const SizedBox(width: 6),
-                              ],
-                              if (receipt.isEventReceipt ||
-                                  receipt.roomNumber != null) ...[
-                                Flexible(
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 7,
-                                      vertical: 2,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: AppTheme.sidebarBrandWash,
-                                      borderRadius: BorderRadius.circular(999),
-                                    ),
-                                    child: Text(
-                                      receipt.isEventReceipt
-                                          ? (receipt.venueName ??
-                                                receipt.eventTitle ??
-                                                'Function')
-                                          : 'Room ${receipt.roomNumber}'
-                                                '${receipt.isDormitory ? ' · Dorm' : ''}',
-                                      style: const TextStyle(
-                                        color: AppTheme.sidebarBrandInk,
-                                        fontSize: 10,
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 6),
-                              ],
-                              Text(
-                                formatIsoDate(receipt.createdAt),
-                                style: const TextStyle(
-                                  color: AppTheme.muted,
-                                  fontSize: 11,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                    if (receipt.isVoid)
-                      Container(
-                        margin: const EdgeInsets.only(left: AppTheme.s8),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: AppTheme.danger.withValues(alpha: 0.1),
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: const Text(
-                          'Void',
-                          style: TextStyle(
-                            color: AppTheme.danger,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-              Container(height: 1, color: AppTheme.border),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  AppTheme.s12,
-                  AppTheme.s8,
-                  AppTheme.s12,
-                  AppTheme.s8,
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: [
-                        Flexible(
-                          child: _Figure(
-                            label: 'Received',
-                            value: receipt.amountReceived,
-                          ),
-                        ),
-                        const Spacer(),
-                        if (!receipt.isVoid && receipt.balanceDue > 0)
-                          _Figure(
-                            label: 'Still due',
-                            value: receipt.balanceDue,
-                            strong: true,
-                            color: AppTheme.checkout,
-                          )
-                        else if (!receipt.isVoid)
-                          const Text(
-                            'Covers it in full',
-                            style: TextStyle(
-                              color: AppTheme.vacant,
-                              fontWeight: FontWeight.w700,
-                              fontSize: 13,
-                            ),
-                          ),
-                      ],
-                    ),
-                    if (receipt.isVoid && receipt.voidReason != null) ...[
-                      const SizedBox(height: AppTheme.s4),
-                      Text(
-                        'Voided: ${receipt.voidReason}',
-                        style: const TextStyle(
-                          color: AppTheme.danger,
-                          fontSize: 11,
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-// ── A labelled figure ───────────────────────────────────────────────────────
-
-class _Figure extends StatelessWidget {
-  final String label;
-  final num? value;
-  final bool strong;
-  final Color? color;
-
-  const _Figure({
-    required this.label,
-    required this.value,
-    this.strong = false,
-    this.color,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(
-          label,
-          style: const TextStyle(
-            color: AppTheme.muted,
-            fontSize: 11,
-            fontWeight: FontWeight.w600,
-          ),
-          overflow: TextOverflow.ellipsis,
-        ),
-        const SizedBox(height: 1),
-        Text(
-          formatPrice(value),
-          style: strong
-              ? TextStyle(
-                  color: color ?? AppTheme.heading,
-                  fontWeight: FontWeight.w700,
-                  fontSize: 15,
-                  letterSpacing: -0.2,
-                )
-              : const TextStyle(
-                  color: AppTheme.text,
-                  fontWeight: FontWeight.w600,
-                  fontSize: 13,
-                ),
-          overflow: TextOverflow.ellipsis,
-        ),
+    final r = receipt;
+    final due = !r.isVoid && r.balanceDue > 0;
+    return BillCard(
+      number: '${kDocumentLabels[r.documentType] ?? 'Receipt'} ${r.receiptNumber ?? ''}'.trim(),
+      guest: r.guestName,
+      subtitle: [
+        ?r.isEventReceipt
+          ? (r.venueName ?? r.eventTitle ?? 'Function')
+          : r.roomNumber == null
+          ? null
+          : '${r.isDormitory ? 'Dorm' : 'Room'} ${r.roomNumber}',
+        formatIsoDate(r.createdAt),
+      ].join('  ·  '),
+      figures: [
+        BillFigure('Received', r.amountReceived, strike: r.isVoid),
+        if (due) BillFigure('Still due', r.balanceDue, color: AppTheme.checkout),
       ],
+      status: r.isVoid ? 'Void' : (due ? 'Part paid' : 'Paid in full'),
+      statusColor: r.isVoid ? AppTheme.danger : (due ? AppTheme.warningInk : AppTheme.vacant),
+      note: r.isVoid && r.voidReason != null ? 'Voided: ${r.voidReason}' : null,
+      onView: () => Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => AdvanceReceiptScreen(receipt: r)),
+      ),
     );
   }
 }
@@ -1524,9 +1034,9 @@ class _BillingSearchAndViewToggleState
     extends State<BillingSearchAndViewToggle> {
   final _focus = FocusNode();
 
-  Future<void> _openFilter() async {
+  Future<void> _openFilter(BuildContext button) async {
     await showNeuFilterSheet(
-      context,
+      button,
       widget.filterPanelBuilder!,
       onReset: widget.onFilterReset,
       multi: widget.filterMulti,
@@ -1653,12 +1163,14 @@ class _BillingSearchAndViewToggleState
               const SizedBox(width: AppTheme.s8),
             ],
             if (widget.filterPanelBuilder != null) ...[
-              GestureDetector(
-                onTap: _openFilter,
-                behavior: HitTestBehavior.opaque,
-                child: _iconButton(
-                  Icons.filter_alt_rounded,
-                  active: widget.filterActive,
+              Builder(
+                builder: (button) => GestureDetector(
+                  onTap: () => _openFilter(button),
+                  behavior: HitTestBehavior.opaque,
+                  child: _iconButton(
+                    Icons.filter_alt_rounded,
+                    active: widget.filterActive,
+                  ),
                 ),
               ),
               const SizedBox(width: AppTheme.s8),
@@ -3047,7 +2559,7 @@ class _InvoiceTableColumn {
 // Document / Status / Amount" — so the sheet view reads as one screen
 // whether it's opened on the desk's laptop or a phone.
 const _kInvoiceTableColumns = [
-  _InvoiceTableColumn('no', 'Bill no.', width: 90),
+  _InvoiceTableColumn('no', 'Bill no.', width: 102),
   _InvoiceTableColumn('date', 'Date', width: 96),
   _InvoiceTableColumn('billedFor', 'Billed for', width: 150),
   _InvoiceTableColumn('guest', 'Guest / Table', width: 140),
@@ -3055,7 +2567,16 @@ const _kInvoiceTableColumns = [
   _InvoiceTableColumn('document', 'Document', width: 130, lowPriority: true),
   _InvoiceTableColumn('status', 'Status', width: 90),
   _InvoiceTableColumn('amount', 'Amount', width: 100),
+  _InvoiceTableColumn('credit', 'On credit', width: 112),
 ];
+
+/// The first and last columns keep clear of the card's edges.
+EdgeInsets _invoiceCellPadding(String key) => EdgeInsets.fromLTRB(
+  key == 'no' ? 20 : AppTheme.s8,
+  10,
+  key == 'credit' ? 20 : AppTheme.s8,
+  10,
+);
 
 /// Columns this window has room for; header, rows and the totals row share the
 /// list so they stay aligned.
@@ -3156,15 +2677,12 @@ class BillingInvoiceTable extends StatelessWidget {
                       TableCol(
                         width: c.width,
                         child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: AppTheme.s8,
-                            vertical: 10,
-                          ),
+                          padding: _invoiceCellPadding(c.key),
                           child: Text(
                             c.label.toUpperCase(),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            textAlign: c.key == 'amount'
+                            textAlign: c.key == 'amount' || c.key == 'credit'
                                 ? TextAlign.right
                                 : TextAlign.left,
                             style: const TextStyle(
@@ -3206,8 +2724,12 @@ class _InvoiceTableFooter extends StatelessWidget {
       0,
       (sum, d) => d.isVoid ? sum : sum + d.totalAmount,
     );
+    final credit = documents.fold<num>(
+      0,
+      (sum, d) => d.isVoid ? sum : sum + (d.invoice?.creditAmount ?? 0),
+    );
     final labelWidth = _visibleInvoiceCols(context)
-        .where((c) => c.key != 'amount')
+        .where((c) => c.key != 'amount' && c.key != 'credit')
         .fold<double>(0, (sum, c) => sum + c.width);
     final amountWidth = _visibleInvoiceCols(
       context,
@@ -3221,13 +2743,10 @@ class _InvoiceTableFooter extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          SizedBox(
+          TableCol(
             width: labelWidth,
             child: Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppTheme.s8,
-                vertical: 10,
-              ),
+              padding: _invoiceCellPadding('no'),
               child: Text(
                 '${documents.length} document${documents.length == 1 ? '' : 's'} '
                 '(void bills not counted)',
@@ -3237,15 +2756,29 @@ class _InvoiceTableFooter extends StatelessWidget {
               ),
             ),
           ),
-          SizedBox(
+          TableCol(
             width: amountWidth,
             child: Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppTheme.s8,
-                vertical: 10,
-              ),
+              padding: _invoiceCellPadding('amount'),
               child: Text(
                 formatPrice(total),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.right,
+                style: const TextStyle(
+                  color: AppTheme.heading,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ),
+          TableCol(
+            width: _visibleInvoiceCols(context).last.width,
+            child: Padding(
+              padding: _invoiceCellPadding('credit'),
+              child: Text(
+                formatPrice(credit),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 textAlign: TextAlign.right,
@@ -3330,10 +2863,7 @@ class _InvoiceTableRow extends StatelessWidget {
                 TableCol(
                   width: c.width,
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: AppTheme.s8,
-                      vertical: 10,
-                    ),
+                    padding: _invoiceCellPadding(c.key),
                     child: switch (c.key) {
                       'no' => Text(
                         document.invoiceNumber ?? '—',
@@ -3388,6 +2918,19 @@ class _InvoiceTableRow extends StatelessWidget {
                               ),
                             ),
                         ],
+                      ),
+                      'credit' => Text(
+                        (document.invoice?.creditAmount ?? 0) > 0
+                            ? formatPrice(document.invoice!.creditAmount)
+                            : '—',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.right,
+                        style: const TextStyle(
+                          color: AppTheme.heading,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                       'room' => Text(
                         room,

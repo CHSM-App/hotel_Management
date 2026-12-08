@@ -70,12 +70,12 @@ class RoomsImpl implements RoomsRepository {
   Future<List<SwitchableChargeListing>> switchableCharges() => api.switchableCharges();
 
   @override
-  Future<void> createSwitchableCharge({required String name, required num chargePerNight, int? hiddenWhenChargeId}) =>
-      api.createSwitchableCharge(name: name, chargePerNight: chargePerNight, hiddenWhenChargeId: hiddenWhenChargeId);
+  Future<void> createSwitchableCharge({required String name, required num chargePerNight, required bool isCounter, int? hiddenWhenChargeId}) =>
+      api.createSwitchableCharge(name: name, chargePerNight: chargePerNight, isCounter: isCounter, hiddenWhenChargeId: hiddenWhenChargeId);
 
   @override
-  Future<void> updateSwitchableCharge(int id, {required String name, required num chargePerNight, int? hiddenWhenChargeId}) =>
-      api.updateSwitchableCharge(id, name: name, chargePerNight: chargePerNight, hiddenWhenChargeId: hiddenWhenChargeId);
+  Future<void> updateSwitchableCharge(int id, {required String name, required num chargePerNight, required bool isCounter, int? hiddenWhenChargeId}) =>
+      api.updateSwitchableCharge(id, name: name, chargePerNight: chargePerNight, isCounter: isCounter, hiddenWhenChargeId: hiddenWhenChargeId);
 
   @override
   Future<void> setSwitchableChargeActive(int id, bool isActive) =>

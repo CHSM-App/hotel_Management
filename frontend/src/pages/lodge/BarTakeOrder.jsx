@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { apiGet, apiPatch, apiPost } from '../../lib/api';
 import PageLoader from '../../components/PageLoader';
+import { useToast } from '../../components/Toast';
 import { Note, Seg } from './BarBits';
 import { barToken, errText } from './barFormat';
 import { formatPrice } from './priceFormat';
@@ -10,6 +11,13 @@ import './Bar.css';
 const n = (v) => Number(v || 0).toLocaleString('en-IN');
 // "3 btl 180 ml", "180 ml" or "Out": short enough to sit on one row.
 const stockShort = (p) => (p.stockMl <= 0 ? 'Out of stock' : `${p.bottles > 0 ? `${n(p.bottles)} btl ` : ''}${p.looseMl > 0 || p.bottles === 0 ? `${n(p.looseMl)} ml` : ''}`.trim());
+
+// The two-column menu without holes: single-size items first, in pairs, then the
+// items with several sizes. Returns [item, takesWholeRow]; a leftover single does too.
+const twoUp = (list, sizeCount) => {
+  const one = list.filter((x) => sizeCount(x) < 2);
+  return [...one, ...list.filter((x) => sizeCount(x) > 1)].map((x, n) => [x, n >= one.length || (one.length % 2 === 1 && n === one.length - 1)]);
+};
 
 // The Take order page. One screen, no page scroll: the menu scrolls inside its own
 // panel (drinks or restaurant dishes, filtered by section chips and search) and the
@@ -21,6 +29,7 @@ const stockShort = (p) => (p.stockMl <= 0 ? 'Out of stock' : `${p.bottles > 0 ? 
 // order dishes and drinks (drinks need bar.take, dishes on the Bar side need the bar's food read).
 export default function BarTakeOrder({ lodge = null, permissions = [], initialSide = null, hasFood, onBack, onPlaced, editOrder = null }) {
   const token = barToken();
+  const toast = useToast();
   // Which sides this login may place orders on. Without a lodge (old callers) it is the bar only.
   const canBar = lodge ? Boolean(lodge.hasBar) && permissions.includes('bar.take') : true;
   const canRest = lodge ? Boolean(lodge.servesFood) && permissions.includes('orders.take') : false;
@@ -38,8 +47,26 @@ export default function BarTakeOrder({ lodge = null, permissions = [], initialSi
   const [targetId, setTargetId] = useState('');
   const [guestName, setGuestName] = useState('');
   const [guestPhone, setGuestPhone] = useState('');
+  const [note, setNote] = useState(''); // kitchen note, restaurant orders only
+  // Order panel width, dragged by the bar beside it and remembered on this device.
+  const [cartWidth, setCartWidth] = useState(() => Number(localStorage.getItem('takeOrderCartWidth')) || 340);
+  const resizeCart = (w) => {
+    const next = Math.round(Math.min(640, Math.max(300, w)));
+    setCartWidth(next);
+    localStorage.setItem('takeOrderCartWidth', next);
+  };
+  const startResize = (e) => {
+    e.preventDefault();
+    const right = e.currentTarget.parentElement.getBoundingClientRect().right;
+    const bar = e.currentTarget;
+    bar.setPointerCapture(e.pointerId);
+    const move = (ev) => resizeCart(right - ev.clientX);
+    bar.addEventListener('pointermove', move);
+    bar.addEventListener('lostpointercapture', () => bar.removeEventListener('pointermove', move), { once: true });
+  };
   const [search, setSearch] = useState('');
   const [cat, setCat] = useState('ALL');
+  const [diet, setDiet] = useState('ALL'); // food only: ALL | VEG | NON_VEG
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [existing, setExisting] = useState(editOrder);
@@ -95,14 +122,39 @@ export default function BarTakeOrder({ lodge = null, permissions = [], initialSi
   };
 
   const qtyOf = (key) => cart.find((l) => l.key === key)?.qty || 0;
-  const addLine = (line) =>
-    setCart((c) => {
-      const hit = c.find((l) => l.key === line.key);
-      return hit ? c.map((l) => (l === hit ? { ...l, qty: Math.min(l.max ?? 100, (Number(l.qty) || 0) + 1) } : l)) : [...c, { ...line, qty: 1 }];
-    });
-  const bump = (key, d) => setCart((c) => c.map((l) => (l.key === key ? { ...l, qty: Math.min(l.max ?? 100, (Number(l.qty) || 0) + d) } : l)).filter((l) => l.qty > 0));
+  // The most of a line that stock allows. Dishes carry their own count; every size
+  // of a drink pours from the same bottles, so the other sizes' ml come off first.
+  const most = (line) => {
+    if (line.kind !== 'DRINK') return Math.min(line.max ?? 100, 100);
+    const used = cart.reduce((a, l) => (l.productId === line.productId && l.key !== line.key ? a + l.ml * (Number(l.qty) || 0) : a), 0);
+    return Math.max(0, Math.min(100, Math.floor((line.stockMl - used) / line.ml)));
+  };
+  // Says so when more was asked for than there is, and gives back what fits.
+  const capped = (line, want) => {
+    const max = most(line);
+    if (want > max && max < 100) toast.show(`Insufficient stock of ${line.name}${line.size ? ` ${line.size}` : ''}.`, 'error');
+    return Math.min(want, max);
+  };
+  const addLine = (line) => {
+    const hit = cart.find((l) => l.key === line.key);
+    const qty = capped(line, (Number(hit?.qty) || 0) + 1);
+    if (qty < 1) return;
+    setCart((c) => (hit ? c.map((l) => (l.key === line.key ? { ...l, ...line, qty } : l)) : [...c, { ...line, qty }]));
+  };
+  const bump = (key, d) => {
+    const line = cart.find((l) => l.key === key);
+    if (!line) return;
+    const want = (Number(line.qty) || 0) + d;
+    const qty = d > 0 ? capped(line, want) : want;
+    setCart((c) => c.map((l) => (l.key === key ? { ...l, qty } : l)).filter((l) => l.qty > 0));
+  };
   // Typed quantity: blank while editing, clamped to 1-100 on leaving the field.
-  const setQty = (key, v) => setCart((c) => c.map((l) => (l.key === key ? { ...l, qty: v === '' ? '' : Math.min(l.max ?? 100, Math.max(0, parseInt(v, 10) || 0)) } : l)));
+  const setQty = (key, v) => {
+    const line = cart.find((l) => l.key === key);
+    if (!line) return;
+    const qty = v === '' ? '' : capped(line, Math.max(0, parseInt(v, 10) || 0));
+    setCart((c) => c.map((l) => (l.key === key ? { ...l, qty } : l)));
+  };
   const fixQty = (key) => setCart((c) => c.map((l) => (l.key === key && !l.qty ? { ...l, qty: 1 } : l)));
   const remove = (key) => setCart((c) => c.filter((l) => l.key !== key));
   const total = cart.reduce((s, l) => s + l.price * (Number(l.qty) || 0), 0);
@@ -127,6 +179,7 @@ export default function BarTakeOrder({ lodge = null, permissions = [], initialSi
 
   const kotOf = (where, title) => ({
     title, where: `${restaurant ? 'Restaurant' : 'Bar'} - ${where}`, guest: guestName || null,
+    note: restaurant ? note.trim() || null : null,
     items: cart.map((l) => ({ name: `${l.name}${l.size ? ` ${l.size}` : ''}`, qty: Number(l.qty) || 1 })),
   });
 
@@ -174,7 +227,7 @@ export default function BarTakeOrder({ lodge = null, permissions = [], initialSi
             guestPhone: source === 'COUNTER' || source === 'PARCEL' ? phone : '',
             customerTag: source === 'TABLE' ? guestName.trim() || null : null,
             isParcel: source === 'PARCEL',
-            note: '',
+            note: note.trim(),
             items: cart.filter((l) => l.kind === 'FOOD').map((l) => ({ itemId: l.itemId, portionId: l.portionId, quantity: Number(l.qty) || 1 })),
             // Bar drinks on a restaurant order: billed on its bill, reported under Restaurant.
             drinkItems: cart.filter((l) => l.kind === 'DRINK').map((l) => ({ menuItemId: l.menuItemId, quantity: Number(l.qty) || 1 })),
@@ -260,9 +313,9 @@ export default function BarTakeOrder({ lodge = null, permissions = [], initialSi
     const q = search.trim().toLowerCase();
     return sections
       .filter((s) => cat === 'ALL' || String(s.id) === cat)
-      .map((s) => ({ ...s, items: s.items.filter((i) => !q || i.name.toLowerCase().includes(q)) }))
+      .map((s) => ({ ...s, items: s.items.filter((i) => (!q || i.name.toLowerCase().includes(q)) && (diet === 'ALL' || (i.foodType === 'NON_VEG') === (diet === 'NON_VEG'))) }))
       .filter((s) => s.items.length > 0);
-  }, [sections, search, cat]);
+  }, [sections, search, cat, diet]);
 
   if (!menu) return error ? <Note kind="error">{error}</Note> : <PageLoader label="Loading the menu" />;
 
@@ -273,17 +326,15 @@ export default function BarTakeOrder({ lodge = null, permissions = [], initialSi
 
   return (
     <div className="bar-tk">
-      <div className="bar-tk__top">
-        <button type="button" className="bar-btn" onClick={onBack}>← Open orders</button>
-        <h2 className="bar-tk__title">{editOrder ? `Edit order #${editOrder.orderNumber}` : 'Take order'}</h2>
-      </div>
       {error && <Note kind="error">{error}</Note>}
 
-      <div className="bar-tk__grid">
+      <div className="bar-tk__grid" style={{ '--cart': `${cartWidth}px` }}>
         <section className="bar-tk__menu" aria-label="Menu">
           <div className="bar-tk__bar">
+            <button type="button" className="bar-btn bar-tk__back" onClick={onBack} aria-label="Back to open orders">← Orders</button>
             {(hasFood || canRest) && canBar && <Seg value={kind} onChange={switchKind} options={[['food', 'Food'], ['drinks', 'Drinks']]} />}
             <input className="bar-input bar-tk__search" type="search" placeholder={kind === 'food' ? 'Search dishes' : 'Search drinks or brands'} aria-label="Search" value={search} onChange={(e) => setSearch(e.target.value)} />
+            {kind === 'food' && <Seg value={diet} onChange={setDiet} options={[['ALL', 'All'], ['VEG', 'Veg'], ['NON_VEG', 'Non-veg']]} />}
           </div>
           {chips.length > 2 && (
             <div className="bar-tk__chips" role="group" aria-label="Sections">
@@ -298,8 +349,8 @@ export default function BarTakeOrder({ lodge = null, permissions = [], initialSi
               (drinks.length === 0 ? (
                 <div className="bar-empty">{menu.products.length === 0 ? 'No drinks yet. Add products under Bar menu & Stock.' : 'No drinks match.'}</div>
               ) : (
-                drinks.map((p) => (
-                  <div className={`bar-tk__row${p.stockMl <= 0 ? ' is-out' : ''}`} key={p.id}>
+                twoUp(drinks, (p) => p.sizes.filter((s) => s.isActive).length).map(([p, wide]) => (
+                  <div className={`bar-tk__row${p.stockMl <= 0 ? ' is-out' : ''}${wide ? ' is-wide' : ''}`} key={p.id}>
                     <div className="bar-tk__info">
                       <div className="bar-tk__name">
                         <i className={`bar-dot ${p.stockMl <= 0 ? 'bar-dot--out' : p.isLow ? 'bar-dot--low' : 'bar-dot--ok'}`} aria-hidden="true" />
@@ -312,8 +363,8 @@ export default function BarTakeOrder({ lodge = null, permissions = [], initialSi
                       {p.sizes.filter((s) => s.isActive).map((s) => {
                         const q = qtyOf(`d${s.id}`);
                         return (
-                          <button key={s.id} type="button" className="bar-tk__size" disabled={!s.isAvailable} aria-label={`Add ${p.name} ${s.label}`}
-                            onClick={() => addLine({ key: `d${s.id}`, kind: 'DRINK', menuItemId: s.id, name: p.name, size: s.label, price: s.price })}>
+                          <button key={s.id} type="button" className="bar-tk__size" disabled={!s.isAvailable} aria-disabled={p.stockMl < s.ml} aria-label={`Add ${p.name} ${s.label}`}
+                            onClick={() => addLine({ key: `d${s.id}`, kind: 'DRINK', menuItemId: s.id, name: p.name, size: s.label, price: s.price, productId: p.id, ml: s.ml, stockMl: p.stockMl })}>
                             <b>{s.label}</b>
                             <span>{formatPrice(s.price)}</span>
                             {q > 0 && <em className="bar-tk__qty">{q}</em>}
@@ -332,8 +383,8 @@ export default function BarTakeOrder({ lodge = null, permissions = [], initialSi
                 dishes.map((s) => (
                   <div key={s.id}>
                     <div className="bar-tk__section">{s.name}</div>
-                    {s.items.map((i) => (
-                      <div className="bar-tk__row" key={i.id}>
+                    {twoUp(s.items, (i) => (i.hadSizes ? i.portions.length : 1)).map(([i, wide]) => (
+                      <div className={`bar-tk__row${wide ? ' is-wide' : ''}`} key={i.id}>
                         <div className="bar-tk__info">
                           <div className="bar-tk__name">
                             <span className={`bar-veg bar-veg--${i.foodType === 'NON_VEG' ? 'non' : 'veg'}`} aria-label={i.foodType === 'NON_VEG' ? 'Non-veg' : 'Veg'} />
@@ -346,7 +397,7 @@ export default function BarTakeOrder({ lodge = null, permissions = [], initialSi
                             const q = qtyOf(key);
                             return (
                               <button key={p.id ?? 'x'} type="button" className="bar-tk__size" aria-label={`Add ${i.name} ${p.label}`}
-                                disabled={(i.hadSizes ? p : i).stockQty === 0}
+                                aria-disabled={(i.hadSizes ? p : i).stockQty === 0}
                                 onClick={() => addLine({ key, kind: 'FOOD', itemId: i.id, portionId: p.id, name: i.name, size: i.hadSizes ? p.label : '', price: p.price, max: (i.hadSizes ? p : i).stockQty })}>
                                 <b>{p.label}</b>
                                 <span>{formatPrice(p.price)}</span>
@@ -365,6 +416,24 @@ export default function BarTakeOrder({ lodge = null, permissions = [], initialSi
               ))}
           </div>
         </section>
+
+        <div
+          className="bar-tk__split"
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Order panel width"
+          aria-valuenow={cartWidth}
+          aria-valuemin={300}
+          aria-valuemax={640}
+          tabIndex={0}
+          title="Drag to resize. Double-click to reset."
+          onPointerDown={startResize}
+          onDoubleClick={() => resizeCart(340)}
+          onKeyDown={(e) => {
+            if (e.key === 'ArrowLeft') resizeCart(cartWidth + 20);
+            if (e.key === 'ArrowRight') resizeCart(cartWidth - 20);
+          }}
+        />
 
         <aside className="bar-tk__cart" id="bar-tk-cart" aria-label="New order">
           <header className="bar-tk__cart-head">
@@ -428,6 +497,12 @@ export default function BarTakeOrder({ lodge = null, permissions = [], initialSi
                   <input type="tel" inputMode="numeric" autoComplete="off" maxLength={14} value={guestPhone} placeholder="Optional" onChange={(e) => setGuestPhone(e.target.value)} />
                 </label>
               </>
+            )}
+            {restaurant && (
+              <label className="bar-field bar-tk__note">
+                <span>Kitchen note</span>
+                <input value={note} maxLength={300} placeholder="e.g. less spicy" onChange={(e) => setNote(e.target.value)} />
+              </label>
             )}
           </div>
           )}

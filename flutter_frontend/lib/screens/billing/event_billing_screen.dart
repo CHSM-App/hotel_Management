@@ -44,7 +44,9 @@ class _EventBillingScreenState extends ConsumerState<EventBillingScreen> {
 
   // Lists land on the spreadsheet view — mirrors the web's own
   // `useState('sheet')` in Billing.jsx.
-  String _view = 'table';
+  /// Null until the desk picks one: cards on a phone, the sheet on anything wider.
+  String? _viewChoice;
+  String get _view => _viewChoice ?? (AppTheme.isPhone(context) ? 'card' : 'table');
 
   // 'all', 'advance' (receipts) or 'final' — same kinds as the Bills tab.
   String _kind = 'all';
@@ -105,7 +107,7 @@ class _EventBillingScreenState extends ConsumerState<EventBillingScreen> {
           BillingSearchAndViewToggle(
             controller: _search,
             view: _view,
-            onViewChanged: (v) => setState(() => _view = v),
+            onViewChanged: (v) => setState(() => _viewChoice = v),
             onSearchChanged: () => setState(() {}),
             hint: 'Search function, venue, organiser',
             filterMulti: true,

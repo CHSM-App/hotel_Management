@@ -10,7 +10,6 @@ import '../../widgets/neu.dart';
 import '../theme.dart';
 import 'add_room_page.dart';
 import 'room_form_pieces.dart';
-import 'room_form_sheet.dart';
 import '../../widgets/adaptive_grid.dart';
 
 /// The room grid — same cards the web "Rooms" tab shows. Tapping a card's
@@ -349,7 +348,7 @@ class _RoomCardState extends ConsumerState<_RoomCard> {
                       runSpacing: desktop ? 6 : 4,
                       children: [
                         if (room.floor != null && room.floor!.isNotEmpty)
-                          _Chip(Icons.layers_outlined, formatFloor(room.floor)),
+                          _Chip(Icons.layers_outlined, room.floor!.trim()),
                         if (room.isDormitory) ...[
                           _Chip(
                             Icons.groups_outlined,

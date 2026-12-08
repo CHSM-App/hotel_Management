@@ -10,6 +10,7 @@ class RoomCategory {
   final num basePrice;
   final bool isActive;
   final int? tapeOrder;
+  final bool isDormitory;
 
   const RoomCategory({
     required this.id,
@@ -17,6 +18,7 @@ class RoomCategory {
     required this.basePrice,
     required this.isActive,
     this.tapeOrder,
+    this.isDormitory = false,
   });
 
   factory RoomCategory.fromJson(Map<String, dynamic> json) => RoomCategory(
@@ -25,5 +27,6 @@ class RoomCategory {
     basePrice: asNum(json['basePrice']),
     isActive: asBool(json['isActive']),
     tapeOrder: json['tapeOrder'] == null ? null : asInt(json['tapeOrder']),
+    isDormitory: asBool(json['isDormitory']),
   );
 }

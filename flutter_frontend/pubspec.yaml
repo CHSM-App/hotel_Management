@@ -73,6 +73,8 @@ dependencies:
   firebase_core: ^5.2.0
   firebase_messaging: ^17.1.0
   flutter_local_notifications: ^23.0.4
+  camera_windows: ^0.3.1
+  camera_platform_interface: ^2.15.1
 
   # Serialization is hand-written rather than generated.
   #

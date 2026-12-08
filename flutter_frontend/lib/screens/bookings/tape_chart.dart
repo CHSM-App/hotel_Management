@@ -277,54 +277,26 @@ class _TapeChartState extends ConsumerState<TapeChart>
   /// old chip once the animation settled with nothing left to correct it.
   bool _jumpingToChip = false;
 
-  /// Set once a chip jump lands clamped short of its target (the tapped
-  /// category can't be scrolled far enough to reach the header — a short
-  /// trailing band, say). [_jumpToKey]'s own `whenComplete` already skips
-  /// re-deriving the active chip from scroll position for that one settle,
-  /// but `_vScroll`'s plain listener fires again on its own right after —
-  /// scroll physics applying a final correction once the animation hands
-  /// off — and that call isn't guarded by the one-shot `clamped` check, so
-  /// it was re-running the geometry read and silently overwriting the
-  /// tapped chip's highlight with whatever the clamped position actually
-  /// shows underneath the header. Keeping detection suppressed until the
-  /// desk drags the chart by hand again (cleared below, in the vertical
-  /// `ScrollStartNotification` case) keeps the tapped chip in charge for as
-  /// long as nothing has genuinely moved the chart since.
-  bool _suppressAutoDetect = false;
-
   void _updateActiveCategoryFromScroll() {
-    if (_jumpingToChip || _suppressAutoDetect) return;
+    if (_jumpingToChip) return;
     if (!mounted || !_vScroll.hasClients) return;
     final sections = _sectionsOf(ref.read(bookingViewModelProvider));
     if (sections.isEmpty) return;
     final viewportBox = _scrollViewKey.currentContext?.findRenderObject();
     if (viewportBox is! RenderBox || !viewportBox.attached) return;
     final headerHeight = _DateHeaderDelegate.heightFor(sections.length > 1, datesPinned: !_desktop);
-    final viewportHeight = viewportBox.size.height;
-    // The active section is whichever band actually occupies the most of
-    // the visible area below the pinned header right now — not just the
-    // first one whose bottom hasn't fully scrolled past it. A tall band
-    // sitting mostly above the header but still poking a sliver below it
-    // used to keep winning even once a shorter band underneath (a one-room
-    // Dormitory, say) had taken over most of the screen, leaving the chip
-    // strip stuck on the band the desk had actually scrolled away from.
-    // Measuring each band's visible span against the header line and the
-    // bottom of the viewport and picking the one with the most of it on
-    // screen matches what the desk is actually looking at.
+    // The active section is the band at the top of the chart: the first one
+    // still reaching below the pinned header. Every band can scroll up there
+    // (see the last band's minimum height in [_buildBody]).
     String? found;
-    double bestVisible = 0;
     for (final section in sections) {
       final box = _sectionKeys[section.categoryName]?.currentContext
           ?.findRenderObject();
       if (box is! RenderBox || !box.attached) continue;
       final top = box.localToGlobal(Offset.zero, ancestor: viewportBox).dy;
-      final bottom = top + box.size.height;
-      final visibleTop = top < headerHeight ? headerHeight : top;
-      final visibleBottom = bottom > viewportHeight ? viewportHeight : bottom;
-      final visible = visibleBottom - visibleTop;
-      if (visible > bestVisible) {
-        bestVisible = visible;
+      if (top + box.size.height > headerHeight + 40) {
         found = section.categoryName;
+        break;
       }
     }
     found ??= sections.last.categoryName;
@@ -425,11 +397,6 @@ class _TapeChartState extends ConsumerState<TapeChart>
               'activeCategory=${_activeCategory.value}');
           if (!isChipTap) return;
           _jumpingToChip = false;
-          if (clamped) {
-            _suppressAutoDetect = true;
-            return;
-          }
-          _suppressAutoDetect = false;
           // One settled read once the boxes have actually laid out at the
           // landed offset, so dragging away afterward still tracks whatever
           // chip the chart is really showing.
@@ -611,7 +578,7 @@ class _TapeChartState extends ConsumerState<TapeChart>
         // panel doesn't flip it into the roomier tablet sizing.
         final desktop = MediaQuery.sizeOf(context).width >= AppTheme.bpChartMonth;
         _desktop = desktop;
-        final rowHeight = desktop ? 30.0 : (wide ? 41.6 : 32.0);
+        final rowHeight = desktop ? 27.0 : (wide ? 41.6 : 32.0);
         final roomCol = desktop ? 112.0 : (wide ? 96.0 : 44.0);
         // Square boxes (width = row height), small enough that a wide window
         // shows as many nights as possible; the rest scrolls sideways, with the
@@ -703,19 +670,17 @@ class _TapeChartState extends ConsumerState<TapeChart>
       if (mounted) _updateActiveCategoryFromScroll();
     });
 
-    final chart = RefreshIndicator(
+    final chart = LayoutBuilder(builder: (context, box) {
+    // Height left under the pinned header: the last band takes at least this,
+    // so its chip can bring it to the top like any other.
+    final underHeader = box.maxHeight -
+        _DateHeaderDelegate.heightFor(sections.length > 1, datesPinned: !_desktop) -
+        (_desktop ? AppTheme.s8 + AppTheme.s12 : AppTheme.s12 + 96);
+    return RefreshIndicator(
       onRefresh: () => ref.read(bookingViewModelProvider.notifier).loadChart(),
       child: NotificationListener<ScrollNotification>(
         onNotification: (notification) {
           final metrics = notification.metrics;
-          if (metrics.axis == Axis.vertical &&
-              notification is ScrollStartNotification &&
-              notification.dragDetails != null) {
-            // A real finger drag on the room list — the chart has moved for
-            // a reason other than a chip jump, so resume trusting scroll
-            // position to drive the active chip again.
-            _suppressAutoDetect = false;
-          }
           if (metrics.axis != Axis.horizontal || metrics.maxScrollExtent <= 0) {
             return false;
           }
@@ -771,7 +736,16 @@ class _TapeChartState extends ConsumerState<TapeChart>
                 child: Column(
                   children: [
                     for (final section in sections) ...[
-                      Container(
+                      ConstrainedBox(
+                        constraints: BoxConstraints(
+                          minHeight: sections.length > 1 && section == sections.last && underHeader > 0
+                              ? underHeader
+                              : 0,
+                        ),
+                        child: Align(
+                        alignment: Alignment.topCenter,
+                        heightFactor: 1,
+                        child: Container(
                         key: _keyFor(section.categoryName),
                         decoration: BoxDecoration(
                           color: AppTheme.card,
@@ -811,6 +785,8 @@ class _TapeChartState extends ConsumerState<TapeChart>
                           visibleRange: section == sections.first ? _visibleRange : null,
                         ),
                       ),
+                      ),
+                      ),
                       SizedBox(height: _desktop ? AppTheme.s8 : AppTheme.s12),
                     ],
                   ],
@@ -821,11 +797,32 @@ class _TapeChartState extends ConsumerState<TapeChart>
         ),
       ),
     );
+    });
 
     if (!_desktop) return chart;
     return Column(
       children: [
         _ChartToolbar(
+          // Guest search, on the Windows app only.
+          search: !kIsWeb && defaultTargetPlatform == TargetPlatform.windows
+              ? _SearchBar(
+                  value: state.chartSearch,
+                  hitCount: state.chartSearchHits.length,
+                  hitIndex: state.chartHitIndex,
+                  onChanged: (text) {
+                    ref.read(bookingViewModelProvider.notifier).setChartSearch(text);
+                    _jumpToActiveHit();
+                  },
+                  suggest: (text) => ref.read(bookingViewModelProvider).copyWith(chartSearch: text).chartSearchHits,
+                  roomNumbers: {
+                    for (final section in sections)
+                      for (final r in section.rooms) r.room.id: r.room.roomNumber,
+                  },
+                  onPick: _pickHit,
+                  onPrev: () => _stepHit(-1),
+                  onNext: () => _stepHit(1),
+                )
+              : null,
           sections: sections,
           today: todayDate,
           from: state.chartFrom,
@@ -915,6 +912,22 @@ class _TapeChartState extends ConsumerState<TapeChart>
       roomOf: (roomId) => roomsById[roomId],
     );
     if (picked != null && mounted) _flashRoom(picked);
+  }
+
+  void _stepHit(int n) {
+    ref.read(bookingViewModelProvider.notifier).stepChartHit(n);
+    _jumpToActiveHit();
+  }
+
+  void _pickHit(TapeChartBooking picked) {
+    final state = ref.read(bookingViewModelProvider);
+    final index = state.chartSearchHits.indexWhere((b) => b.id == picked.id && b.roomId == picked.roomId);
+    if (index >= 0) _stepHit(index - state.chartHitIndex);
+  }
+
+  void _jumpToActiveHit() {
+    final hit = ref.read(bookingViewModelProvider).chartActiveHit;
+    if (hit != null) _flashRoom(hit);
   }
 
   /// Takes the chart to one room of a booking: its tile is highlighted and
@@ -1225,8 +1238,14 @@ class _SearchBar extends StatefulWidget {
   final ValueChanged<String> onChanged;
   final VoidCallback onPrev;
   final VoidCallback onNext;
+  final List<TapeChartBooking> Function(String text) suggest;
+  final Map<int, String> roomNumbers;
+  final ValueChanged<TapeChartBooking> onPick;
 
   const _SearchBar({
+    required this.suggest,
+    required this.roomNumbers,
+    required this.onPick,
     required this.value,
     required this.hitCount,
     required this.hitIndex,
@@ -1242,23 +1261,199 @@ class _SearchBar extends StatefulWidget {
 class _SearchBarState extends State<_SearchBar> {
   late final _controller = TextEditingController(text: widget.value);
 
+  final _focus = FocusNode();
+
   @override
   void dispose() {
     _controller.dispose();
+    _focus.dispose();
     super.dispose();
+  }
+
+  /// One suggestion: who and in what state, where and when with the money,
+  /// then whatever identifies the stay.
+  Widget _suggestion(TapeChartBooking b) {
+    final (String status, Color tone) = switch (b.status) {
+      'CHECKED_IN' => ('Checked in', AppTheme.checkedIn),
+      'CHECKED_OUT' => ('Stayed', AppTheme.stayed),
+      _ => ('Reserved', AppTheme.reserved),
+    };
+    final name = (b.guestName ?? '').trim().isEmpty ? 'Unnamed guest' : b.guestName!.trim();
+    final room = widget.roomNumbers[b.roomId];
+    const detail = TextStyle(color: AppTheme.muted, fontSize: 12);
+
+    Widget fact(IconData icon, String? value) => (value ?? '').isEmpty
+        ? const SizedBox.shrink()
+        : Padding(
+            padding: const EdgeInsets.only(right: AppTheme.s12, top: 4),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon, size: 13, color: AppTheme.muted),
+                const SizedBox(width: 4),
+                Flexible(child: Text(value!, style: detail, overflow: TextOverflow.ellipsis)),
+              ],
+            ),
+          );
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: AppTheme.s12, vertical: 10),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // The room is what the desk is looking for, so it leads.
+          Container(
+            width: 46,
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            decoration: BoxDecoration(
+              color: tone.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(AppTheme.rSmall),
+            ),
+            child: Column(
+              children: [
+                const Text('ROOM', style: TextStyle(color: AppTheme.muted, fontSize: 9, fontWeight: FontWeight.w700)),
+                Text(
+                  room ?? '—',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: AppTheme.heading, fontSize: 14, fontWeight: FontWeight.w800),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: AppTheme.s12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: AppTheme.heading, fontSize: 14, fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                    const SizedBox(width: AppTheme.s8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: tone.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(color: tone.withValues(alpha: 0.4)),
+                      ),
+                      child: Text(status, style: const TextStyle(color: AppTheme.heading, fontSize: 11, fontWeight: FontWeight.w700)),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        b.checkInDate == null ? '' : '${formatIsoDate(b.checkInDate!)} → ${formatCheckOut(b.checkOutDate)}',
+                        style: const TextStyle(color: AppTheme.text, fontSize: 12, fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                    if (b.totalPrice != null)
+                      Text(
+                        formatPrice(b.totalPrice!),
+                        style: const TextStyle(color: AppTheme.heading, fontSize: 13, fontWeight: FontWeight.w700),
+                      ),
+                  ],
+                ),
+                Wrap(
+                  children: [
+                    fact(Icons.phone_outlined, b.guestPhone),
+                    fact(Icons.badge_outlined, b.idProofNumber),
+                    fact(Icons.confirmation_number_outlined, b.bookingNumber),
+                    fact(Icons.receipt_long_outlined, b.invoiceNumber),
+                    fact(Icons.group_outlined, b.coGuestNames.join(', ')),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
+    return RawAutocomplete<TapeChartBooking>(
+      textEditingController: _controller,
+      focusNode: _focus,
+      optionsBuilder: (value) => widget.suggest(value.text),
+      // Picking a stay leaves what was typed, so the stepper keeps working.
+      displayStringForOption: (_) => _controller.text,
+      onSelected: widget.onPick,
+      fieldViewBuilder: (context, _, __, onSubmitted) => _field(context, onSubmitted),
+      optionsViewBuilder: (context, onSelected, options) => Align(
+        alignment: Alignment.topLeft,
+        child: Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Material(
+          elevation: 10,
+          shadowColor: Colors.black26,
+          color: AppTheme.card,
+          clipBehavior: Clip.antiAlias,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppTheme.rMedium),
+            side: const BorderSide(color: AppTheme.border2),
+          ),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 400, maxHeight: 380),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Container(
+                  color: AppTheme.sidebarBrandWash,
+                  padding: const EdgeInsets.symmetric(horizontal: AppTheme.s12, vertical: 8),
+                  child: Text(
+                    '${options.length} ${options.length == 1 ? 'MATCH' : 'MATCHES'}',
+                    style: const TextStyle(color: AppTheme.text, fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 0.4),
+                  ),
+                ),
+                Flexible(
+                  child: ListView.separated(
+              padding: EdgeInsets.zero,
+              shrinkWrap: true,
+              itemCount: options.length,
+              separatorBuilder: (_, __) => const Divider(height: 1),
+              itemBuilder: (context, i) {
+                final b = options.elementAt(i);
+                return InkWell(
+                  onTap: () => onSelected(b),
+                  // The row the keyboard arrows are on.
+                  child: ColoredBox(
+                    color: AutocompleteHighlightedOption.of(context) == i
+                        ? AppTheme.accent.withValues(alpha: 0.08)
+                        : Colors.transparent,
+                    child: _suggestion(b),
+                  ),
+                );
+              },
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        ),
+      ),
+    );
+  }
+
+  Widget _field(BuildContext context, VoidCallback onSubmitted) {
     final hasQuery = widget.value.trim().isNotEmpty;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: AppTheme.s12),
-      decoration: BoxDecoration(
-        color: AppTheme.card,
-        borderRadius: BorderRadius.circular(AppTheme.rMedium),
-        border: Border.all(color: AppTheme.border),
-        boxShadow: AppTheme.subtle,
-      ),
+      height: 44,
+      padding: const EdgeInsets.only(left: 14, right: 6),
+      decoration: _ChartToolbar._pill(),
       child: Row(
         children: [
           const Icon(Icons.search_rounded, size: 18, color: AppTheme.muted),
@@ -1266,12 +1461,19 @@ class _SearchBarState extends State<_SearchBar> {
           Expanded(
             child: TextField(
               controller: _controller,
+              focusNode: _focus,
+              onSubmitted: (_) => onSubmitted(),
               onChanged: widget.onChanged,
               style: const TextStyle(color: AppTheme.heading, fontSize: 14),
               decoration: const InputDecoration(
                 isDense: true,
+                filled: false,
                 border: InputBorder.none,
-                hintText: 'Find a guest — name, phone, ID or invoice',
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
+                contentPadding: EdgeInsets.zero,
+                // Short enough not to be cut off in the narrow toolbar slot.
+                hintText: 'Search guest, phone, ID…',
                 hintStyle: TextStyle(color: AppTheme.muted, fontSize: 13),
               ),
             ),
@@ -1287,18 +1489,24 @@ class _SearchBarState extends State<_SearchBar> {
               icon: const Icon(Icons.keyboard_arrow_up_rounded, size: 20),
               color: AppTheme.text,
               visualDensity: VisualDensity.compact,
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints.tightFor(width: 26, height: 32),
               onPressed: widget.hitCount == 0 ? null : widget.onPrev,
             ),
             IconButton(
               icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 20),
               color: AppTheme.text,
               visualDensity: VisualDensity.compact,
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints.tightFor(width: 26, height: 32),
               onPressed: widget.hitCount == 0 ? null : widget.onNext,
             ),
             IconButton(
               icon: const Icon(Icons.close_rounded, size: 18),
               color: AppTheme.muted,
               visualDensity: VisualDensity.compact,
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints.tightFor(width: 26, height: 32),
               onPressed: () {
                 _controller.clear();
                 widget.onChanged('');
@@ -2934,21 +3142,9 @@ class _TileState extends State<_Tile> {
 
   Color get _fill {
     final s = widget.stay;
-    if (s == null) {
-      // A night nobody has booked, but somebody has a draft on — yellow, the
-      // same colour the web tape chart marks a parked booking with. It is
-      // still sellable, which is why this only fires once there is no real
-      // stay on the night at all.
-      if (widget.draft != null) return AppTheme.draft;
-      if (widget.notReady != null) return _kTapeNotReadyColor;
-      if (widget.isPast) return AppTheme.border;
-      // A weekend night sells the same as any other, but the web tape chart
-      // washes it a touch deeper so a run of Saturdays stands out at a
-      // glance — the same cue this carries over.
-      return widget.isWeekend
-          ? AppTheme.vacant.withValues(alpha: 0.28)
-          : AppTheme.vacant.withValues(alpha: 0.16);
-    }
+    // Only asked for a bar, so no stay means a draft; empty nights are
+    // coloured in [_tile].
+    if (s == null) return AppTheme.draft;
     switch (s.status) {
       case 'CHECKED_IN':
         return AppTheme.checkedIn;
@@ -2960,7 +3156,10 @@ class _TileState extends State<_Tile> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      widget.isActiveHit ? _Blink(child: _tile(context)) : _tile(context);
+
+  Widget _tile(BuildContext context) {
     final s = widget.stay;
     final d = widget.draft;
     final occ = widget.dormitoryOccupancy;
@@ -2970,6 +3169,22 @@ class _TileState extends State<_Tile> {
     // opens a new booking against whichever beds are still free rather than
     // any one of them.
     final isPartial = occ?.isPartial ?? false;
+    // An empty night, drawn with tapeChart.css's own vacant / weekend / past /
+    // not-ready colours.
+    final empty = s == null && d == null && !isPartial && !widget.isFlash;
+    final emptyFill = widget.notReady != null
+        ? _kTapeNotReadyColor
+        : widget.isPast
+        ? const Color(0xFFECEEF1)
+        : widget.isWeekend
+        ? const Color(0xFFDCEFE3)
+        : const Color(0xFFE8F5EC);
+    final emptyEdge = widget.notReady != null
+        ? _kTapeNotReadyColor
+        : widget.isPast
+        ? Colors.transparent
+        : const Color(0xFF9FCFB2);
+    final bar = !empty && !isPartial && !widget.isFlash;
 
     // A vacant night stands alone — each is its own small rounded box, the
     // way the web tape chart draws an empty grid. A stay's own nights are
@@ -3026,10 +3241,11 @@ class _TileState extends State<_Tile> {
           width: widget.size,
           height: widget.height,
           padding: EdgeInsets.only(
-            top: 3,
-            bottom: 3,
-            left: roundLeft ? 3 : 0,
-            right: roundRight ? 3 : 0,
+            // The web's 26px box in a 30px column, bars inset 2px at the ends.
+            top: 2,
+            bottom: 2,
+            left: roundLeft ? (bar ? 2 : 1.5) : 0,
+            right: roundRight ? (bar ? 2 : 1.5) : 0,
           ),
           child: Container(
             decoration: BoxDecoration(
@@ -3038,21 +3254,15 @@ class _TileState extends State<_Tile> {
               // uses for status, search or today — rather than only ringing
               // it, so it still reads clearly against a tile already its own
               // bright fill (checked-in green, reserved orange-brown, …).
-              color: widget.isFlash ? _Tile._flashColor : (isPartial ? null : _fill),
+              color: widget.isFlash
+                  ? _Tile._flashColor
+                  : (isPartial || bar ? null : emptyFill),
               boxShadow: widget.isFlash
                   ? [
                       BoxShadow(
                         color: _Tile._flashColor.withValues(alpha: 0.65),
                         blurRadius: 6,
                         spreadRadius: 1,
-                      ),
-                    ]
-                  : (!isPartial && s != null)
-                  ? [
-                      BoxShadow(
-                        color: _fill.withValues(alpha: 0.35),
-                        offset: const Offset(0, 1.5),
-                        blurRadius: 3,
                       ),
                     ]
                   : null,
@@ -3071,10 +3281,20 @@ class _TileState extends State<_Tile> {
                         1,
                       ],
                     )
+                  // A stay's bar: its colour under a soft top highlight.
+                  : bar
+                  ? LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        Color.alphaBlend(Colors.white.withValues(alpha: 0.16), _fill),
+                        Color.alphaBlend(Colors.black.withValues(alpha: 0.04), _fill),
+                      ],
+                    )
                   : null,
               borderRadius: BorderRadius.horizontal(
-                left: roundLeft ? const Radius.circular(8) : Radius.zero,
-                right: roundRight ? const Radius.circular(8) : Radius.zero,
+                left: roundLeft ? Radius.circular(bar ? 6 : 4) : Radius.zero,
+                right: roundRight ? Radius.circular(bar ? 6 : 4) : Radius.zero,
               ),
               // A search hit rings violet — a colour nothing else on the chart
               // uses, the same way the web tape chart marks it — brighter and
@@ -3092,8 +3312,9 @@ class _TileState extends State<_Tile> {
                       color: const Color(0xFF7C3AED).withValues(alpha: 0.55),
                       width: 1.6,
                     )
-                  : (widget.isToday && s == null && d == null && !isPartial)
-                  ? Border.all(color: AppTheme.accent, width: 1.4)
+                  // Today is marked in the date header only, as on the web.
+                  : empty
+                  ? Border.all(color: emptyEdge)
                   : null,
             ),
             alignment: Alignment.center,
@@ -3108,12 +3329,91 @@ class _TileState extends State<_Tile> {
                   )
                 // An online stay carries its platform's letter on the first
                 // night only, like the web chart's chip: one mark per stay.
-                : (s != null && s.isOta && widget.isRunStart && widget.size >= 34)
+                : (s != null && s.isOta && widget.isRunStart)
                 ? OtaChip(channel: s.channel)
+                : empty && (!widget.isPast || widget.notReady != null)
+                ? CustomPaint(
+                    size: Size.infinite,
+                    painter: widget.notReady != null
+                        ? const _CarvePainter(Color(0x38000000), null)
+                        : const _CarvePainter(Color(0xFFBFD8C7), Colors.white),
+                  )
                 : null,
           ),
         ),
       ),
+    );
+  }
+}
+
+/// The web's inset box-shadows (`.tape-tile--vacant`): [shade] along the top
+/// and left, [light] along the bottom and right, so an empty night looks carved.
+class _CarvePainter extends CustomPainter {
+  final Color shade;
+  final Color? light;
+  const _CarvePainter(this.shade, this.light);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final box = RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(3));
+    canvas.clipRRect(box);
+    // Everything outside the box, shifted in by [shift] and blurred: only the
+    // soft edge that lands inside the clip shows.
+    void edge(Color color, double shift, double blur) => canvas.drawPath(
+      Path()
+        ..fillType = PathFillType.evenOdd
+        ..addRect(box.outerRect.inflate(8))
+        ..addRRect(box.shift(Offset(shift, shift))),
+      Paint()
+        ..color = color
+        ..maskFilter = MaskFilter.blur(BlurStyle.normal, blur),
+    );
+    edge(shade, 1.5, 1.4);
+    if (light != null) edge(light!, -1, 0.9);
+  }
+
+  @override
+  bool shouldRepaint(_CarvePainter old) => old.shade != shade || old.light != light;
+}
+
+/// The blinking ring on the stay picked in the search, the app's version of
+/// the web chart's pulse. Holds still when the system asks for no animations.
+class _Blink extends StatefulWidget {
+  final Widget child;
+  const _Blink({required this.child});
+
+  @override
+  State<_Blink> createState() => _BlinkState();
+}
+
+class _BlinkState extends State<_Blink> with SingleTickerProviderStateMixin {
+  late final _pulse = AnimationController(vsync: this, duration: const Duration(milliseconds: 600))
+    ..repeat(reverse: true);
+
+  @override
+  void dispose() {
+    _pulse.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final still = MediaQuery.disableAnimationsOf(context);
+    return AnimatedBuilder(
+      animation: _pulse,
+      child: widget.child,
+      builder: (context, child) {
+        final t = still ? 1.0 : _pulse.value;
+        return DecoratedBox(
+          position: DecorationPosition.foreground,
+          decoration: BoxDecoration(
+            color: const Color(0xFF7C3AED).withValues(alpha: 0.35 * t),
+            border: Border.all(color: const Color(0xFF7C3AED).withValues(alpha: t), width: 2.5),
+            borderRadius: BorderRadius.circular(6),
+          ),
+          child: child,
+        );
+      },
     );
   }
 }
@@ -3138,7 +3438,10 @@ class _ChartToolbar extends StatelessWidget {
   final VoidCallback onDrafts;
   final VoidCallback onQuotation;
 
+  final Widget? search;
+
   const _ChartToolbar({
+    this.search,
     required this.sections,
     required this.today,
     required this.from,
@@ -3255,6 +3558,14 @@ class _ChartToolbar extends StatelessWidget {
                   ),
                 ),
               ),
+              if (search != null) ...[
+                const SizedBox(width: AppTheme.s12),
+                SizedBox(
+                  width: MediaQuery.sizeOf(context).width < AppTheme.bpChartRoomy ? 220 : 340,
+                  child: search,
+                ),
+                const SizedBox(width: AppTheme.s12),
+              ],
               // The three actions right-aligned; they scale down together rather
               // than overflow when large text or a narrow pane leaves no room.
               Expanded(
@@ -3303,16 +3614,16 @@ class _ChartToolbar extends StatelessWidget {
                 onPressed: onNewBooking,
                 icon: const Icon(Icons.add_rounded, size: 20),
                 label: const Text('New booking'),
-                // The web's amber `btn-accent`.
+                // The web chart's blue (`.bookings-panel__toolbar-actions .btn-accent`).
                 style: FilledButton.styleFrom(
-                  backgroundColor: AppTheme.cta,
-                  foregroundColor: AppTheme.ctaInk,
+                  backgroundColor: const Color(0xFF3B5A8C),
+                  foregroundColor: Colors.white,
                   minimumSize: const Size(0, 44),
                   padding: const EdgeInsets.symmetric(horizontal: 22),
                   textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
                   shape: navButtonShape,
                   elevation: 3,
-                  shadowColor: AppTheme.cta.withValues(alpha: 0.5),
+                  shadowColor: const Color(0xFF1B2A42).withValues(alpha: 0.5),
                 ),
               ),
                       ],

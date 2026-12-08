@@ -496,7 +496,8 @@ export default function Billing({ lodge, billNowBookingId = null, billNowEventId
   // has no "ready" tab, so a link to one has to land somewhere real too.
   const activeTab = forceTab && tabs.some((t) => t.key === forceTab) ? forceTab : tabs.some((t) => t.key === tab) ? tab : defaultTab;
   // Lists open as a spreadsheet; the cards are one click away.
-  const [listView, setListView] = useState('sheet');
+  // Cards on a phone, the sheet on anything wider — as in the app.
+  const [listView, setListView] = useState(() => (window.matchMedia('(max-width: 640px)').matches ? 'cards' : 'sheet'));
   const [billSort, setBillSort] = useState({ key: null, dir: 1 });
   const toggleBillSort = (key) => setBillSort((cur) => (cur.key === key ? { key, dir: -cur.dir } : { key, dir: 1 }));
   // A column only earns its place when some stay has something in it.
@@ -2284,60 +2285,10 @@ export default function Billing({ lodge, billNowBookingId = null, billNowEventId
                   </div>
                 </section>
               )}
-              <div className="chart-list" hidden={listView !== 'cards'}>
-                {visibleInvoices.map((inv) => {
-                  const source = billSource(inv);
-                  return (
-                    <button
-                      type="button"
-                      className={`chart-row billing-panel__invoice-row billing-panel__invoice-row--${tagClass(source)}${
-                        inv.status === 'VOID' ? ' billing-panel__invoice-row--void' : ''
-                      }`}
-                      key={inv.rowKey ?? inv.id}
-                      onClick={() => openDetail(inv)}
-                    >
-                      <span className="chart-row__name">
-                        <span className="billing-panel__invoice-id">
-                          {inv.invoiceNumber}
-                          <span className={`bill-tag bill-tag--${tagClass(source)}`}>{sourceLabel(inv)}</span>
-                        </span>
-                        <span className="chart-row__dates">
-                          {/* A food bill has no guest and no room to name, so it
-                              identifies itself by the table it closed. The date
-                              earns its place now the list filters by month —
-                              without it a row can't say why it is on screen. */}
-                          {inv.kind === 'FOOD'
-                            ? inv.tableLabel || 'Counter'
-                            : inv.kind === 'SERVICE'
-                              ? inv.guestName || inv.tableLabel || 'Walk-in'
-                              : inv.kind === 'EVENT'
-                                ? `${inv.guestName} · ${inv.venueName || 'Function'}`
-                                : `${inv.guestName} · ${inv.roomNumber}`}
-                          {inv.bookingNumber && ` · ${inv.bookingNumber}`}
-                          {inv.createdAt && ` · ${formatBillDate(inv.createdAt)}`}
-                          {/* Why anybody looks a receipt up again: what is
-                              still to come on the stay it was taken against,
-                              or — once that stay fell through — what became
-                              of the money instead. */}
-                          {inv.kind === 'ADVANCE' &&
-                            inv.cancelled &&
-                            ` · Cancelled — ${advanceSettlementLabel(inv)}`}
-                          {inv.kind === 'ADVANCE' &&
-                            !inv.cancelled &&
-                            inv.balanceDue > 0 &&
-                            ` · ${formatPrice(inv.balanceDue)} due`}
-                        </span>
-                      </span>
-                      <span className="billing-panel__queue-actions">
-                        <span className={`bill-tag bill-tag--${DOCUMENT_TAG[inv.documentType]}`}>
-                          {DOCUMENT_LABEL[inv.documentType]}
-                        </span>
-                        {inv.status === 'VOID' && <span className="bill-tag bill-tag--void">Void</span>}
-                        <span className="chart-row__value">{formatPrice(inv.totalAmount)}</span>
-                      </span>
-                    </button>
-                  );
-                })}
+              <div className="bill-cards" hidden={listView !== 'cards'}>
+                {visibleInvoices.map((inv) => (
+                  <BillCard key={inv.rowKey ?? inv.id} inv={inv} onOpen={() => openDetail(inv)} />
+                ))}
               </div>
             </>
           )}
@@ -3705,6 +3656,76 @@ const REPORT_COLUMNS = [
 ];
 
 // A bill's credit cell: the amount, with who owes it underneath.
+// One issued bill or advance receipt. Reads top to bottom: who and how much,
+// which document, then how it was paid. Mirrors bill_card.dart in the app.
+function BillCard({ inv, onOpen }) {
+  const isVoid = inv.status === 'VOID';
+  const isAdvance = inv.kind === 'ADVANCE';
+  const credit = Number(inv.creditAmount) || 0;
+  const due = isAdvance && !inv.cancelled ? Number(inv.balanceDue) || 0 : 0;
+  const advance = (Number(inv.advancePaid) || 0) - (Number(inv.otaPrepaidAmount) || 0);
+
+  const place =
+    inv.kind === 'EVENT'
+      ? inv.venueName || 'Function'
+      : inv.kind === 'FOOD' || inv.kind === 'SERVICE'
+        ? inv.tableLabel || 'Counter'
+        : inv.roomNumber && `${inv.isDormitory ? 'Dorm' : 'Room'} ${inv.roomNumber}`;
+  const paidBy =
+    inv.paymentLines?.length > 1
+      ? inv.paymentLines.map((l) => `${l.method} ${formatPrice(l.amount)}`).join(' + ')
+      : inv.balancePaymentMethod;
+
+  let status = [credit > 0 ? 'Credit' : 'Paid', paidBy].filter(Boolean).join(' · ');
+  let tone = credit > 0 ? 'warn' : 'ok';
+  if (isVoid) [status, tone] = ['Void', 'void'];
+  else if (isAdvance && inv.cancelled) [status, tone] = [`Cancelled — ${advanceSettlementLabel(inv)}`, 'void'];
+  else if (isAdvance) [status, tone] = due > 0 ? ['Part paid', 'warn'] : ['Paid in full', 'ok'];
+
+  const figures = (
+    isAdvance
+      ? [['Still due', due, true]]
+      : [
+          ['Paid online', Number(inv.otaPrepaidAmount) || 0],
+          ['Advance', advance],
+          ['Collected', Number(inv.balanceCollected) || 0, false, true],
+          ['On credit', credit, true],
+        ]
+  ).filter(([, value, , always]) => value > 0 || always);
+
+  return (
+    <button type="button" className={`bill-card bill-card--${tone}`} onClick={onOpen}>
+      <span className="bill-card__top">
+        <span className="bill-card__number">{`${DOCUMENT_LABEL[inv.documentType]} ${inv.invoiceNumber ?? ''}`.trim()}</span>
+        <span className="bill-card__guest">{inv.guestName}</span>
+        <span className="bill-card__total">{formatPrice(inv.totalAmount)}</span>
+      </span>
+      <span className="bill-card__meta">
+        {[
+          place,
+          inv.bookingNumber,
+          inv.createdAt && formatBillDate(inv.createdAt),
+        ]
+          .filter(Boolean)
+          .join('  ·  ')}
+      </span>
+      {figures.length > 0 && (
+        <span className="bill-card__figures">
+          {figures.map(([label, value, warn]) => (
+            <span key={label} className={`bill-card__figure${warn ? ' bill-card__figure--warn' : ''}${label === 'Advance' || label === 'Paid online' ? ' bill-card__figure--advance' : ''}`}>
+              {label} <strong>{formatPrice(value)}</strong>
+            </span>
+          ))}
+        </span>
+      )}
+      <span className="bill-card__foot">
+        <span className="bill-card__status">{status}</span>
+        <span className="bill-card__view">View →</span>
+      </span>
+    </button>
+  );
+}
+
 function CreditCell({ inv }) {
   if (!(Number(inv.creditAmount) > 0)) return <td className="history-table__num">—</td>;
   return (

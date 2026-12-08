@@ -9,6 +9,7 @@ import '../../widgets/app_dialog.dart';
 import '../../widgets/format.dart';
 import '../../widgets/h_scroll_table.dart';
 import '../../widgets/neu.dart';
+import '../billing/billing_screen.dart' show BillingDateFilterRow;
 import '../housekeeping/housekeeping_parts.dart';
 import '../printing/thermal_print_action.dart';
 import '../theme.dart';
@@ -36,13 +37,47 @@ class _ServiceUsagePanelState extends ConsumerState<ServiceUsagePanel> {
   // ALL | IN_USE (Active) | BILLABLE (Ready to bill) | COMPLETED (History) | CANCELLED.
   String _filter = 'ALL';
 
+  // Started-on range, both ends included.
+  // ponytail: filters the loaded list (server sends 200 at most); pass from/to
+  // to /lodge-services/usages if older dates must be reachable.
+  DateTime? _from;
+  DateTime? _to;
+
+  bool _inRange(ServiceUsage u) {
+    if (_from == null && _to == null) return true;
+    final at = DateTime.tryParse(u.startedAt)?.toLocal();
+    if (at == null) return false;
+    final day = DateUtils.dateOnly(at);
+    return (_from == null || !day.isBefore(DateUtils.dateOnly(_from!))) &&
+        (_to == null || !day.isAfter(DateUtils.dateOnly(_to!)));
+  }
+
+  Widget _dateRange() => Row(
+    children: [
+      Expanded(
+        child: BillingDateFilterRow(
+          from: _from,
+          to: _to,
+          onFromChanged: (v) => setState(() => _from = v),
+          onToChanged: (v) => setState(() => _to = v),
+        ),
+      ),
+      if (_from != null || _to != null)
+        IconButton(
+          tooltip: 'Clear dates',
+          icon: const Icon(Icons.close_rounded, size: 18),
+          onPressed: () => setState(() => _from = _to = null),
+        ),
+    ],
+  );
+
   // The status filter's own door — a funnel icon beside the search box that
   // folds the status chips open directly underneath, same as the Guest
   // register screen (register_screen.dart)'s own _FilterButton/_StatusChips.
   Map<String, int> _counts = const {};
 
-  Future<void> _openFilter() => showNeuFilterSheet(
-    context,
+  Future<void> _openFilter(BuildContext button) => showNeuFilterSheet(
+    button,
     (close) => _UsageFilterChips(
       selected: _filter,
       counts: _counts,
@@ -106,9 +141,10 @@ class _ServiceUsagePanelState extends ConsumerState<ServiceUsagePanel> {
     }
 
     final needle = _search.text.trim().toLowerCase();
+    final dated = state.usages.where(_inRange).toList();
     final searched = needle.isEmpty
-        ? state.usages
-        : state.usages
+        ? dated
+        : dated
             .where((u) =>
                 u.serviceName.toLowerCase().contains(needle) ||
                 (u.guestName ?? '').toLowerCase().contains(needle) ||
@@ -159,6 +195,8 @@ class _ServiceUsagePanelState extends ConsumerState<ServiceUsagePanel> {
                   ),
                 ],
               ),
+              const SizedBox(height: AppTheme.s8),
+              _dateRange(),
               const SizedBox(height: AppTheme.s12),
               if (shown.isEmpty)
                 NeuNotice(
@@ -191,6 +229,8 @@ class _ServiceUsagePanelState extends ConsumerState<ServiceUsagePanel> {
   /// and no floating button.
   Widget _desktop(LodgeServicesState state, List<ServiceUsage> shown) {
     final gutter = AppTheme.gutter(context);
+    // With no buttons to show, their space goes to extra details instead.
+    final hasActions = shown.any((u) => _actionsFor(u).isNotEmpty);
     return TablePageBody(
       table: shown.isNotEmpty,
       padding: EdgeInsets.fromLTRB(gutter, AppTheme.s12, gutter, AppTheme.s16),
@@ -199,7 +239,10 @@ class _ServiceUsagePanelState extends ConsumerState<ServiceUsagePanel> {
           _ErrorBanner(state.error!),
           const SizedBox(height: AppTheme.s12),
         ],
-        Row(
+        // The dates drop to their own line when the pane is too narrow.
+        LayoutBuilder(builder: (context, box) {
+        final wide = box.maxWidth >= 900;
+        final toolbar = Row(
           children: [
             // Search + filter take up to ~510, shrinking with a narrow pane.
             Expanded(
@@ -219,6 +262,10 @@ class _ServiceUsagePanelState extends ConsumerState<ServiceUsagePanel> {
                 ),
               ),
             ),
+            if (wide) ...[
+              const SizedBox(width: AppTheme.s12),
+              SizedBox(width: 340, child: _dateRange()),
+            ],
             const SizedBox(width: AppTheme.s12),
             NeuButton(
               primary: true,
@@ -226,22 +273,37 @@ class _ServiceUsagePanelState extends ConsumerState<ServiceUsagePanel> {
               child: const Row(mainAxisSize: MainAxisSize.min, children: [Icon(Icons.add_rounded, size: 18, color: Colors.white), SizedBox(width: 6), Text('Start service')]),
             ),
           ],
-        ),
+        );
+        if (wide) return toolbar;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            toolbar,
+            const SizedBox(height: AppTheme.s8),
+            ConstrainedBox(constraints: const BoxConstraints(maxWidth: 520), child: _dateRange()),
+          ],
+        );
+        }),
         const SizedBox(height: AppTheme.s12),
         if (shown.isEmpty)
           NeuNotice(icon: Icons.spa_outlined, message: state.usages.isEmpty ? 'Nothing yet.' : 'Nothing matches this search.')
         else
           DeskTable(
-            columns: const [
-              DeskColumn('Service', 190),
-              DeskColumn('Units', 150),
-              DeskColumn('Guest', 150),
-              DeskColumn('Room', 80),
-              DeskColumn('Status', 110),
-              DeskColumn('Billing', 110),
-              DeskColumn('Amount', 100, align: TextAlign.right),
+            columns: [
+              const DeskColumn('Service', 190),
+              const DeskColumn('Units', 150),
+              const DeskColumn('Guest', 150),
+              const DeskColumn('Room', 80),
+              const DeskColumn('Status', 110),
+              const DeskColumn('Billing', 110),
+              if (!hasActions) ...const [
+                DeskColumn('Mobile', 120, lowPriority: true),
+                DeskColumn('Rate', 120, lowPriority: true),
+              ],
+              const DeskColumn('Amount', 100, align: TextAlign.right),
             ],
-            actionsWidth: 180,
+            actionsWidth: hasActions ? 180 : 0,
+            minScale: 0.6,
             rows: [
               for (final u in shown)
                 DeskRow(
@@ -253,6 +315,10 @@ class _ServiceUsagePanelState extends ConsumerState<ServiceUsagePanel> {
                     DeskText(u.roomNumber ?? ''),
                     StatusPill(label: kServiceUsageStatusLabel[u.status] ?? u.status, color: _toneOf(u)),
                     DeskText(_billingLabel(u)),
+                    if (!hasActions) ...[
+                      DeskText(u.guestPhone ?? ''),
+                      DeskText('${formatPrice(u.unitPrice)} / ${u.unitLabel}'),
+                    ],
                     DeskText(formatPrice(u.lineTotal), bold: true),
                   ],
                   actions: Row(
@@ -751,7 +817,7 @@ class _SearchField extends StatelessWidget {
 class _FilterButton extends StatelessWidget {
   final bool on;
   final bool open;
-  final VoidCallback onTap;
+  final ValueChanged<BuildContext> onTap;
 
   const _FilterButton({required this.on, required this.open, required this.onTap});
 
@@ -759,7 +825,7 @@ class _FilterButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final active = on || open;
     return GestureDetector(
-      onTap: onTap,
+      onTap: () => onTap(context),
       child: Container(
         width: 40,
         height: 40,

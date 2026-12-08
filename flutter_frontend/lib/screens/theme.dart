@@ -133,6 +133,10 @@ class AppTheme {
   /// on both clients rather than a phone-flavoured guess at it.
   static const Color sidebarBrand = Color(0xFF0B2E5C);
   static const Color sidebarBrandInk = Color(0xFF071E3D);
+  /// The web's table header band (.history-sheet .history-table th).
+  static const Color tableHead = Color(0xFFF1EEFC);
+  static const Color tableHeadEdge = Color(0xFFDDD6F7);
+
   static const Color sidebarBrandWash = Color(0xFFEAF1FB);
   static const Color sidebarBrandWashEdge = Color(0xFFBBD2EC);
   static const Color sidebarText = Color(0xFF48566A);

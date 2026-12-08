@@ -1011,7 +1011,6 @@ export default function GuestRegister({ onOpenDraft, onBillStay }) {
                       </button>
                     </th>
                   ))}
-                  <th className="dash-table__actions"></th>
                 </tr>
               </thead>
               <tbody>
@@ -1031,6 +1030,11 @@ export default function GuestRegister({ onOpenDraft, onBillStay }) {
                       className={`guest-register__row${
                         b.status === 'CHECKED_IN' ? ' guest-register__row--in-house' : ''
                       }`}
+                      style={{ cursor: 'pointer' }}
+                      tabIndex={0}
+                      aria-label={`View details for ${b.guestName}`}
+                      onClick={() => openDetail(b.id)}
+                      onKeyDown={(e) => e.key === 'Enter' && e.target === e.currentTarget && openDetail(b.id)}
                     >
                       <td>
                         <span className="guest-register__bill-no">{b.bookingNumber || '—'}</span>
@@ -1059,7 +1063,9 @@ export default function GuestRegister({ onOpenDraft, onBillStay }) {
                               title={`View ${b.idProofType || 'ID'} proof`}
                               aria-label={`View ID proof for ${b.guestName}`}
                               style={{ cursor: 'pointer', border: 0 }}
-                              onClick={async () => {
+                              onClick={async (e) => {
+                                // The row behind opens the stay.
+                                e.stopPropagation();
                                 try {
                                   const url = URL.createObjectURL(await apiGetBlob(`/bookings/${b.id}/id-proof`, { token }));
                                   window.open(url, '_blank', 'noopener');
@@ -1126,16 +1132,6 @@ export default function GuestRegister({ onOpenDraft, onBillStay }) {
                           {STAY_STATUS_CHIP_LABEL[b.status]}
                         </span>
                       </td>
-                      <td className="dash-table__actions">
-                        <button
-                          type="button"
-                          className="guest-register__view-details-btn"
-                          aria-label={`View details for ${b.guestName}`}
-                          onClick={() => openDetail(b.id)}
-                        >
-                          View
-                        </button>
-                      </td>
                     </tr>
                   );
                 })}
@@ -1147,8 +1143,18 @@ export default function GuestRegister({ onOpenDraft, onBillStay }) {
                     filled with guesses. What a draft does carry is who it is
                     for, which room was being considered, and the nights it
                     named, and those sit where the eye already looks for them. */}
-                {sortedDrafts.map((d) => (
-                  <tr key={`draft-${d.id}`} className="guest-register__row guest-register__row--draft">
+                {sortedDrafts.map((d) => {
+                  // Only a draft the form can restore opens.
+                  const open = onOpenDraft && d.form?.adults?.length ? () => onOpenDraft(d.id) : undefined;
+                  return (
+                  <tr
+                    key={`draft-${d.id}`}
+                    className="guest-register__row guest-register__row--draft"
+                    style={open && { cursor: 'pointer' }}
+                    tabIndex={open ? 0 : undefined}
+                    onClick={open}
+                    onKeyDown={(e) => e.key === 'Enter' && open?.()}
+                  >
                     <td>
                       <span className="guest-register__muted">—</span>
                     </td>
@@ -1201,28 +1207,11 @@ export default function GuestRegister({ onOpenDraft, onBillStay }) {
                     </td>
                     <td>
                       <span className="badge guest-register__status-badge--draft">Draft</span>
-                    </td>
-                    <td className="dash-table__actions">
-                      {/* A draft is finished on the tape chart, where the booking
-                          form it restores into lives, so View hands it to that
-                          screen with the form already filled in. Only offered
-                          for a draft the form can actually restore — one saved
-                          against an older shape of the form shows when it was
-                          last touched instead, as before. */}
-                      {onOpenDraft && d.form?.adults?.length ? (
-                        <button
-                          type="button"
-                          className="guest-register__view-details-btn"
-                          onClick={() => onOpenDraft(d.id)}
-                        >
-                          View
-                        </button>
-                      ) : (
-                        <span className="guest-register__cell-sub">Saved {formatDateTime(d.updatedAt)}</span>
-                      )}
+                      {!open && <div className="guest-register__cell-sub">Saved {formatDateTime(d.updatedAt)}</div>}
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>

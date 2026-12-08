@@ -10,10 +10,10 @@ import './Events.css';
 import './Bar.css';
 
 // One sidebar entry, "Orders & Billing", for the restaurant and the bar: one row of tabs
-// (Open orders | History | Bills | Quotation) with an All | Restaurant | Bar filter at its
+// (Open orders | History | Bills | Quotation) with a Restaurant | Bar switch at its
 // right, and one take-order form whose small flag says which side the order is. Which
 // sides exist follows the property's own flags (servesFood, hasBar), then what the login
-// may do. All shows both sides one under the other.
+// may do. Restaurant shows first.
 const TABS = [['open', 'Open orders'], ['history', 'History'], ['bills', 'Bills'], ['quotation', 'Quotation']];
 
 export default function OrdersBilling({ lodge, permissions = [], initialView = null, onViewBarReport = null }) {
@@ -34,8 +34,8 @@ export default function OrdersBilling({ lodge, permissions = [], initialView = n
   if (!hasRest && !hasBar) return null;
 
   const sides = [hasRest && 'restaurant', hasBar && 'bar'].filter(Boolean);
-  const side = sides.length > 1 && (wantedSide === 'restaurant' || wantedSide === 'bar') ? wantedSide : sides.length > 1 ? 'all' : sides[0];
-  const shows = (s) => side === 'all' || side === s;
+  const side = sides.length > 1 && wantedSide === 'bar' ? 'bar' : sides[0];
+  const shows = (s) => side === s;
 
   // A tab exists if a side that is showing has it. An accountant's "Open orders" is Food to bill.
   const has = (key) => (shows('restaurant') && hasRest && rest[key]) || (shows('bar') && hasBar && bar[key]);
@@ -62,8 +62,7 @@ export default function OrdersBilling({ lodge, permissions = [], initialView = n
           setTaking(null);
           setVersion((v) => v + 1);
           // Land where the new order is: its own side, on the live tab.
-          if (sides.length > 1 && side !== 'all') setWantedSide(o.side);
-          if (o.billNow?.side === 'bar') setWantedSide(sides.length > 1 ? 'bar' : null);
+          if (sides.length > 1) setWantedSide(o.side === 'bar' || o.billNow?.side === 'bar' ? 'bar' : null);
           setWantedTab('open');
         }}
       />
@@ -84,8 +83,8 @@ export default function OrdersBilling({ lodge, permissions = [], initialView = n
           {(tab === 'open' || tab === 'history') && <ViewToggle view={listView} onChange={setListView} />}
           {sides.length > 1 && (
             <div className="bar-seg" role="group" aria-label="Show">
-              {[['all', 'All'], ['restaurant', 'Restaurant'], ['bar', 'Bar']].map(([key, label]) => (
-                <button key={key} type="button" aria-pressed={side === key} onClick={() => setWantedSide(key === 'all' ? null : key)}>{label}</button>
+              {[['restaurant', 'Restaurant'], ['bar', 'Bar']].map(([key, label]) => (
+                <button key={key} type="button" aria-pressed={side === key} onClick={() => setWantedSide(key === 'bar' ? 'bar' : null)}>{label}</button>
               ))}
             </div>
           )}
@@ -107,25 +106,15 @@ export default function OrdersBilling({ lodge, permissions = [], initialView = n
       )}
 
       {shows('restaurant') && hasRest && rest[tab] && (
-        <Section label="Restaurant" show={side === 'all'}>
+        <section className="orders-billing__side" aria-label="Restaurant">
           <FoodSection key={`r${version}`} lodge={lodge} permissions={permissions} tab={tab} toolsHost={toolsHost} onPendingChange={setPending} hideTake listView={listView} />
-        </Section>
+        </section>
       )}
       {shows('bar') && hasBar && bar[tab] && (
-        <Section label="Bar" show={side === 'all'}>
+        <section className="orders-billing__side" aria-label="Bar">
           <BarSection key={`b${version}`} startPick={placed?.billNow?.side === 'bar' ? placed.billNow.pickKey : null} lodge={lodge} permissions={permissions} tab={tab} toolsHost={toolsHost} listView={listView} placed={placed?.side === 'bar' ? placed : null} onViewReport={onViewBarReport} />
-        </Section>
+        </section>
       )}
     </div>
-  );
-}
-
-// A small heading over each side's content, only when both are on screen at once.
-function Section({ label, show, children }) {
-  return (
-    <section className="orders-billing__side" aria-label={label}>
-      {show && <h3 className="orders-billing__head">{label}</h3>}
-      {children}
-    </section>
   );
 }

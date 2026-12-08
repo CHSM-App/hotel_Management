@@ -162,9 +162,8 @@
 
 /* ===== Take order: one compact screen, the menu scrolls inside its own panel ===== */
 .bar-tk { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-.bar-tk__top { display: flex; align-items: center; gap: 12px; }
-.bar-tk__title { margin: 0; font-size: 18px; font-weight: 700; color: var(--ink); }
-.bar-tk__grid { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 14px; align-items: stretch; height: calc(100vh - 170px); min-height: 460px; }
+.bar-tk__back { flex: none; white-space: nowrap; }
+.bar-tk__grid { display: grid; grid-template-columns: minmax(0, 1fr) 14px var(--cart, 340px); align-items: stretch; height: calc(100vh - 118px); min-height: 460px; }
 
 .bar-tk__menu { background: var(--surface); border-radius: var(--radius-card); box-shadow: var(--shadow-card); display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
 .bar-tk__bar { display: flex; gap: 10px; align-items: center; padding: 12px 14px 8px; }
@@ -228,8 +227,11 @@
 .bar-tk__fab { display: none; }
 
 @media (max-width: 1000px) {
-  .bar-tk__grid { grid-template-columns: minmax(0, 1fr); height: auto; }
+  .bar-tk__grid { grid-template-columns: minmax(0, 1fr); gap: 14px; height: auto; }
+  .bar-tk__split { display: none; }
   .bar-tk__menu { height: 70vh; min-height: 380px; }
+  .bar-tk__bar { flex-wrap: wrap; }
+  .bar-tk__bar .bar-tk__search { flex-basis: 180px; }
   .bar-tk__cart { min-height: 0; }
   .bar-tk__lines { max-height: none; }
   .bar-tk__fab { display: flex; position: sticky; bottom: 8px; z-index: 5; align-items: center; justify-content: space-between; gap: 10px; width: 100%; min-height: 48px; padding: 8px 16px; border: 0; border-radius: 14px; background: var(--brand); color: #fff; font: inherit; font-size: 14px; font-weight: 600; box-shadow: var(--shadow-elevated); cursor: pointer; }
@@ -490,3 +492,71 @@
 .bar-pay-box .credit-section__row .credit-section__link { padding: 0 14px; border: 1px solid var(--brand); border-radius: 10px; }
 .bar-pay-box .credit-section__tabs { width: 100%; }
 .bar-pay-box .credit-section__tabs button { flex: 1; }
+
+/* Take order: the item list in two columns on desktop. Drinks are rows of the
+   list itself; dishes are rows inside one wrapper per section. */
+@container (min-width: 700px) {
+  .bar-tk__list:has(> .bar-tk__row),
+  .bar-tk__list > div:has(> .bar-tk__section) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; }
+  .bar-tk__section { grid-column: 1 / -1; }
+  .bar-tk__list .bar-tk__row { flex-wrap: wrap; border-right: 1px solid var(--border); }
+  .bar-tk__list .bar-tk__info { flex-basis: 140px; }
+  .bar-tk__list .bar-tk__sizes { margin-left: auto; }
+  /* Which rows span both columns is decided by twoUp() in BarTakeOrder.jsx. */
+  .bar-tk__list .bar-tk__row.is-wide { grid-column: 1 / -1; border-right: 0; }
+}
+
+/* Take order: a compact order panel, so the items get most of its height. */
+.bar-tk__cart .bar-tk__cart-head { padding: 7px 12px; font-size: 14px; }
+.bar-tk__cart .bar-tk__side { padding: 6px 12px 0; }
+.bar-tk__cart .bar-tk__side .bar-seg button { min-height: 30px; padding-top: 3px; padding-bottom: 3px; font-size: 13px; }
+.bar-tk__cart .bar-tk__dest { gap: 4px 8px; padding: 6px 12px 8px; }
+.bar-tk__cart .bar-tk__dest .bar-field { gap: 2px; margin: 0; }
+.bar-tk__cart .bar-tk__dest .bar-field > span { font-size: 11px; }
+.bar-tk__cart .bar-tk__dest select,
+.bar-tk__cart .bar-tk__dest input { min-height: 32px; height: 32px; padding-top: 2px; padding-bottom: 2px; font-size: 13px; }
+.bar-tk__cart .bar-tk__lines { min-height: 150px; padding: 0 12px; }
+/* Name on its own full-width line; price, quantity, amount and remove below it. */
+.bar-tk__cart .bar-tk__line { grid-template-columns: minmax(0, 1fr) auto 58px 24px; gap: 0 6px; padding: 5px 0; }
+.bar-tk__cart .bar-tk__line-name { display: contents; }
+.bar-tk__cart .bar-tk__line-name span { grid-column: 1 / -1; font-size: 13px; line-height: 1.3; }
+.bar-tk__cart .bar-tk__line-name small { font-size: 11.5px; }
+.bar-tk__cart .bar-step button { width: 28px; height: 28px; min-height: 0; padding: 0; }
+.bar-tk__cart .bar-step input { width: 34px; height: 26px; }
+.bar-tk__cart .bar-tk__line-amt { font-size: 13px; }
+.bar-tk__cart .bar-tk__rm { width: 24px; height: 24px; }
+/* Total with Clear beside it, then the two actions side by side. */
+.bar-tk__cart .bar-tk__foot { flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 6px 8px; padding: 8px 12px 10px; }
+.bar-tk__cart .bar-tk__foot .bar-link { align-self: baseline; }
+.bar-tk__cart .bar-tk__total { flex: 1 1 70%; gap: 8px; }
+.bar-tk__cart .bar-tk__total b { font-size: 20px; }
+.bar-tk__cart .bar-tk__foot .bar-btn { flex: 1 1 40%; width: auto; min-height: 38px; padding-top: 6px; padding-bottom: 6px; justify-content: center; }
+/* The For / Table / Customer fields scroll away with the items; only the
+   panel's header and its total + buttons stay put. */
+.bar-tk__cart .bar-tk__lines { flex: 1 0 auto; overflow: visible; }
+.bar-tk__cart .bar-tk__cart-head { position: sticky; top: 0; z-index: 2; }
+.bar-tk__cart .bar-tk__foot { position: sticky; bottom: 0; z-index: 2; }
+
+/* Out of stock: looks off, but still answers a tap with "Insufficient stock". */
+.bar-tk__size[aria-disabled='true'],
+.bar-tk__size[aria-disabled='true']:hover { border-color: var(--border); background: var(--neu-sunken); color: var(--text-muted); text-decoration: line-through; cursor: not-allowed; }
+.bar-tk__size[aria-disabled='true'] span,
+.bar-tk__size[aria-disabled='true']:hover span { color: var(--text-muted); }
+/* Fields wrap to as many per row as the panel's width allows, and the last
+   row stretches to fill it. */
+.bar-tk__cart .bar-tk__dest { display: flex; flex-wrap: wrap; }
+.bar-tk__cart .bar-tk__dest .bar-field { flex: 1 1 135px; min-width: 0; }
+/* A widened panel lists the order in two columns. */
+.bar-tk__cart { container-type: inline-size; }
+@container (min-width: 520px) {
+  .bar-tk__cart .bar-tk__lines,
+  .bar-tk__cart .bar-tk__existing { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 16px; align-content: start; }
+  .bar-tk__cart .bar-tk__lines > .bar-tk__existing,
+  .bar-tk__cart .bar-tk__existing-head,
+  .bar-tk__cart .bar-tk__hint { grid-column: 1 / -1; }
+  .bar-tk__cart .bar-tk__line:last-child { border-bottom: 1px solid var(--border); }
+}
+.bar-tk__menu { container-type: inline-size; }
+.bar-tk__split { position: relative; cursor: col-resize; touch-action: none; }
+.bar-tk__split::before { content: ''; position: absolute; top: 0; bottom: 0; left: 5px; width: 4px; border-radius: 4px; transition: background-color 150ms ease; }
+.bar-tk__split:hover::before, .bar-tk__split:active::before, .bar-tk__split:focus-visible::before { background: var(--brand); }

@@ -192,7 +192,7 @@ class _Enquiries implements EnquiriesRepository {
         'id': i + 1,
         'referenceCode': 'ENQ-${3000 + i}',
         'kind': i.isEven ? 'ROOM' : 'EVENT',
-        'name': ['Sukhada Kudalkar', 'Ramesh Patil', 'Anita Desai'][i % 3],
+        'name': ['Meera Nair', 'Arjun Mehta', 'Kavya Iyer'][i % 3],
         'phone': '98220${10000 + i * 91}',
         'status': 'NEW',
         'createdAt': '2026-08-${10 + i}T10:00:00Z',
@@ -248,7 +248,7 @@ class _Staff implements StaffRepository {
     for (var i = 0; i < 6; i++)
       StaffMember.fromJson({
         'id': i + 1,
-        'name': ['Sukhada Kudalkar', 'Ramesh Patil', 'Anita Desai'][i % 3],
+        'name': ['Meera Nair', 'Arjun Mehta', 'Kavya Iyer'][i % 3],
         'phone': '98220${10000 + i * 77}',
         'roleKey': 'RECEPTION',
         'roleName': 'Reception',
@@ -282,7 +282,7 @@ class _Bookings implements BookingRepository {
       Booking.fromJson({
         'id': '${i + 1}',
         'roomId': '${200 + i}',
-        'guestName': ['Sukhada Kudalkar', 'Ramesh Patil', 'Anita Desai'][i % 3],
+        'guestName': ['Meera Nair', 'Arjun Mehta', 'Kavya Iyer'][i % 3],
         'guestPhone': '98220${10000 + i * 53}',
         'roomNumber': '${200 + i}',
         'bookingNumber': 'BK2608${100 + i}',
@@ -308,7 +308,7 @@ class _Bookings implements BookingRepository {
           TapeChartBooking(
             id: i + 1,
             roomId: i + 1,
-            guestName: ['Sukhada K', 'Ramesh P', 'Anita D'][i % 3],
+            guestName: ['Meera N', 'Arjun M', 'Kavya I'][i % 3],
             guestPhone: '98220100${i}0',
             checkInDate: day(i % 5),
             checkOutDate: day(i % 5 + 2 + i % 3),
@@ -463,7 +463,7 @@ class _Customers implements CustomersRepository {
       for (var i = 0; i < 14; i++)
         Customer.fromJson({
           'id': i + 1,
-          'name': ['Sukhada Kudalkar', 'Ramesh Patil', 'Anita Desai', 'Vikram Rao'][i % 4],
+          'name': ['Meera Nair', 'Arjun Mehta', 'Kavya Iyer', 'Rohan Shetty'][i % 4],
           'phone': '98220${10000 + i * 137}',
           'tags': i.isEven ? 'family, repeat' : null,
           'marketingOptIn': i % 3 == 0,
@@ -502,6 +502,11 @@ void main() {
     'phone-iphone69-440x956': Size(440, 956),
     // App Store 6.5" iPhone: 428x926 logical @3x = 1284x2778 px.
     'phone-iphone65-428x926': Size(428, 926),
+    // App Store iPad 13": 1032x1376 logical @2x = 2064x2752 px.
+    'tablet-ipad13-1032x1376': Size(1032, 1376),
+    // App Store 6.3" iPhone: 402x874 @3x = 1206x2622; 6.1": 393x852 @3x = 1179x2556.
+    'phone-iphone63-402x874': Size(402, 874),
+    'phone-iphone61-393x852': Size(393, 852),
     'tablet-768x1024': Size(768, 1024),
     'tablet-1024x768': Size(1024, 768),
     'laptop-1366x768': Size(1366, 768),
@@ -512,6 +517,7 @@ void main() {
   for (final e in sizes.entries.where((e) => const String.fromEnvironment('ONLY').isEmpty || e.key.contains(const String.fromEnvironment('ONLY')))) {
     testWidgets('shot ${e.key}', (t) async {
       await _font('Seg', ['C:/Windows/Fonts/segoeui.ttf']);
+      await _font('Segoe UI', ['C:/Windows/Fonts/segoeui.ttf']); // default face for styles that name no family
       await _font('MaterialIcons', ['E:/VengurlaTech/flutter/bin/cache/artifacts/material_fonts/materialicons-regular.otf']);
       t.platformDispatcher.textScaleFactorTestValue = (double.tryParse(const String.fromEnvironment('TEXT_SCALE')) ?? 1.0);
       addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
@@ -545,7 +551,11 @@ void main() {
             key: key,
             child: MaterialApp(
               debugShowCheckedModeBanner: false,
-              theme: AppTheme.light.copyWith(textTheme: AppTheme.light.textTheme.apply(fontFamily: 'Seg')),
+              theme: AppTheme.light.copyWith(
+                textTheme: AppTheme.light.textTheme.apply(fontFamily: 'Seg'),
+                // Button label styles name no family; tests fall back to a block font for those.
+                textButtonTheme: TextButtonThemeData(style: TextButton.styleFrom(textStyle: const TextStyle(fontFamily: 'Seg', fontWeight: FontWeight.w700, fontSize: 14))),
+              ),
               home: _home(),
             ),
           ),
@@ -592,7 +602,7 @@ void main() {
       await settle(t);
       await t.runAsync(() async {
         final b = t.renderObject<RenderRepaintBoundary>(find.byKey(key));
-        final img = await b.toImage(pixelRatio: e.key.contains('iphone') ? 3.0 : 1.0);
+        final img = await b.toImage(pixelRatio: e.key.contains('iphone') ? 3.0 : e.key.contains('ipad') ? 2.0 : 1.0);
         final data = await img.toByteData(format: ui.ImageByteFormat.png);
         await File('$_dir/$_section${const bool.fromEnvironment('TAP_FILTER') ? '-filter' : ''}-${e.key}${const String.fromEnvironment('TEXT_SCALE').isEmpty ? '' : '-x${const String.fromEnvironment('TEXT_SCALE')}'}.png').writeAsBytes(data!.buffer.asUint8List());
       });

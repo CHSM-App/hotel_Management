@@ -204,8 +204,18 @@ const idScanLimiter = createRateLimiter({
   countWhen: (res) => res.statusCode < 400,
 });
 
+// Aiosell's reservation webhook. Only wrong credentials are charged, so a real
+// Aiosell burst of bookings is never throttled, but guessing the Basic pair is.
+const aiosellAuthLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  message: 'Too many failed attempts. Please wait a few minutes.',
+  countWhen: (res) => res.statusCode === 401,
+});
+
 module.exports = {
   createRateLimiter,
+  aiosellAuthLimiter,
   idScanLimiter,
   enquirySubmitLimiter,
   refreshLimiter,

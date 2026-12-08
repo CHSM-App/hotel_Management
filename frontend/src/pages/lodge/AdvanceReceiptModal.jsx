@@ -228,6 +228,15 @@ export default function AdvanceReceiptModal({
   // A cancelled stay takes no more money, and neither does one already paid up.
   // Reserved and checked-in both may — a second deposit before arrival is the
   // whole reason this exists.
+  // Unbilled services on the room bill, owed on top of the stay. `remaining`
+  // stays room-only, as that is the most an advance may be. A caller whose
+  // booking carries no usages falls back to what the server put on a receipt.
+  const servicesDue = booking?.serviceUsages
+    ? booking.serviceUsages
+        .filter((u) => !u.billed && u.onRoomBill && u.status === 'COMPLETED')
+        .reduce((sum, u) => sum + u.amount, 0)
+    : Number(existingReceipts.find((r) => r.status === 'ISSUED')?.servicesTotal) || 0;
+  const stillToPay = Math.max(0, Math.round((stayTotal + servicesDue - alreadyHeld) * 100) / 100);
   const canTakeMore = Boolean(subject) && !subject.closed && remaining > 0;
 
 
@@ -409,7 +418,8 @@ export default function AdvanceReceiptModal({
               ? ` (incl. round off ${stayRoundOff > 0 ? '+' : '−'}${formatPrice(Math.abs(stayRoundOff))})`
               : ''}
             {alreadyHeld > 0 ? ` · ${formatPrice(alreadyHeld)} advance held` : ''}
-            {remaining > 0 ? ` · ${formatPrice(remaining)} still to pay` : ' · paid in full'}
+            {servicesDue > 0 ? ` · services ${formatPrice(servicesDue)}` : ''}
+            {stillToPay > 0 ? ` · ${formatPrice(stillToPay)} still to pay` : ' · paid in full'}
           </p>
         )}
 
