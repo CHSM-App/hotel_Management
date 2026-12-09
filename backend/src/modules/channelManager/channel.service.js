@@ -20,6 +20,20 @@ const isDuplicateKey = (err) => UNIQUE_VIOLATION.has(err?.number) || UNIQUE_VIOL
 
 async function record(event) {
   const pool = await getPool();
+  // Aiosell redelivers a failed booking three times; the desk needs one item, not four.
+  if (event.status === 'NEEDS_ATTENTION' && event.lodgeId && event.externalBookingId) {
+    const same = await pool
+      .request()
+      .input('lodgeId', sql.BigInt, event.lodgeId)
+      .input('channel', sql.NVarChar(50), event.channel ?? null)
+      .input('externalId', sql.NVarChar(100), event.externalBookingId)
+      .input('action', sql.NVarChar(20), event.action ?? null)
+      .input('message', sql.NVarChar(500), event.message ? String(event.message).slice(0, 500) : null)
+      .query(`SELECT TOP 1 id FROM dbo.channel_events
+              WHERE lodge_id = @lodgeId AND channel = @channel AND external_booking_id = @externalId
+                AND action = @action AND message = @message AND status = 'NEEDS_ATTENTION'`);
+    if (same.recordset[0]) return same.recordset[0].id;
+  }
   const result = await pool
     .request()
     .input('lodgeId', sql.BigInt, event.lodgeId ?? null)
@@ -148,22 +162,24 @@ async function touch(lodgeId) {
 async function applyBook(ctx) {
   const { lodgeId, payload, base } = ctx;
   const existing = await findBooking(lodgeId, base.channel, base.externalBookingId);
-  if (existing) return { status: 'IGNORED', message: 'Already received.', bookingId: existing.id };
+  if (existing) {
+    return { status: 'IGNORED', code: 'DUPLICATE', message: `Booking ${base.externalBookingId} from ${base.channel} already exists.`, bookingId: existing.id };
+  }
 
   const { categories, missing } = await categoriesFor(lodgeId, payload);
-  if (missing.length) return { status: 'NEEDS_ATTENTION', message: `No room mapping for: ${missing.join(', ')}.` };
+  if (missing.length) return { status: 'NEEDS_ATTENTION', code: 'NO_MAPPING', message: `No room mapping for: ${missing.join(', ')}.` };
 
   const assigned = await assignRooms(lodgeId, payload, categories);
-  if (assigned.error) return { status: 'NEEDS_ATTENTION', message: assigned.error };
+  if (assigned.error) return { status: 'NEEDS_ATTENTION', code: 'NO_ROOM', message: assigned.error };
 
   try {
     const created = await bookingsService.createBooking(lodgeId, null, mapper.buildBookingInput(payload, assigned.roomIds));
     return { status: 'APPLIED', message: `Booking ${created.bookingNumber} created.`, bookingId: created.id };
   } catch (err) {
     // Two deliveries of the same booking at once: the unique index let one in.
-    if (isDuplicateKey(err)) return { status: 'IGNORED', message: 'Already received.' };
+    if (isDuplicateKey(err)) return { status: 'IGNORED', code: 'DUPLICATE', message: `Booking ${base.externalBookingId} from ${base.channel} already exists.` };
     // The room was taken between the lookup and the locked check.
-    if (err instanceof ApiError && err.statusCode === 409) return { status: 'NEEDS_ATTENTION', message: err.message };
+    if (err instanceof ApiError && err.statusCode === 409) return { status: 'NEEDS_ATTENTION', code: 'CONFLICT', message: err.message };
     throw err;
   }
 }
@@ -172,17 +188,22 @@ async function applyModify(ctx) {
   const { lodgeId, payload, base } = ctx;
   const existing = await findBooking(lodgeId, base.channel, base.externalBookingId);
   // A change for a booking we never saw (the book delivery was lost) is just a booking.
-  if (!existing) return applyBook(ctx);
+  if (!existing) {
+    const created = await applyBook(ctx);
+    if (created.status === 'APPLIED') created.message = created.message.replace(/\.$/, ' (it was not on file).');
+    return created;
+  }
   if (existing.status !== 'BOOKED') {
     return {
       status: 'NEEDS_ATTENTION',
+      code: 'STAY_STATE',
       message: `Changed on the OTA but the stay is ${existing.status}; update it by hand.`,
       bookingId: existing.id,
     };
   }
 
   const { categories, missing } = await categoriesFor(lodgeId, payload);
-  if (missing.length) return { status: 'NEEDS_ATTENTION', message: `No room mapping for: ${missing.join(', ')}.`, bookingId: existing.id };
+  if (missing.length) return { status: 'NEEDS_ATTENTION', code: 'NO_MAPPING', message: `No room mapping for: ${missing.join(', ')}.`, bookingId: existing.id };
 
   const pool = await getPool();
   const current = (
@@ -198,7 +219,7 @@ async function applyModify(ctx) {
   const reuse = Object.assign([...current], { bookingId: existing.id });
 
   const assigned = await assignRooms(lodgeId, payload, categories, reuse);
-  if (assigned.error) return { status: 'NEEDS_ATTENTION', message: assigned.error, bookingId: existing.id };
+  if (assigned.error) return { status: 'NEEDS_ATTENTION', code: 'NO_ROOM', message: assigned.error, bookingId: existing.id };
 
   const input = mapper.buildBookingInput(payload, assigned.roomIds);
   const byRoom = new Map(current.map((c) => [c.roomId, c.bookingRoomId]));
@@ -214,7 +235,7 @@ async function applyModify(ctx) {
     await bookingsService.updateBooking(lodgeId, existing.id, input, null);
   } catch (err) {
     if (err instanceof ApiError && err.statusCode < 500) {
-      return { status: 'NEEDS_ATTENTION', message: err.message, bookingId: existing.id };
+      return { status: 'NEEDS_ATTENTION', code: 'CONFLICT', message: err.message, bookingId: existing.id };
     }
     throw err;
   }
@@ -245,11 +266,14 @@ async function applyModify(ctx) {
 async function applyCancel(ctx) {
   const { lodgeId, base } = ctx;
   const existing = await findBooking(lodgeId, base.channel, base.externalBookingId);
-  if (!existing) return { status: 'IGNORED', message: 'Cancel for a booking we never received.' };
-  if (existing.status === 'CANCELLED') return { status: 'IGNORED', message: 'Already cancelled.', bookingId: existing.id };
+  if (!existing) return { status: 'IGNORED', code: 'NOT_FOUND', message: `Booking ${base.externalBookingId} from ${base.channel} was not found.` };
+  if (existing.status === 'CANCELLED') {
+    return { status: 'IGNORED', code: 'ALREADY_CANCELLED', message: `Booking ${base.externalBookingId} from ${base.channel} is already cancelled.`, bookingId: existing.id };
+  }
   if (existing.status !== 'BOOKED') {
     return {
       status: 'NEEDS_ATTENTION',
+      code: 'STAY_STATE',
       message: `Cancelled on the OTA but the stay is ${existing.status}; settle it by hand.`,
       bookingId: existing.id,
     };
@@ -258,7 +282,7 @@ async function applyCancel(ctx) {
     await bookingsService.cancelBooking(lodgeId, existing.id, { reason: `Cancelled by OTA (${base.channel})`, notify: false });
   } catch (err) {
     if (err instanceof ApiError && err.statusCode < 500) {
-      return { status: 'NEEDS_ATTENTION', message: err.message, bookingId: existing.id };
+      return { status: 'NEEDS_ATTENTION', code: 'CONFLICT', message: err.message, bookingId: existing.id };
     }
     throw err;
   }
@@ -267,10 +291,32 @@ async function applyCancel(ctx) {
 
 const HANDLERS = { book: applyBook, modify: applyModify, cancel: applyCancel };
 
-// Entry point. Returns what the webhook should say; throws only on a real fault.
-async function handleReservation(payload) {
-  const problem = mapper.validate(payload);
-  if (problem) throw new ApiError(problem, 400);
+// What the sender is told for each way a delivery can fail. 409 is "your
+// request is fine, but the state of our books does not allow it".
+const HTTP_FOR = {
+  DUPLICATE: 409,
+  ALREADY_CANCELLED: 409,
+  NOT_FOUND: 404,
+  NO_MAPPING: 422,
+  NO_ROOM: 409,
+  STAY_STATE: 409,
+  CONFLICT: 409,
+};
+
+const failure = (message, statusCode, code) => Object.assign(new ApiError(message, statusCode), { code });
+
+// Rules that depend on today's date; the catch-up from Aiosell passes none.
+const limits = () => ({ today: todayIst(), maxAdvanceDays: Number(process.env.AIOSELL_MAX_ADVANCE_DAYS) || 365, maxNights: 90 });
+
+// Entry point. Resolves only when the booking really was created, changed or
+// cancelled; every other outcome throws an ApiError with the reason (and a
+// machine-readable `code`), so the webhook never reports success it did not
+// achieve. Real faults (database down) throw too and come out as 5xx.
+// `lenient` skips the rules about today's date, for replays (catch-up, "Try placing
+// again") of a booking whose stay may already be under way.
+async function handleReservation(payload, { lenient = false } = {}) {
+  const list = mapper.problems(payload, lenient ? {} : limits());
+  if (list.length) throw Object.assign(new ApiError(list.join(' '), 400), { errors: list, code: 'INVALID_REQUEST' });
 
   const base = {
     hotelCode: payload.hotelCode.trim(),
@@ -280,27 +326,25 @@ async function handleReservation(payload) {
   };
   const connection = await findConnection(base.hotelCode);
   if (!connection || !connection.enabled) {
-    await record({
-      ...base,
-      lodgeId: connection?.lodgeId,
-      payload,
-      status: 'IGNORED',
-      message: connection ? 'Channel manager is off for this lodge.' : 'Unknown hotelCode.',
-    });
-    return { message: 'Received', status: 'IGNORED', detail: connection ? 'Channel manager is off.' : 'Unknown hotelCode.' };
+    const message = connection ? 'Online bookings are switched off for this hotel.' : `Hotel code '${base.hotelCode}' is not registered.`;
+    await record({ ...base, lodgeId: connection?.lodgeId, payload, status: 'IGNORED', message });
+    throw failure(message, connection ? 403 : 404, connection ? 'SWITCHED_OFF' : 'UNKNOWN_HOTEL');
   }
 
   const outcome = await HANDLERS[payload.action]({ lodgeId: connection.lodgeId, payload, base: { ...base, ...mapper.otaOf(payload) } });
   await record({ ...base, lodgeId: connection.lodgeId, payload, ...outcome });
-  if (outcome.status === 'APPLIED') await touch(connection.lodgeId);
+  if (outcome.status === 'APPLIED') {
+    await touch(connection.lodgeId);
+    return {
+      message: { book: 'Reservation Updated Successfully', modify: 'Reservation Modified Successfully', cancel: 'Reservation Cancelled Successfully' }[payload.action],
+      status: outcome.status,
+      detail: outcome.message,
+    };
+  }
   if (outcome.status === 'NEEDS_ATTENTION') {
     logger.warn({ lodgeId: connection.lodgeId, bookingId: base.externalBookingId, message: outcome.message }, 'OTA booking needs attention');
   }
-  return {
-    message: { book: 'Reservation Updated Successfully', modify: 'Reservation Modified Successfully', cancel: 'Reservation Cancelled Successfully' }[payload.action],
-    status: outcome.status,
-    detail: outcome.message,
-  };
+  throw failure(outcome.message, HTTP_FOR[outcome.code] ?? 409, outcome.code);
 }
 
 // Catch up on what the webhook may have missed (our server was down for longer
@@ -320,11 +364,11 @@ async function reconcileLodge(lodgeId, hotelCode) {
       const existing = await findBooking(lodgeId, mapper.channelKey(payload.channel), payload.bookingId.trim());
       if (payload.action === 'cancel') {
         if (existing && existing.status === 'BOOKED') {
-          await handleReservation(payload);
+          await handleReservation(payload, { lenient: true });
           counts.cancelled += 1;
         }
       } else if (!existing) {
-        await handleReservation({ ...payload, action: 'book' });
+        await handleReservation({ ...payload, action: 'book' }, { lenient: true });
         counts.added += 1;
       }
     } catch (err) {

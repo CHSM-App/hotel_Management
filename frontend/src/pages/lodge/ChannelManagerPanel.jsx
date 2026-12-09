@@ -14,6 +14,62 @@ import { ONLINE_CHANGED } from './useOnlineAttention';
 
 const blankRow = { roomCode: '', categoryId: '', rateplanCodes: '' };
 
+const money = (n, currency) => (n == null || n === '' ? null : `${currency || ''} ${Number(n).toLocaleString('en-IN')}`.trim());
+
+// What the booking site sent, as label/value pairs. Empty values are left out
+// because many sites withhold the guest's phone, email and address.
+function detailRows(p) {
+  const g = p.guest || {};
+  const a = p.amount || {};
+  const address = [g.address?.line1, g.address?.city, g.address?.state, g.address?.zipCode, g.address?.country].filter(Boolean).join(', ');
+  return [
+    ['Booking site', p.channel],
+    ['Booking ID', p.bookingId],
+    ['Site reference', p.cmBookingId],
+    ['Booked on', p.bookedOn],
+    ['Check-in', p.checkin],
+    ['Check-out', p.checkout],
+    ['Guest', [g.firstName, g.lastName].filter(Boolean).join(' ')],
+    ['Phone', g.phone],
+    ['Email', g.email],
+    ['Address', address],
+    ['Payment', p.pah == null ? null : p.pah ? 'Pay at hotel' : 'Prepaid'],
+    ['Total (with tax)', money(a.amountAfterTax, a.currency)],
+    ['Before tax', money(a.amountBeforeTax, a.currency)],
+    ['Tax', money(a.tax, a.currency)],
+    ['TCS', money(a.tcs, a.currency)],
+    ['TDS', money(a.tds, a.currency)],
+    ['Site commission', money(a.commission, a.currency)],
+    ['Special requests', p.specialRequests],
+  ].filter(([, v]) => v != null && v !== '');
+}
+
+function BookingDetails({ payload }) {
+  const rooms = Array.isArray(payload.rooms) ? payload.rooms : [];
+  return (
+    <div className="channel__details">
+      <dl>
+        {detailRows(payload).map(([label, value]) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd>{String(value)}</dd>
+          </div>
+        ))}
+      </dl>
+      {rooms.map((r, i) => (
+        <div className="channel__detail-room" key={i}>
+          <strong>Room {i + 1}: {r.roomCode}</strong>
+          {r.rateplanCode ? <span className="channel__hint"> ({r.rateplanCode})</span> : null}
+          <div className="channel__hint">
+            {r.occupancy?.adults ?? 0} adult(s), {r.occupancy?.children ?? 0} child(ren)
+            {r.prices?.length ? ` · ${r.prices.map((x) => `${x.date}: ${Number(x.sellRate).toLocaleString('en-IN')}`).join(', ')}` : ''}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export default function ChannelManagerPanel() {
   const token = getSession()?.token;
   const [data, setData] = useState(null);
@@ -23,6 +79,20 @@ export default function ChannelManagerPanel() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState('');
+  // Which attention items have their details open, and what was fetched for them.
+  const [open, setOpen] = useState({});
+  const [details, setDetails] = useState({});
+
+  const toggleDetails = async (id) => {
+    setOpen((o) => ({ ...o, [id]: !o[id] }));
+    if (details[id]) return;
+    try {
+      const { payload } = await apiGet(`/channel/events/${id}`, { token });
+      setDetails((d) => ({ ...d, [id]: payload }));
+    } catch (err) {
+      setDetails((d) => ({ ...d, [id]: { error: err instanceof ApiError ? err.message : 'Could not load the details.' } }));
+    }
+  };
 
   const load = (next) => {
     setData(next);
@@ -182,7 +252,20 @@ export default function ChannelManagerPanel() {
                   <button type="button" className="btn-secondary" onClick={() => resolveItem(e.id)} disabled={Boolean(busy)}>
                     I have handled it
                   </button>
+                  <button type="button" className="btn-secondary" onClick={() => toggleDetails(e.id)} aria-expanded={Boolean(open[e.id])}>
+                    {open[e.id] ? 'Hide details' : 'View details'}
+                  </button>
                 </div>
+                {open[e.id] &&
+                  (details[e.id] ? (
+                    details[e.id].error ? (
+                      <p className="channel__hint">{details[e.id].error}</p>
+                    ) : (
+                      <BookingDetails payload={details[e.id]} />
+                    )
+                  ) : (
+                    <p className="channel__hint">Loading…</p>
+                  ))}
               </li>
             ))}
           </ul>

@@ -85,9 +85,23 @@ describe('Aiosell integration against the database', { skip: !RUN && 'set RUN_DB
       )
     ).recordset[0];
 
-  const send = (p) => service.handleReservation(p);
+  // A refused delivery (no room, duplicate, ...) comes back as { refused } instead
+  // of throwing, so a test can assert on it; real faults still throw.
+  const send = async (p) => {
+    try {
+      return await service.handleReservation(p);
+    } catch (err) {
+      if (err.statusCode && err.statusCode < 500) return { refused: err };
+      throw err;
+    }
+  };
+
+  // These tests book years ahead so each has its own free window; the webhook's
+  // normal limit on how far ahead it accepts is lifted for them.
+  const savedAdvance = process.env.AIOSELL_MAX_ADVANCE_DAYS;
 
   before(async () => {
+    process.env.AIOSELL_MAX_ADVANCE_DAYS = '36500';
     require('dotenv').config({ path: require('path').join(__dirname, '..', '.env') });
     pool = await require('../src/config/connection').getPool();
     service = require('../src/modules/channelManager/channel.service');
@@ -129,6 +143,8 @@ describe('Aiosell integration against the database', { skip: !RUN && 'set RUN_DB
   });
 
   after(async () => {
+    if (savedAdvance === undefined) delete process.env.AIOSELL_MAX_ADVANCE_DAYS;
+    else process.env.AIOSELL_MAX_ADVANCE_DAYS = savedAdvance;
     if (!pool || !lodgeId) return;
     const l = { l: lodgeId };
     const steps = [
@@ -188,7 +204,9 @@ describe('Aiosell integration against the database', { skip: !RUN && 'set RUN_DB
   test('a second delivery of the same booking changes nothing', async () => {
     const b = booking(2);
     await send(b);
-    await send(b);
+    const again = await send(b);
+    assert.strictEqual(again.refused.code, 'DUPLICATE');
+    assert.strictEqual(again.refused.statusCode, 409);
     const count = (await q(`SELECT COUNT(*) n FROM dbo.bookings WHERE lodge_id = @l AND external_booking_id = @e`, { l: lodgeId, e: b.bookingId })).recordset[0].n;
     assert.strictEqual(count, 1);
     assert.strictEqual((await lastEvent(b)).status, 'IGNORED');
@@ -207,7 +225,9 @@ describe('Aiosell integration against the database', { skip: !RUN && 'set RUN_DB
     ).recordset;
     assert.strictEqual(rooms.length, 2, 'the two bookings share a room');
 
-    await send(c);
+    const third = await send(c);
+    assert.strictEqual(third.refused.code, 'NO_ROOM');
+    assert.strictEqual(third.refused.statusCode, 409);
     assert.strictEqual(await find(c), undefined, 'a third booking was created with no room free');
     const event = await lastEvent(c);
     assert.strictEqual(event.status, 'NEEDS_ATTENTION');
@@ -297,14 +317,14 @@ describe('Aiosell integration against the database', { skip: !RUN && 'set RUN_DB
     assert.ok(await find({ ...second, bookingId: `${second.bookingId}-retry` }), 'the freed suite was not given to the next booking');
   });
 
-  test('cancelling twice, or something never received, is quietly ignored', async () => {
+  test('cancelling twice, or something never received, is refused with the reason and logged as ignored', async () => {
     const b = booking(9);
     await send(b);
     const cancel = { action: 'cancel', hotelCode, channel: 'Goibibo', bookingId: b.bookingId };
-    await send(cancel);
-    await send(cancel);
+    assert.strictEqual((await send(cancel)).status, 'APPLIED');
+    assert.strictEqual((await send(cancel)).refused.code, 'ALREADY_CANCELLED');
     assert.strictEqual((await lastEvent(b)).status, 'IGNORED');
-    await send({ ...cancel, bookingId: 'never-seen' });
+    assert.strictEqual((await send({ ...cancel, bookingId: 'never-seen' })).refused.code, 'NOT_FOUND');
     assert.strictEqual((await lastEvent({ bookingId: 'never-seen' })).status, 'IGNORED');
   });
 
@@ -312,24 +332,29 @@ describe('Aiosell integration against the database', { skip: !RUN && 'set RUN_DB
     await q(`UPDATE dbo.channel_connections SET is_enabled = 0 WHERE lodge_id = @l`, { l: lodgeId });
     try {
       const off = booking(10);
-      await send(off);
+      assert.strictEqual((await send(off)).refused.code, 'SWITCHED_OFF');
       assert.strictEqual(await find(off), undefined);
       assert.strictEqual((await lastEvent(off)).status, 'IGNORED');
     } finally {
       await q(`UPDATE dbo.channel_connections SET is_enabled = 1 WHERE lodge_id = @l`, { l: lodgeId });
     }
     const stranger = booking(10, { hotelCode: 'NO-SUCH-HOTEL' });
-    await send(stranger);
+    assert.strictEqual((await send(stranger)).refused.code, 'UNKNOWN_HOTEL');
     assert.strictEqual(await find(stranger), undefined);
   });
 
   test('an unmapped room type needs attention and creates nothing', async () => {
     const b = booking(11, { rooms: [{ ...booking(11).rooms[0], roomCode: 'penthouse' }] });
-    await send(b);
+    assert.strictEqual((await send(b)).refused.code, 'NO_MAPPING');
     assert.strictEqual(await find(b), undefined);
     const event = await lastEvent(b);
     assert.strictEqual(event.status, 'NEEDS_ATTENTION');
     assert.match(event.message, /penthouse/);
+    // Aiosell redelivers a refused booking; the desk still sees one item, not several.
+    await send(b);
+    await send(b);
+    const items = (await q("SELECT COUNT(*) n FROM dbo.channel_events WHERE hotel_code = @h AND external_booking_id = @e AND status = 'NEEDS_ATTENTION'", { h: hotelCode, e: b.bookingId })).recordset[0].n;
+    assert.strictEqual(items, 1);
   });
 
   test('a guest the OTA withholds still gets a booking; the card is never stored', async () => {

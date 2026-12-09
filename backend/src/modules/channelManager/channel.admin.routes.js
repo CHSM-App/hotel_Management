@@ -213,6 +213,26 @@ router.get('/attention-count', ...guard, async (req, res, next) => {
   }
 });
 
+// Everything the OTA sent for one item, for the desk to read. The card block was
+// already dropped when the event was stored, and the lodge always comes from the
+// signed-in user.
+router.get('/events/:id', ...guard, async (req, res, next) => {
+  try {
+    const id = Number(req.params.id);
+    const pool = await getPool();
+    const found = await pool
+      .request()
+      .input('id', sql.BigInt, Number.isInteger(id) ? id : 0)
+      .input('lodgeId', sql.BigInt, req.user.lodgeId)
+      .query('SELECT payload FROM dbo.channel_events WHERE id = @id AND lodge_id = @lodgeId');
+    const row = found.recordset[0];
+    if (!row?.payload) throw new ApiError('No details were kept for that item.', 404);
+    res.json({ payload: JSON.parse(row.payload) });
+  } catch (err) {
+    next(err);
+  }
+});
+
 // Try an online booking again with what the OTA sent, e.g. after a room was freed
 // or a room type was mapped. A booking that goes in clears the item.
 router.post('/events/:id/retry', ...guard, async (req, res, next) => {
@@ -226,15 +246,33 @@ router.post('/events/:id/retry', ...guard, async (req, res, next) => {
       .query("SELECT payload FROM dbo.channel_events WHERE id = @id AND lodge_id = @lodgeId AND status = 'NEEDS_ATTENTION'");
     const row = found.recordset[0];
     if (!row?.payload) throw new ApiError('That item is already handled.', 404);
-    const outcome = await service.handleReservation(JSON.parse(row.payload));
-    // The old item is closed either way: a booking that went in is done, and one that
-    // still cannot be placed has just been logged again as a fresh item.
-    await pool
-      .request()
-      .input('id', sql.BigInt, id)
-      .input('lodgeId', sql.BigInt, req.user.lodgeId)
-      .query("UPDATE dbo.channel_events SET status = 'RESOLVED' WHERE id = @id AND lodge_id = @lodgeId");
-    res.json({ placed: outcome.status === 'APPLIED' || outcome.status === 'IGNORED', message: outcome.detail ?? null, ...(await state(req.user.lodgeId)) });
+    const setStatus = (status) =>
+      pool
+        .request()
+        .input('id', sql.BigInt, id)
+        .input('lodgeId', sql.BigInt, req.user.lodgeId)
+        .input('status', sql.NVarChar(20), status)
+        .query('UPDATE dbo.channel_events SET status = @status WHERE id = @id AND lodge_id = @lodgeId');
+    // Close the old item first: a replay that still cannot be placed logs a fresh
+    // item for the same problem, which would otherwise be skipped as a repeat.
+    await setStatus('RESOLVED');
+    let placed = true;
+    let message = null;
+    try {
+      message = (await service.handleReservation(JSON.parse(row.payload), { lenient: true })).detail ?? null;
+    } catch (err) {
+      if (!(err instanceof ApiError) || err.statusCode >= 500) {
+        await setStatus('NEEDS_ATTENTION');
+        throw err;
+      }
+      message = err.message;
+      // Already there, already cancelled or never received: nothing left for the desk to do.
+      placed = ['DUPLICATE', 'ALREADY_CANCELLED', 'NOT_FOUND'].includes(err.code);
+      // Only these problems are logged as a fresh item; for any other refusal the
+      // old item has to stay, or the booking would vanish from the list unplaced.
+      if (!placed && !['NO_MAPPING', 'NO_ROOM', 'STAY_STATE', 'CONFLICT'].includes(err.code)) await setStatus('NEEDS_ATTENTION');
+    }
+    res.json({ placed, message, ...(await state(req.user.lodgeId)) });
   } catch (err) {
     next(err);
   }

@@ -35,8 +35,11 @@ router.get('/health', (req, res) =>
 // POST /integrations/aiosell/reservation  (book | modify | cancel, by `action`)
 router.post('/reservation', aiosellAuthLimiter, requireAiosellAuth, async (req, res, next) => {
   try {
-    const { message } = await service.handleReservation(req.body);
-    res.json({ success: true, message });
+    // Only reached when the booking really was created, changed or cancelled;
+    // anything else is thrown as an error carrying the reason. `message` stays the
+    // wording Aiosell documents, `detail` says what happened here.
+    const { message, detail } = await service.handleReservation(req.body);
+    res.json({ success: true, message, detail });
   } catch (err) {
     next(err);
   }

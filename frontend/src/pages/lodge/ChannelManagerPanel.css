@@ -25,5 +25,10 @@
 .channel__events li { border-left: 3px solid #c97a00; padding-left: 10px; }
 .channel__actions--left { justify-content: flex-start; }
 .channel__events .channel__actions { margin-top: 6px; }
+.channel__details { margin-top: 10px; padding: 12px; background: #f7f7f4; border: 1px solid var(--border); border-radius: 6px; }
+.channel__details dl { margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px 20px; }
+.channel__details dt { font-size: 12px; color: var(--muted, #667); text-transform: uppercase; letter-spacing: .04em; }
+.channel__details dd { margin: 2px 0 0; overflow-wrap: anywhere; }
+.channel__detail-room { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); }
 @media (max-width: 480px) { .channel { padding: 16px; } }
 .channel__error .channel__actions { margin-top: 8px; justify-content: flex-start; }

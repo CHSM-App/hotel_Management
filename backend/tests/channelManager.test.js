@@ -221,3 +221,91 @@ test('guest address is joined from what the OTA shared; nothing shared means nul
   assert.strictEqual(ota.guestAddress, '12 MG Road, Pune, 411001');
   assert.strictEqual(mapper.otaOf({ ...book(), guest: null }).guestAddress, null);
 });
+
+// ---- validation: every problem, said once, with the field named -------------
+
+const rules = { today: '2026-12-09', maxAdvanceDays: 365, maxNights: 90 };
+const withRoom = (patch) => ({ ...book(), rooms: [{ ...book().rooms[0], ...patch }] });
+
+test('validate: a good booking has no problems, with or without the date rules', () => {
+  assert.deepStrictEqual(mapper.problems(book(), rules), []);
+  assert.deepStrictEqual(mapper.problems(book()), []);
+});
+
+test('validate: body must be an object; malformed shapes are named', () => {
+  assert.deepStrictEqual(mapper.problems(null), ['Body must be a JSON object.']);
+  assert.deepStrictEqual(mapper.problems([1]), ['Body must be a JSON object.']);
+  assert.deepStrictEqual(mapper.problems('x'), ['Body must be a JSON object.']);
+});
+
+test('validate: an impossible calendar date is refused, not rolled over', () => {
+  assert.match(mapper.validate({ ...book(), checkin: '2026-02-31' }), /checkin must be a real date/);
+  assert.match(mapper.validate({ ...book(), checkout: '2026-13-01' }), /checkout must be a real date/);
+  assert.match(mapper.validate({ ...book(), checkin: '10-12-2026' }), /checkin must be a real date/);
+});
+
+test('validate: past, far-off and over-long stays', () => {
+  assert.match(mapper.validate({ ...book(), checkin: '2026-12-01', checkout: '2026-12-03' }, rules), /in the past/);
+  // A day of slack: a booking taken after midnight can carry yesterday's date.
+  assert.strictEqual(mapper.validate({ ...book(), checkin: '2026-12-08', checkout: '2026-12-10', rooms: [{ roomCode: 'executive' }] }, rules), null);
+  assert.match(mapper.validate({ ...book(), checkin: '2028-01-01', checkout: '2028-01-03' }, rules), /more than 365 days away/);
+  assert.match(mapper.validate({ ...book(), checkout: '2027-06-01' }, rules), /nights; the most accepted is 90/);
+  // A modify of a stay already under way is not "in the past".
+  assert.strictEqual(mapper.validate({ ...withRoom({ prices: [] }), action: 'modify', checkin: '2026-12-01', checkout: '2026-12-12' }, rules), null);
+});
+
+test('validate: rooms and occupancy', () => {
+  assert.match(mapper.validate({ ...book(), rooms: Array.from({ length: 11 }, () => ({ roomCode: 'a' })) }), /most accepted is 10/);
+  assert.match(mapper.validate(withRoom({ roomCode: '' })), /rooms\[0\]\.roomCode is required/);
+  assert.match(mapper.validate(withRoom({ occupancy: { adults: 0, children: 0 } })), /occupancy\.adults must be a whole number, 1 or more/);
+  assert.match(mapper.validate(withRoom({ occupancy: { adults: 2, children: -1 } })), /occupancy\.children/);
+  assert.strictEqual(mapper.validate(withRoom({ occupancy: undefined })), null);
+});
+
+test('validate: a price for each night, once, inside the stay', () => {
+  const dup = [{ date: '2026-12-10', sellRate: 500 }, { date: '2026-12-10', sellRate: 500 }];
+  assert.match(mapper.validate(withRoom({ prices: dup })), /2026-12-10 twice/);
+  assert.match(mapper.validate(withRoom({ prices: [{ date: '2026-12-12', sellRate: 500 }] })), /not a night of the stay/);
+  assert.match(mapper.validate(withRoom({ prices: [{ date: '2026-12-10', sellRate: -5 }] })), /sellRate must be a number, 0 or more/);
+  assert.match(mapper.validate(withRoom({ prices: [{ date: '2026-12-10', sellRate: 'abc' }] })), /sellRate/);
+  assert.match(mapper.validate(withRoom({ prices: [{ date: 'x', sellRate: 5 }] })), /prices\[0\]\.date must be a real date/);
+});
+
+test('validate: amounts must be numbers, and in rupees', () => {
+  assert.match(mapper.validate({ ...book(), amount: { tax: 'abc' } }), /amount\.tax must be a number/);
+  assert.match(mapper.validate({ ...book(), amount: { amountAfterTax: -1 } }), /amount\.amountAfterTax/);
+  assert.match(mapper.validate({ ...book(), amount: { currency: 'USD' } }), /currency must be INR/);
+  // Left out, null or empty is fine: many sites do not report tcs, tds or commission.
+  assert.strictEqual(mapper.validate({ ...book(), amount: { amountAfterTax: 1204, tcs: null, tds: '', commission: null } }), null);
+});
+
+test('validate: all the problems come back together', () => {
+  const list = mapper.problems({ action: 'book', hotelCode: '', channel: 'G', bookingId: '1', checkin: 'x', checkout: '2026-12-12', rooms: [] });
+  assert.ok(list.length >= 3, list.join(' | '));
+  assert.ok(list.some((m) => /hotelCode/.test(m)) && list.some((m) => /checkin/.test(m)) && list.some((m) => /rooms/.test(m)));
+});
+
+test('validate: a cancel needs only the identifiers', () => {
+  assert.deepStrictEqual(mapper.problems({ action: 'cancel', hotelCode: 'h', channel: 'c', bookingId: '1' }, rules), []);
+  assert.ok(mapper.problems({ action: 'cancel', channel: 'c', bookingId: '1' }).some((m) => /hotelCode/.test(m)));
+});
+
+test('webhook: the reply lists every problem, with a code; bad JSON says so', async () => {
+  process.env.AIOSELL_WEBHOOK_USER = 'aio';
+  process.env.AIOSELL_WEBHOOK_PASS = 'secret';
+  const auth = 'Basic ' + Buffer.from('aio:secret').toString('base64');
+  // Its own client address: the throttle test above has used up the shared one.
+  const a = app();
+  a.set('trust proxy', true);
+  const post = () => request(a).post('/integrations/aiosell/reservation').set('X-Forwarded-For', '10.9.9.9').set('Authorization', auth);
+
+  let res = await post().send({ action: 'book', checkin: '2026-02-31' });
+  assert.strictEqual(res.status, 400);
+  assert.strictEqual(res.body.success, false);
+  assert.strictEqual(res.body.code, 'INVALID_REQUEST');
+  assert.ok(res.body.errors.length >= 3);
+
+  res = await post().set('Content-Type', 'application/json').send('{"action": "book",');
+  assert.strictEqual(res.status, 400);
+  assert.strictEqual(res.body.error, 'Body must be valid JSON.');
+});

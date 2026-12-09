@@ -1,4 +1,5 @@
 const crypto = require('crypto');
+const push = require('./channel.push');
 
 // Pure translation between an Aiosell reservation payload and what this
 // system's booking service takes. No I/O here, so it can be tested without a
@@ -23,25 +24,116 @@ function stripCard(payload) {
   return rest;
 }
 
-// What a payload must have before anything is done with it.
-function validate(payload) {
-  if (!payload || typeof payload !== 'object') return 'Body must be a JSON object.';
-  if (!ACTIONS.has(payload.action)) return 'action must be book, modify or cancel.';
-  for (const key of ['hotelCode', 'channel', 'bookingId']) {
-    if (typeof payload[key] !== 'string' || !payload[key].trim()) return `${key} is required.`;
-    if (payload[key].trim().length > 100) return `${key} is too long.`;
-  }
-  if (payload.action !== 'cancel') {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(payload.checkin || '') || !/^\d{4}-\d{2}-\d{2}$/.test(payload.checkout || '')) {
-      return 'checkin and checkout must be YYYY-MM-DD.';
-    }
-    if (payload.checkout <= payload.checkin) return 'checkout must be after checkin.';
-    if (!Array.isArray(payload.rooms) || payload.rooms.length === 0) return 'rooms is required.';
-    for (const r of payload.rooms) {
-      if (!r || typeof r.roomCode !== 'string' || !r.roomCode.trim()) return 'Every room needs a roomCode.';
-    }
-  }
+const MAX_ROOMS = 10;
+const AMOUNT_KEYS = ['amountAfterTax', 'amountBeforeTax', 'tax', 'tcs', 'tds', 'commission'];
+
+// A real calendar date: "2026-02-31" has the right shape but is not one (it
+// would silently roll over to 3 March).
+function isRealDate(s) {
+  if (typeof s !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  const d = new Date(`${s}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
+}
+
+// A number or a numeric string, else null (so 0 stays 0 and '' or {} are not numbers).
+const toNumber = (v) => {
+  if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+  if (typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v))) return Number(v);
   return null;
+};
+const absent = (v) => v === undefined || v === null || v === '';
+
+function roomProblems(r, i, p, datesOk, out) {
+  const at = `rooms[${i}]`;
+  if (!r || typeof r !== 'object' || Array.isArray(r)) return out.push(`${at} must be an object.`);
+  if (typeof r.roomCode !== 'string' || !r.roomCode.trim()) out.push(`${at}.roomCode is required.`);
+  else if (r.roomCode.trim().length > 100) out.push(`${at}.roomCode is too long.`);
+
+  if (!absent(r.occupancy)) {
+    if (typeof r.occupancy !== 'object' || Array.isArray(r.occupancy)) out.push(`${at}.occupancy must be an object.`);
+    else {
+      const { adults, children } = r.occupancy;
+      if (!absent(adults) && !(Number.isInteger(toNumber(adults)) && toNumber(adults) >= 1)) out.push(`${at}.occupancy.adults must be a whole number, 1 or more.`);
+      if (!absent(children) && !(Number.isInteger(toNumber(children)) && toNumber(children) >= 0)) out.push(`${at}.occupancy.children must be a whole number, 0 or more.`);
+    }
+  }
+
+  if (!absent(r.prices)) {
+    if (!Array.isArray(r.prices)) return out.push(`${at}.prices must be a list.`);
+    const seen = new Set();
+    r.prices.forEach((x, j) => {
+      const pa = `${at}.prices[${j}]`;
+      if (!x || typeof x !== 'object') return out.push(`${pa} must be an object.`);
+      if (!isRealDate(x.date)) out.push(`${pa}.date must be a real date in YYYY-MM-DD format.`);
+      else if (seen.has(x.date)) out.push(`${at}.prices has ${x.date} twice; send one price for each night.`);
+      else {
+        seen.add(x.date);
+        if (datesOk && (x.date < p.checkin || x.date >= p.checkout)) out.push(`${at}.prices has ${x.date}, which is not a night of the stay.`);
+      }
+      const rate = toNumber(x.sellRate);
+      if (rate === null || rate < 0) out.push(`${pa}.sellRate must be a number, 0 or more.`);
+    });
+  }
+}
+
+// Everything wrong with a payload, all at once, so the sender can fix it in one
+// go. `opts` adds the rules that depend on today's date (the catch-up from
+// Aiosell passes none: a stay that is already under way is fine there).
+function problems(payload, opts = {}) {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return ['Body must be a JSON object.'];
+  const out = [];
+  if (!ACTIONS.has(payload.action)) out.push('action must be book, modify or cancel.');
+  for (const key of ['hotelCode', 'channel', 'bookingId']) {
+    if (typeof payload[key] !== 'string' || !payload[key].trim()) out.push(`${key} is required.`);
+    else if (payload[key].trim().length > 100) out.push(`${key} is too long.`);
+  }
+  // A cancel carries only the identifiers.
+  if (payload.action !== 'book' && payload.action !== 'modify') return out;
+
+  const ok = ['checkin', 'checkout'].map((k) => {
+    const good = isRealDate(payload[k]);
+    if (!good) out.push(`${k} must be a real date in YYYY-MM-DD format.`);
+    return good;
+  });
+  const datesOk = ok[0] && ok[1];
+  if (datesOk) {
+    if (payload.checkout <= payload.checkin) out.push('checkout must be after checkin.');
+    else if (opts.maxNights) {
+      const nights = (Date.parse(payload.checkout) - Date.parse(payload.checkin)) / 86400000;
+      if (nights > opts.maxNights) out.push(`The stay is ${nights} nights; the most accepted is ${opts.maxNights}.`);
+    }
+  }
+  if (ok[0] && opts.today) {
+    // A day of slack: a booking taken after midnight can carry yesterday's date.
+    if (payload.action === 'book' && payload.checkin < push.addDays(opts.today, -1)) out.push('checkin is in the past.');
+    if (opts.maxAdvanceDays && payload.checkin > push.addDays(opts.today, opts.maxAdvanceDays)) {
+      out.push(`checkin is more than ${opts.maxAdvanceDays} days away.`);
+    }
+  }
+
+  if (!Array.isArray(payload.rooms) || payload.rooms.length === 0) out.push('rooms is required.');
+  else if (payload.rooms.length > MAX_ROOMS) out.push(`rooms has ${payload.rooms.length} entries; the most accepted is ${MAX_ROOMS}.`);
+  else payload.rooms.forEach((r, i) => roomProblems(r, i, payload, datesOk && payload.checkout > payload.checkin, out));
+
+  if (!absent(payload.amount)) {
+    const a = payload.amount;
+    if (typeof a !== 'object' || Array.isArray(a)) out.push('amount must be an object.');
+    else {
+      for (const k of AMOUNT_KEYS) {
+        if (absent(a[k])) continue;
+        const n = toNumber(a[k]);
+        if (n === null || n < 0) out.push(`amount.${k} must be a number, 0 or more.`);
+      }
+      if (!absent(a.currency) && String(a.currency).trim().toUpperCase() !== 'INR') out.push('amount.currency must be INR.');
+    }
+  }
+  return out;
+}
+
+// The problems as one sentence, or null when there are none.
+function validate(payload, opts) {
+  const list = problems(payload, opts);
+  return list.length ? list.join(' ') : null;
 }
 
 // Channels are matched and stored lowercase: "Goibibo" and "goibibo" are one.
@@ -151,6 +243,7 @@ function otaOf(payload) {
 module.exports = {
   credentialsMatch,
   stripCard,
+  problems,
   validate,
   channelKey,
   nightsOf,

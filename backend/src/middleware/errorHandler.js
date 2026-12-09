@@ -55,6 +55,10 @@ function errorHandler(err, req, res, next) { // eslint-disable-line no-unused-va
   // through it.
   //
   // So the test is what raised the error, not what status it carries.
+  // A body that is not valid JSON: say so. The parser's own message is not repeated.
+  if (err && err.type === 'entity.parse.failed') {
+    return res.status(400).json({ success: false, error: 'Body must be valid JSON.', code: 'INVALID_REQUEST' });
+  }
   const trusted = err instanceof ApiError;
   const transientDb = !trusted && isTransientDbError(err);
 
@@ -87,6 +91,10 @@ function errorHandler(err, req, res, next) { // eslint-disable-line no-unused-va
     // deliberately generic, and pinning it to a field would tell the user their
     // input caused something it didn't.
     ...(trusted && err.field && statusCode !== 500 ? { field: err.field } : {}),
+    // The webhook's reason code, and every validation problem at once. Only ever
+    // set by code in this repo on an ApiError, never on a 500.
+    ...(trusted && err.code && statusCode !== 500 ? { code: err.code } : {}),
+    ...(trusted && Array.isArray(err.errors) && statusCode !== 500 ? { errors: err.errors } : {}),
   });
 }
 
