@@ -61,7 +61,7 @@ async function notify(lodgeId, { title, body, data = {}, roles = null }) {
       ['messaging/registration-token-not-registered', 'messaging/invalid-registration-token'].includes(res.responses[i].error?.code)
     );
     for (const token of dead) {
-      await pool.request().input('token', sql.NVarChar(512), token).query('DELETE FROM dbo.device_tokens WHERE token = @token');
+      await pool.request().input('lodgeId', sql.BigInt, lodgeId).input('token', sql.NVarChar(512), token).query('DELETE FROM dbo.device_tokens WHERE token = @token AND lodge_id = @lodgeId');
     }
   } catch (err) {
     logger.error({ err, lodgeId }, 'push notify failed');
