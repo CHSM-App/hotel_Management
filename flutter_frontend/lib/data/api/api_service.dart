@@ -28,7 +28,7 @@ import '../../domain/models/inventory.dart';
 import '../../domain/models/invoice.dart';
 import '../../domain/models/invoice_window.dart';
 import '../../domain/models/json.dart';
-import '../../domain/models/late_checkout.dart';
+import '../../domain/models/overstay.dart';
 import '../../domain/models/laundry.dart';
 import '../../domain/models/lodge_service.dart';
 import '../../domain/models/me.dart';
@@ -410,6 +410,15 @@ class ApiService {
         .toList();
   }
 
+  /// Rooms where a guest overstays into the next guest's booking.
+  Future<List<OverstayConflict>> overstayConflicts() async {
+    final res = await _dio.get('/bookings/overstay-conflicts');
+    final body = _map(res.data);
+    return (body['conflicts'] as List? ?? [])
+        .map((e) => OverstayConflict.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
   /// Guests this property has had before, matched on a partly-typed name —
   /// the same lookup the web booking form's own typeahead runs.
   Future<List<GuestMatch>> searchGuests(String query) async {
@@ -545,14 +554,20 @@ class ApiService {
     return asInt(_map(res.data)['id']);
   }
 
-  /// How late the guest is, and what the policy says that is worth. Asked
-  /// before every checkout — one that is on time answers isChargeable false
-  /// and the desk is never detained.
-  Future<LateCheckout> lateCheckout(int id) async {
-    final res = await _dio.get('/bookings/$id/late-checkout');
-    return LateCheckout.fromJson(
-      _map(res.data)['lateCheckout'] as Map<String, dynamic>,
+  /// Whether the guest has stayed past the booked nights. Asked before every
+  /// checkout — a guest who left on time answers overstayNights 0 and the desk
+  /// is never detained.
+  Future<Overstay> overstay(int id) async {
+    final res = await _dio.get('/bookings/$id/overstay');
+    return Overstay.fromJson(
+      _map(res.data)['overstay'] as Map<String, dynamic>,
     );
+  }
+
+  /// "Yes, bill the extra nights": moves this overstaying room's check-out to
+  /// today (re-priced server-side) so the nights land on the bill.
+  Future<void> extendOverstay(int id, int roomId) async {
+    await _dio.patch('/bookings/$id/rooms/$roomId/extend-overstay', data: {});
   }
 
   Future<Booking> checkOut(int id, Map<String, dynamic> body) async {
@@ -560,12 +575,12 @@ class ApiService {
     return Booking.fromJson(_map(res.data)['booking'] as Map<String, dynamic>);
   }
 
-  /// One room of a multi-room stay, on its own — it has its own deadline and
-  /// its own last night's rate, so each is asked about separately.
-  Future<LateCheckout> roomLateCheckout(int id, int roomId) async {
-    final res = await _dio.get('/bookings/$id/rooms/$roomId/late-checkout');
-    return LateCheckout.fromJson(
-      _map(res.data)['lateCheckout'] as Map<String, dynamic>,
+  /// One room of a multi-room stay, on its own — it has its own dates, so each
+  /// is asked about separately.
+  Future<Overstay> roomOverstay(int id, int roomId) async {
+    final res = await _dio.get('/bookings/$id/rooms/$roomId/overstay');
+    return Overstay.fromJson(
+      _map(res.data)['overstay'] as Map<String, dynamic>,
     );
   }
 
@@ -689,7 +704,6 @@ class ApiService {
         // Priced as if the guest left now: the bill that is also their checkout.
         if (settle != null) ...{
           'settle': 1,
-          'lateCharge': settle.lateCharge,
           if (settle.roomId != null) 'roomId': settle.roomId,
         },
         if (discountAmount > 0) ...{
@@ -1631,9 +1645,6 @@ class ApiService {
     String? earlyArrivalFrom,
     bool sendEarlyArrivalFrom = false,
     required int lateGraceMinutes,
-    required num lateHalfDayPercent,
-    required int lateFullDayAfterMinutes,
-    required num lateFullDayPercent,
   }) async {
     final res = await _dio.patch(
       '/rooms/checkout-policy',
@@ -1643,9 +1654,6 @@ class ApiService {
         // HYBRID only: null clears it ("any time before check-in").
         if (sendEarlyArrivalFrom) 'earlyArrivalFrom': earlyArrivalFrom,
         'lateGraceMinutes': lateGraceMinutes,
-        'lateHalfDayPercent': lateHalfDayPercent,
-        'lateFullDayAfterMinutes': lateFullDayAfterMinutes,
-        'lateFullDayPercent': lateFullDayPercent,
       },
     );
     return CheckoutPolicy.fromJson(_map(res.data)['policy'] as Map<String, dynamic>);

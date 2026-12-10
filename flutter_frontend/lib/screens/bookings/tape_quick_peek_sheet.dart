@@ -164,6 +164,19 @@ class _QuickPeekSheet extends StatelessWidget {
                 '${tapped.guestPhone != null && tapped.guestPhone!.isNotEmpty ? ' · ${tapped.guestPhone}' : ''}',
                 style: const TextStyle(color: AppTheme.muted, fontSize: 12),
               ),
+              if (tapped.overstayNights > 0) ...[
+                const SizedBox(height: 4),
+                Text(
+                  'Overstay: booked ${tapped.plannedNights} night(s), now '
+                  '${tapped.plannedNights + tapped.overstayNights} — check out or extend.'
+                  '${tapped.overstayConflictGuest != null ? ' Booked from ${formatIsoDate(tapped.overstayConflictFrom)} (${tapped.overstayConflictGuest}) — room needed.' : ''}',
+                  style: const TextStyle(
+                    color: Color(0xFFB8540A),
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
               if (isMultiRoom) ...[
                 const SizedBox(height: AppTheme.s16),
                 Text(

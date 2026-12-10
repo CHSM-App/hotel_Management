@@ -3,7 +3,6 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:checkin_karo/domain/pricing/bill_pricing.dart';
-import 'package:checkin_karo/domain/pricing/late_checkout_calc.dart';
 import 'package:checkin_karo/domain/pricing/stay_pricing.dart';
 
 /// The device prices a stay with no network, so it must agree with the server
@@ -103,55 +102,6 @@ void main() {
         expect(bill.discount, exp['discount'], reason: 'discount');
         expect(bill.nonGst, exp['nonGst'], reason: 'cash receipt');
         expect(bill.gst, exp['gst'], reason: 'GST document');
-      });
-    }
-  });
-
-  group('late checkout matches the server', () {
-    final cases = (golden['late'] as List).cast<Map<String, dynamic>>();
-    for (var i = 0; i < cases.length; i++) {
-      test('scenario $i', () {
-        final inp = cases[i]['input'] as Map<String, dynamic>;
-        final exp = cases[i]['expected'] as Map<String, dynamic>;
-        final p = inp['policy'] as Map<String, dynamic>;
-
-        final out = lateCheckoutAnswer(
-          bookingId: 1,
-          checkinMode: inp['mode'] as String,
-          checkInDate: inp['checkInDate'] as String,
-          checkOutDate: inp['checkOutDate'] as String,
-          checkOutTime: inp['checkOutTime'] as String,
-          checkInTime: inp['checkInTime'] as String?,
-          earlyArrivalFrom: inp['earlyArrivalFrom'] as String?,
-          actualCheckInAt: DateTime.parse(inp['actualCheckInAt'] as String),
-          at: DateTime.parse(inp['at'] as String),
-          policy: LatePolicy(
-            lateGraceMinutes: p['lateGraceMinutes'] as int,
-            lateHalfDayPercent: p['lateHalfDayPercent'] as num,
-            lateFullDayAfterMinutes: p['lateFullDayAfterMinutes'] as int,
-            lateFullDayPercent: p['lateFullDayPercent'] as num,
-          ),
-          lastNightRate: inp['lastNightRate'] as num,
-        );
-
-        for (final key in [
-          'plannedNights',
-          'actualNights',
-          'extraNights',
-          'minutesLate',
-          'lateLabel',
-          'isLate',
-          'isChargeable',
-          'suggestedCharge',
-          'band',
-          'percent',
-        ]) {
-          expect(out[key], exp[key], reason: key);
-        }
-        // Same instant, written the same way the server writes it.
-        expect(DateTime.parse(out['deadline'] as String).toUtc(),
-            DateTime.parse(exp['deadline'] as String).toUtc(),
-            reason: 'deadline');
       });
     }
   });

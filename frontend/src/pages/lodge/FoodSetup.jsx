@@ -1,3 +1,5 @@
+import { lazy, Suspense } from 'react';
+import PageLoader from '../../components/PageLoader';
 import { useUrlState } from '../../lib/urlState';
 import MenuPanel from './MenuPanel';
 import RecipesPanel from './RecipesPanel';
@@ -5,7 +7,7 @@ import InventoryPanel from './InventoryPanel';
 import TablesPanel from './TablesPanel';
 import QrCodesPanel from './QrCodesPanel';
 import FoodSettingsPanel from './FoodSettingsPanel';
-import MenuCardDesigner from './menucard/MenuCardDesigner';
+const MenuCardDesigner = lazy(() => import('./menucard/MenuCardDesigner'));
 import './RoomsAndRates.css';
 
 export default function FoodSetup({ lodge, onLodgeChange }) {
@@ -49,7 +51,12 @@ export default function FoodSetup({ lodge, onLodgeChange }) {
       {activeTab === 'inventory' && <InventoryPanel />}
       {activeTab === 'tables' && <TablesPanel />}
       {activeTab === 'qr' && <QrCodesPanel lodge={lodge} />}
-      {activeTab === 'menucard' && <MenuCardDesigner lodge={lodge} onGoToMenu={() => setTab('menu')} />}
+      {/* Lazy: the designer pulls in a dozen display fonts that nothing else needs. */}
+      {activeTab === 'menucard' && (
+        <Suspense fallback={<PageLoader inline />}>
+          <MenuCardDesigner lodge={lodge} onGoToMenu={() => setTab('menu')} />
+        </Suspense>
+      )}
       {activeTab === 'settings' && <FoodSettingsPanel onSaved={onLodgeChange} />}
     </div>
   );

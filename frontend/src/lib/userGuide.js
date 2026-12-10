@@ -83,7 +83,7 @@ const SECTIONS = [
       },
       {
         heading: 'Check out and bill',
-        body: 'Open the booking and press Check out, then Bill now. The nights, any late-checkout charge and the tax are worked out for you.',
+        body: 'Open the booking and press Check out, then Bill now. The nights, any extra charges and the tax are worked out for you.',
       },
     ],
     notes: [
@@ -112,7 +112,7 @@ const SECTIONS = [
     steps: [
       {
         heading: 'Bill a stay',
-        body: 'Find the checked-out booking and press Bill now. Nights, late checkout and tax are computed; you confirm rather than calculate. Any advance already taken comes off the balance.',
+        body: 'Find the checked-out booking and press Bill now. Nights, extra charges and tax are computed; you confirm rather than calculate. Any advance already taken comes off the balance.',
         when: (f) => f.hasRooms,
       },
       {

@@ -82,13 +82,13 @@ async function previewBillHandler(req, res, next) {
   }
 }
 
-// `?settle=1&lateCharge=..&roomId=..` — see billing.service scopeBooking.
+// `?settle=1&roomId=..` — see billing.service scopeBooking. A late-checkout
+// fee is no longer taken at checkout; an old client's `lateCharge` is ignored.
 function settleScope(req) {
   if (req.query.settle !== '1') return null;
-  const lateCharge = Number(req.query.lateCharge);
   return {
     settle: true,
-    lateCharge: Number.isFinite(lateCharge) && lateCharge > 0 ? lateCharge : 0,
+    lateCharge: 0,
     roomId: req.query.roomId ? Number(req.query.roomId) : null,
   };
 }
@@ -126,7 +126,7 @@ async function settleCheckoutHandler(req, res, next) {
         : {
             mode: 'FINAL',
             invoice: await billingService.issueInvoice(req.user.lodgeId, req.user.sub, bookingId, data, {
-              settle: { lateCharge: data.lateCharge, checkedOutAt, invoiceAt },
+              settle: { lateCharge: 0, checkedOutAt, invoiceAt },
             }),
           };
     res.status(201).json(warnings.length ? { ...result, warnings } : result);

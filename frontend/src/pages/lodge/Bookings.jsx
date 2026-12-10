@@ -3081,7 +3081,7 @@ export default function Bookings({
   const [advanceReceipts, setAdvanceReceipts] = useState([]);
   const [detailError, setDetailError] = useState('');
   const [showCheckInForm, setShowCheckInForm] = useState(false);
-  // Which room of a multi-room booking the check-in form or the late-checkout
+  // Which room of a multi-room booking the check-in form or the check-out
   // question is for; null means every room that can go.
   const [checkInRoomId, setCheckInRoomId] = useState(null);
   const [checkOutRoomId, setCheckOutRoomId] = useState(null);
@@ -3107,12 +3107,10 @@ export default function Bookings({
   };
   // The rooms still to be taken through their own check-out after the one on
   // screen, when "Check out all rooms" was pressed.
-  // A ref, not state: when a room has no late fee its check-out runs in the same
+  // A ref, not state: when a room has no overstay its check-out runs in the same
   // tick as the press, and a state value would still be the empty list there —
   // so only the first room went and the rest were dropped.
   const checkOutQueueRef = useRef([]);
-  // Late charges agreed so far in a check-out-all, summed into the one bill.
-  const lateAccumRef = useRef(0);
   const checkOutAllRef = useRef(false);
   // The settlement step a cancellation goes through: null until "Cancel
   // booking" is pressed, then the answers being typed — how much of the
@@ -3147,11 +3145,7 @@ export default function Bookings({
   }, [actionError]);
   const [clearingLockout, setClearingLockout] = useState(false);
 
-  // Non-null only while the late-checkout decision is on screen. The amount is
-  // held as a string so the field can be cleared to empty while typing without
-  // snapping back to 0 under the receptionist's cursor.
-  const [lateCheckout, setLateCheckout] = useState(null);
-  const [lateChargeInput, setLateChargeInput] = useState('');
+  const [overstay, setOverstay] = useState(null);
 
   // A booking stays editable for its whole life, right up until its bill is
   // issued — a guest might extend their stay, switch rooms, add someone to
@@ -3340,7 +3334,7 @@ export default function Bookings({
   // Only reports "closed" after something has actually been open — the first
   // commit, before the detail has been requested, is not a close.
   const modalWasOpen = useRef(false);
-  const anyModalOpen = Boolean(selectedBookingId || showBookingForm || justBooked || lateCheckout || editTarget);
+  const anyModalOpen = Boolean(selectedBookingId || showBookingForm || justBooked || overstay || editTarget);
   useEffect(() => {
     if (anyModalOpen) modalWasOpen.current = true;
     else if (modalOnly && modalWasOpen.current) onModalClose?.();
@@ -3620,26 +3614,27 @@ export default function Bookings({
     }
   };
 
-  // Checking out is two steps whenever the guest has run past their deadline:
-  // ask the server how late they are and what the policy says that is worth,
-  // then let reception decide. A guest who is on time never sees the detour.
-  const openCheckOut = async (roomId = null) => {
+  // Checking out asks the server whether the guest has stayed past their booked
+  // nights; if so the overstay prompt comes first, then straight to the bill.
+  // A guest who is on time never sees the detour.
+  const openCheckOut = async (roomId = null, skipOverstay = false) => {
     setActionError('');
     setActionSubmitting(true);
     setCheckOutRoomId(roomId);
     try {
       const data = await apiGet(
         roomId
-          ? `/bookings/${selectedBookingId}/rooms/${roomId}/late-checkout`
-          : `/bookings/${selectedBookingId}/late-checkout`,
+          ? `/bookings/${selectedBookingId}/rooms/${roomId}/overstay`
+          : `/bookings/${selectedBookingId}/overstay`,
         { token }
       );
-      if (!data.lateCheckout.isChargeable) {
-        await commitCheckOut(0, roomId);
+      // Booked for fewer nights than the guest has stayed: ask first whether to
+      // bill the extra nights, then carry on to the bill.
+      if (data.overstay.overstayNights > 0 && !skipOverstay) {
+        setOverstay(data.overstay);
         return;
       }
-      setLateCheckout(data.lateCheckout);
-      setLateChargeInput(String(data.lateCheckout.suggestedCharge));
+      await commitCheckOut(roomId);
     } catch (err) {
       setActionError(err instanceof ApiError ? err.message : 'Could not check out this guest.');
     } finally {
@@ -3647,11 +3642,29 @@ export default function Bookings({
     }
   };
 
-  // Each room is asked about on its own: it has its own deadline and its own last
-  // night's rate, so one late charge for the lot would be wrong for most of them.
+  // The overstay prompt's answer. Yes: the room's check-out date moves to today
+  // on the server (extra nights re-priced as room nights), then checkout goes on.
+  // No: nothing changes, the bill stays as booked.
+  const answerOverstay = async (billNights) => {
+    const o = overstay;
+    setActionError('');
+    setActionSubmitting(true);
+    try {
+      if (billNights) {
+        await apiPatch(`/bookings/${selectedBookingId}/rooms/${o.roomId}/extend-overstay`, {}, { token });
+      }
+      setOverstay(null);
+      await openCheckOut(checkOutRoomId, true);
+    } catch (err) {
+      setActionError(err instanceof ApiError ? err.message : 'Could not add the extra nights.');
+      setActionSubmitting(false);
+    }
+  };
+
+  // Each room is asked about on its own: it has its own dates, so an overstay on
+  // one is no answer for the others.
   const openCheckOutAll = () => {
     const ids = (bookingDetail?.rooms ?? []).filter((r) => r.status === 'CHECKED_IN').map((r) => r.roomId);
-    lateAccumRef.current = 0;
     if (ids.length <= 1) {
       checkOutAllRef.current = false;
       openCheckOut(null);
@@ -3662,28 +3675,23 @@ export default function Bookings({
     openCheckOut(ids[0]);
   };
 
-  // One room on its own. Its late charge is asked for, then it is billed and
-  // checked out as a single step (see commitCheckOut).
+  // One room on its own: billed and checked out as a single step (see commitCheckOut).
   const openCheckOutRoom = (roomId) => {
-    lateAccumRef.current = 0;
     checkOutAllRef.current = false;
     checkOutQueueRef.current = [];
     openCheckOut(roomId);
   };
 
-  // Nothing is checked out here any more. This only gathers the late charge(s)
-  // reception agreed and opens the bill: the guest leaves — in the same server
-  // transaction — only when that bill is paid in full (billing 'settle').
-  // Closing the bill without paying leaves them checked in.
-  const commitCheckOut = async (lateCharge, roomId = checkOutRoomId) => {
+  // Nothing is checked out here. This opens the bill: the guest leaves — in the
+  // same server transaction — only when that bill is paid in full (billing
+  // 'settle'). Closing the bill without paying leaves them checked in.
+  const commitCheckOut = async (roomId = checkOutRoomId) => {
     setActionError('');
-    lateAccumRef.current += Number(lateCharge) || 0;
 
-    // Check-out-all asks about each room's late charge in turn, then bills once.
+    // Check-out-all asks about each room's overstay in turn, then bills once.
     if (checkOutQueueRef.current.length > 0) {
       const [next, ...rest] = checkOutQueueRef.current;
       checkOutQueueRef.current = rest;
-      setLateCheckout(null);
       await openCheckOut(next);
       return;
     }
@@ -3695,7 +3703,6 @@ export default function Bookings({
     const billed = selectedBookingId;
     const wholeStay = checkOutAllRef.current || roomId == null;
     const settle = {
-      lateCharge: Math.round(lateAccumRef.current * 100) / 100,
       roomId: wholeStay ? null : roomId,
       // Runs once the bill is paid and the guest is checked out. A room that left
       // while others stay takes you back to the stay; a finished stay is over.
@@ -3704,13 +3711,11 @@ export default function Bookings({
         if (result?.mode === 'ROOM') setSelectedBookingId(billed);
       },
     };
-    lateAccumRef.current = 0;
     checkOutAllRef.current = false;
 
     // Everything this screen was showing goes, and the bill takes its place —
     // two modals stacked, the lower one describing a stay in progress, was the
     // mistake the old version of this comment recorded.
-    setLateCheckout(null);
     setSelectedBookingId(null);
     onBillStay(billed, settle);
   };
@@ -3977,8 +3982,11 @@ export default function Bookings({
           // at the sold checkout date until someone actually checks the guest
           // out. Nights past that date read as their real state (vacant, or a
           // vacated night from an early checkout) instead of more booking.
+          // Overstay nights (server-derived) are the exception: those are drawn,
+          // in blue with a remark, up to today so the desk sees the guest is
+          // still in. Later nights stay free — nothing future is blocked.
           const nightBookings = (byDate?.get(d) || []).filter((b) =>
-            d < b.checkOutDate
+            d < (b.overstayNights > 0 ? b.overstayUntil : b.checkOutDate)
           );
           // A whole-room buyout on a dormitory (bed_id NULL, no bedIds at
           // all) fills every bed at once, same as an ordinary room's one
@@ -4154,11 +4162,17 @@ export default function Bookings({
           // blocks the room in the availability map above, but the strip itself
           // stays put at the booked period — it doesn't keep growing a day at a
           // time until someone actually checks them out.
+          // (Overstay is the one growth: see overstayNights below.)
+          const overstaying = booking.overstayNights > 0;
           const lastNight =
             booking.status === 'CHECKED_OUT' && booking.checkOutDate > today
               ? addDays(today, -1)
-              : addDays(booking.checkOutDate, -1);
+              : addDays(overstaying ? booking.overstayUntil : booking.checkOutDate, -1);
           if (d === lastNight) classes.push('tape-tile--end');
+          if (overstaying && d >= booking.checkOutDate) {
+            classes.push('tape-tile--overstay');
+            if (booking.overstayConflict && d === lastNight) classes.push('tape-tile--overstay-conflict');
+          }
           if (d === today) classes.push('tape-tile--today');
           // Pointing at any night of a stay lifts the whole stay, so its real
           // extent is obvious even where it runs off the edge of the month.
@@ -4216,6 +4230,11 @@ export default function Bookings({
               aria-label={`${room.roomNumber} ${STATUS_LABEL[booking.status]} on ${formatDateLong(d)}`}
             >
               {classes.includes('tape-tile--ota') && <OtaChip channel={booking.channel} />}
+              {overstaying && d === lastNight && (
+                <span className="tape-tile__overstay-badge">
+                  +{booking.overstayNights} night{booking.overstayNights === 1 ? '' : 's'}
+                </span>
+              )}
             </button>
           );
         })}
@@ -4669,6 +4688,15 @@ export default function Bookings({
                 {nightsOf(hoverTile.booking)} night{nightsOf(hoverTile.booking) === 1 ? '' : 's'}
                 {hoverTile.booking.guestPhone ? ` · ${hoverTile.booking.guestPhone}` : ''}
               </span>
+              {hoverTile.booking.overstayNights > 0 && (
+                <span className="tape-tooltip__overstay">
+                  Overstay: booked {hoverTile.booking.plannedNights} night
+                  {hoverTile.booking.plannedNights === 1 ? '' : 's'}, now{' '}
+                  {hoverTile.booking.plannedNights + hoverTile.booking.overstayNights} — check out or extend.
+                  {hoverTile.booking.overstayConflict &&
+                    ` Booked from ${formatDateLong(hoverTile.booking.overstayConflict.checkInDate)} (${hoverTile.booking.overstayConflict.guestName}) — room needed.`}
+                </span>
+              )}
               {hoverTile.booking.roomCount > 1 && (
                 <>
                   <span className="tape-tooltip__meta">
@@ -6054,11 +6082,7 @@ export default function Bookings({
         </div>
       )}
 
-      {/* Stood down while the late-checkout question is on screen. That is a
-          step of this same job, not a separate dialog, and stacking the two put
-          a panel describing the stay behind a panel asking what to charge for
-          it. Cancelling the question brings this straight back. */}
-      {selectedBookingId && !lateCheckout && (
+      {selectedBookingId && (
         <div
           // Dismissable by backdrop while it is only being read, but not once
           // the check-in form or the cancellation settlement is open on top of
@@ -7015,37 +7039,23 @@ export default function Bookings({
         </div>
       )}
 
-      {lateCheckout && (
-        <LateCheckoutDialog
-          lateCheckout={lateCheckout}
-          amount={lateChargeInput}
-          onAmount={setLateChargeInput}
+      {overstay && (
+        <OverstayDialog
+          data={overstay}
           submitting={actionSubmitting}
           error={actionError}
           onCancel={() => {
-            setLateCheckout(null);
+            setOverstay(null);
             checkOutQueueRef.current = [];
-            lateAccumRef.current = 0;
             checkOutAllRef.current = false;
           }}
-          onConfirm={commitCheckOut}
+          onAnswer={answerOverstay}
         />
       )}
     </div>
   );
 }
 
-const BAND_LABEL = {
-  HALF_DAY: 'part-day rate',
-  FULL_DAY: 'full-night rate',
-  EXTRA_NIGHTS: 'extra night',
-};
-
-// The one moment in this app where the software asks a person for a number
-// instead of working it out. The policy's suggestion is pre-filled and the
-// arithmetic behind it is spelled out, because the receptionist has to justify
-// the figure to a guest standing in front of them — and has to be able to
-// waive it in one tap when the guest's taxi was the thing that was late.
 // The party, editable. Shared by the new-booking form and the edit form so a
 // booking is corrected through the same rows it was taken through — the two
 // drifting apart is how a field ends up on one and not the other.
@@ -7921,93 +7931,68 @@ function VehicleEditor({ vehicles, onAdd, onRemove, onUpdate, idPrefix, fieldErr
   );
 }
 
-function LateCheckoutDialog({ lateCheckout, amount, onAmount, submitting, error, onCancel, onConfirm }) {
-  const parsed = Number(amount);
-  const valid = amount !== '' && Number.isFinite(parsed) && parsed >= 0;
-  const dueAt = new Date(lateCheckout.deadline);
-
+// Shown at checkout when the guest has stayed past the booked nights.
+function OverstayDialog({ data, submitting, error, onCancel, onAnswer }) {
+  const total = data.plannedNights + data.overstayNights;
+  const nights = (n) => `${n} night${n === 1 ? '' : 's'}`;
   return (
     <div className="glass-backdrop bookings-panel__backdrop" onClick={() => !submitting && onCancel()}>
       <div
         className="glass-panel bookings-panel__modal late-modal"
         role="dialog"
         aria-modal="true"
-        aria-labelledby="lateCheckoutTitle"
+        aria-labelledby="overstayTitle"
         onClick={(e) => e.stopPropagation()}
       >
-        <h3 id="lateCheckoutTitle">Late checkout</h3>
-
+        <h3 id="overstayTitle">Guest stayed longer than booked</h3>
         <p className="late-modal__lead">
-          This stay was due out at{' '}
-          <strong>
-            {dueAt.toLocaleString([], {
-              day: 'numeric',
-              month: 'short',
-              hour: 'numeric',
-              minute: '2-digit',
-            })}
-          </strong>{' '}
-          — the guest is <strong>{lateCheckout.lateLabel}</strong>.
+          The guest in Room <strong>{data.roomNumber}</strong> was due to check out on{' '}
+          <strong>{formatDateLong(data.checkOutDate)}</strong> but is still in the room.
         </p>
-
-        <div className="late-modal__basis">
-          {lateCheckout.band === 'EXTRA_NIGHTS' ? (
-            // A cycle property counts whole nights: booked for N, stayed N+k.
-            <span>
-              Stayed <strong>{lateCheckout.actualNights}</strong> night
-              {lateCheckout.actualNights === 1 ? '' : 's'}, booked for{' '}
-              <strong>{lateCheckout.plannedNights}</strong> · {lateCheckout.extraNights} extra ×{' '}
-              {formatPrice(lateCheckout.lastNightRate)}
-            </span>
-          ) : (
-            <span>
-              {BAND_LABEL[lateCheckout.band] || 'policy rate'} · {lateCheckout.percent}% of{' '}
-              {formatPrice(lateCheckout.lastNightRate)}
-            </span>
-          )}
-          <span className="late-modal__suggested">
-            suggests {formatPrice(lateCheckout.suggestedCharge)}
-          </span>
-        </div>
-
-        <div className="field">
-          <label htmlFor="lateCharge">Charge the guest</label>
-          <input
-            id="lateCharge"
-            type="number"
-            min="0"
-            step="1"
-            inputMode="decimal"
-            value={amount}
-            disabled={submitting}
-            onChange={(e) => onAmount(e.target.value)}
-          />
-          <p className="late-modal__help">
-            Goes on the bill as its own line, taxed with the room. Set it to 0 to waive it.
-          </p>
-        </div>
-
+        <dl className="late-modal__facts">
+          <dt>Booked stay</dt>
+          <dd>{nights(data.plannedNights)}</dd>
+          <dt>Extra nights stayed</dt>
+          <dd>
+            {nights(data.overstayNights)} ({formatDateLong(data.checkOutDate)} → {formatDateLong(data.today)})
+          </dd>
+          <dt>Extra charge</dt>
+          <dd>
+            ≈ {formatPrice(data.overstayAmount)}
+            {data.lastNightRate > 0 && (
+              <span className="late-modal__facts-note">
+                {' '}
+                ({nights(data.overstayNights)} × {formatPrice(data.lastNightRate)}, the last night’s rate)
+              </span>
+            )}
+          </dd>
+        </dl>
+        {data.overstayConflict && (
+          <div className="form-banner form-banner--error">
+            This room is booked from {formatDateLong(data.overstayConflict.checkInDate)} (
+            {data.overstayConflict.guestName}). Adding the nights will be refused until that booking is moved.
+          </div>
+        )}
+        <ul className="late-modal__choices">
+          <li>
+            <strong>Yes, add {nights(data.overstayNights)}</strong> — the check-out date moves to today and the
+            bill is for all {nights(total)}.
+          </li>
+          <li>
+            <strong>No, bill as booked</strong> — the bill is for the {nights(data.plannedNights)} booked only;
+            the extra nights are not charged.
+          </li>
+        </ul>
         {error && <div className="form-banner form-banner--error">{error}</div>}
-
         <div className="bookings-panel__actions late-modal__actions">
           <button type="button" className="btn-secondary" onClick={onCancel} disabled={submitting}>
             Back
           </button>
-          <button
-            type="button"
-            className="btn-secondary"
-            onClick={() => onConfirm(0)}
-            disabled={submitting}
-          >
-            Waive &amp; check out
+          <button type="button" className="btn-secondary" onClick={() => onAnswer(false)} disabled={submitting}>
+            No, bill as booked
           </button>
-          <button
-            type="button"
-            className="btn-accent"
-            onClick={() => onConfirm(parsed)}
-            disabled={submitting || !valid}
-          >
-            {submitting ? 'Checking out…' : `Charge ${valid ? formatPrice(parsed) : ''} & check out`}
+          <button type="button" className="btn-accent" onClick={() => onAnswer(true)} disabled={submitting}>
+            {submitting ? 'Working…' : `Yes, add ${data.overstayNights} night${data.overstayNights === 1 ? '' : 's'}`}
           </button>
         </div>
       </div>

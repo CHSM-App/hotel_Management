@@ -80,8 +80,5 @@ abstract class RoomsRepository {
     String? earlyArrivalFrom,
     bool sendEarlyArrivalFrom = false,
     required int lateGraceMinutes,
-    required num lateHalfDayPercent,
-    required int lateFullDayAfterMinutes,
-    required num lateFullDayPercent,
   });
 }

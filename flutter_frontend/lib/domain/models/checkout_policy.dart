@@ -1,7 +1,7 @@
 import 'json.dart';
 
-/// When a stay is due to end here, and what reception should charge a guest
-/// who stays past it — GET/PATCH /rooms/checkout-policy. Mirrors the web
+/// When a stay is due to end here and how long a guest has before another
+/// night starts — GET/PATCH /rooms/checkout-policy. Mirrors the web
 /// dashboard's CheckoutPolicyPanel.jsx against the same lodge-level fields.
 class CheckoutPolicy {
   /// Set once at registration and read-only here — changing it mid-life
@@ -14,9 +14,6 @@ class CheckoutPolicy {
   /// gets 24 hours from arrival). Null means any time before [checkInTime].
   final String? earlyArrivalFrom;
   final int lateGraceMinutes;
-  final num lateHalfDayPercent;
-  final int lateFullDayAfterMinutes;
-  final num lateFullDayPercent;
 
   const CheckoutPolicy({
     required this.checkinMode,
@@ -24,9 +21,6 @@ class CheckoutPolicy {
     required this.checkOutTime,
     this.earlyArrivalFrom,
     required this.lateGraceMinutes,
-    required this.lateHalfDayPercent,
-    required this.lateFullDayAfterMinutes,
-    required this.lateFullDayPercent,
   });
 
   factory CheckoutPolicy.fromJson(Map<String, dynamic> json) => CheckoutPolicy(
@@ -35,9 +29,6 @@ class CheckoutPolicy {
     checkOutTime: json['checkOutTime']?.toString() ?? '11:00',
     earlyArrivalFrom: asStringOrNull(json['earlyArrivalFrom']),
     lateGraceMinutes: asInt(json['lateGraceMinutes']),
-    lateHalfDayPercent: asNum(json['lateHalfDayPercent']),
-    lateFullDayAfterMinutes: asInt(json['lateFullDayAfterMinutes']),
-    lateFullDayPercent: asNum(json['lateFullDayPercent']),
   );
 
   CheckoutPolicy copyWith({
@@ -46,9 +37,6 @@ class CheckoutPolicy {
     String? earlyArrivalFrom,
     bool clearEarlyArrivalFrom = false,
     int? lateGraceMinutes,
-    num? lateHalfDayPercent,
-    int? lateFullDayAfterMinutes,
-    num? lateFullDayPercent,
   }) => CheckoutPolicy(
     checkinMode: checkinMode,
     checkInTime: checkInTime ?? this.checkInTime,
@@ -57,8 +45,5 @@ class CheckoutPolicy {
         ? null
         : (earlyArrivalFrom ?? this.earlyArrivalFrom),
     lateGraceMinutes: lateGraceMinutes ?? this.lateGraceMinutes,
-    lateHalfDayPercent: lateHalfDayPercent ?? this.lateHalfDayPercent,
-    lateFullDayAfterMinutes: lateFullDayAfterMinutes ?? this.lateFullDayAfterMinutes,
-    lateFullDayPercent: lateFullDayPercent ?? this.lateFullDayPercent,
   );
 }

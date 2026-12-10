@@ -22,61 +22,8 @@ const MODE_NOTE = {
   CYCLE:
     'This property sells a fixed cycle: rooms are ready from the check-in time and every stay is due out by the checkout time. Each time a stay runs past the checkout time it has started another night — a guest arriving at 2pm and leaving at noon the next day has stayed two nights, not one night plus a late fee.',
   HYBRID:
-    'A guest who arrives before the check-in time gets a full 24 hours from the moment they arrive — in at 10am, out by 10am the next day. A guest who arrives at or after the check-in time is due out at the fixed checkout time the next day. Late fees apply only if you set a charge below; leave the percentages at 0 for none.',
+    'A guest who arrives before the check-in time gets a full 24 hours from the moment they arrive — in at 10am, out by 10am the next day. A guest who arrives at or after the check-in time is due out at the fixed checkout time the next day.',
 };
-
-// How long "1h 30m" reads better than "90". Used for the two minute fields,
-// which owners think about in hours but the policy stores in minutes.
-function hoursAndMinutes(minutes) {
-  if (minutes === 0) return 'immediately';
-  const h = Math.floor(minutes / 60);
-  const m = minutes % 60;
-  if (h === 0) return `${m} min`;
-  return m === 0 ? `${h}h` : `${h}h ${m}m`;
-}
-
-// The policy read back as the three bands reception will actually be quoted.
-// A CYCLE property has only two: within grace, or a whole extra night.
-function previewSteps(policy) {
-  const grace = Number(policy.lateGraceMinutes) || 0;
-  const fullAfter = Number(policy.lateFullDayAfterMinutes) || 0;
-
-  if (policy.checkinMode === 'CYCLE') {
-    return [
-      {
-        tone: 'free',
-        when: grace === 0 ? 'Out by the checkout time' : `Up to ${hoursAndMinutes(grace)} past checkout`,
-        charge: 'No charge',
-      },
-      {
-        tone: 'full',
-        when: `Later than ${grace === 0 ? 'the checkout time' : `${hoursAndMinutes(grace)} past checkout`}`,
-        charge: 'One more night, at the last night’s rate',
-      },
-    ];
-  }
-
-  return [
-    {
-      tone: 'free',
-      when: grace === 0 ? 'From the checkout deadline' : `First ${hoursAndMinutes(grace)} past checkout`,
-      charge: grace === 0 ? 'No free grace period' : 'No charge',
-    },
-    {
-      tone: 'half',
-      when:
-        grace === 0
-          ? `Up to ${hoursAndMinutes(fullAfter)} past checkout`
-          : `From ${hoursAndMinutes(grace)} to ${hoursAndMinutes(fullAfter)} past checkout`,
-      charge: `${policy.lateHalfDayPercent}% of a night`,
-    },
-    {
-      tone: 'full',
-      when: `More than ${hoursAndMinutes(fullAfter)} past checkout`,
-      charge: `${policy.lateFullDayPercent}% of a night`,
-    },
-  ];
-}
 
 export default function CheckoutPolicyPanel() {
   const session = getSession();
@@ -112,10 +59,9 @@ export default function CheckoutPolicyPanel() {
           checkOutTime: policy.checkOutTime,
           checkInTime: policy.checkInTime || undefined,
           earlyArrivalFrom: policy.earlyArrivalFrom || null,
-          lateGraceMinutes: Number(policy.lateGraceMinutes),
-          lateHalfDayPercent: Number(policy.lateHalfDayPercent),
-          lateFullDayAfterMinutes: Number(policy.lateFullDayAfterMinutes),
-          lateFullDayPercent: Number(policy.lateFullDayPercent),
+          // No longer edited here (it only fed the late-checkout fee); the
+          // stored value is sent back unchanged because the API requires it.
+          lateGraceMinutes: Number(policy.lateGraceMinutes) || 0,
         },
         { token: session?.token }
       );
@@ -150,8 +96,7 @@ export default function CheckoutPolicyPanel() {
         <div>
           <h2 className="checkout-policy__title">Checkout policy</h2>
           <p className="checkout-policy__subtitle">
-            When a stay is due to end here, and what reception should charge a guest who stays past
-            it.
+            When a stay is due to end here.
           </p>
         </div>
         <span className="checkout-policy__mode">{MODE_LABEL[policy.checkinMode]}</span>
@@ -236,100 +181,6 @@ export default function CheckoutPolicyPanel() {
               </p>
             </div>
           )}
-        </div>
-      </section>
-
-      <section className="checkout-policy__section">
-        <div>
-          <h3 className="checkout-policy__section-title">Charging for a late checkout</h3>
-          <p className="checkout-policy__note">
-            {policy.checkinMode === 'CYCLE'
-              ? 'Reception is shown the extra nights as a suggestion when they check out a guest who has run past the checkout time — they can change the amount or waive it. Only the grace period applies here; the part-day bands are not used on a cycle property.'
-              : 'Reception is shown this as a suggestion when they check out a guest who has run past the deadline — they can change it or waive it. Percentages are of the room’s rate on its last night, so a suite and a single scale on their own tariff.'}
-          </p>
-        </div>
-
-        <div className="checkout-policy__body">
-          <div className="field-row">
-            <div className="field">
-              <label htmlFor="lateGraceMinutes">Free grace period</label>
-              <span className="checkout-policy__input">
-                <input
-                  id="lateGraceMinutes"
-                  type="number"
-                  min="0"
-                  max="720"
-                  value={policy.lateGraceMinutes}
-                  onChange={(e) => update({ lateGraceMinutes: e.target.value })}
-                />
-                <span className="checkout-policy__unit">min</span>
-              </span>
-            </div>
-            {policy.checkinMode !== 'CYCLE' && (
-            <div className="field">
-              <label htmlFor="lateHalfDayPercent">Then charge</label>
-              <span className="checkout-policy__input">
-                <input
-                  id="lateHalfDayPercent"
-                  type="number"
-                  min="0"
-                  max="200"
-                  value={policy.lateHalfDayPercent}
-                  onChange={(e) => update({ lateHalfDayPercent: e.target.value })}
-                />
-                <span className="checkout-policy__unit">% night</span>
-              </span>
-            </div>
-            )}
-          </div>
-
-          {policy.checkinMode !== 'CYCLE' && (
-          <div className="field-row">
-            <div className="field">
-              <label htmlFor="lateFullDayAfterMinutes">Full-night charge kicks in after</label>
-              <span className="checkout-policy__input">
-                <input
-                  id="lateFullDayAfterMinutes"
-                  type="number"
-                  min="0"
-                  max="1440"
-                  value={policy.lateFullDayAfterMinutes}
-                  onChange={(e) => update({ lateFullDayAfterMinutes: e.target.value })}
-                />
-                <span className="checkout-policy__unit">min</span>
-              </span>
-            </div>
-            <div className="field">
-              <label htmlFor="lateFullDayPercent">Full-night charge</label>
-              <span className="checkout-policy__input">
-                <input
-                  id="lateFullDayPercent"
-                  type="number"
-                  min="0"
-                  max="200"
-                  value={policy.lateFullDayPercent}
-                  onChange={(e) => update({ lateFullDayPercent: e.target.value })}
-                />
-                <span className="checkout-policy__unit">% night</span>
-              </span>
-            </div>
-          </div>
-          )}
-
-          <div className="checkout-policy__preview">
-            <div className="checkout-policy__preview-title">What reception will be quoted</div>
-            <ol className="checkout-policy__steps">
-              {previewSteps(policy).map((step) => (
-                <li key={step.tone} className="checkout-policy__step" data-tone={step.tone}>
-                  <span className="checkout-policy__marker" aria-hidden="true" />
-                  <span>
-                    <span className="checkout-policy__when">{step.when}</span>
-                    <strong className="checkout-policy__charge">{step.charge}</strong>
-                  </span>
-                </li>
-              ))}
-            </ol>
-          </div>
         </div>
       </section>
 

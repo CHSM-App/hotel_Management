@@ -1221,6 +1221,46 @@
   font-style: italic;
 }
 
+/* Overstay: nights a checked-in guest has stayed past the booked checkout.
+   Same blue as the stay, with diagonal stripes so the extension reads as
+   "needs action" rather than as sold nights. A red ring marks a room another
+   guest is already booked into. */
+/* Overstay nights keep the checked-in colour — they are the same stay. Only a
+   room another guest is already booked into gets a red ring on its last night. */
+.tape-tile--overstay-conflict,
+.tape-tile--active.tape-tile--overstay-conflict {
+  box-shadow: inset 0 0 0 2px #e0453c;
+}
+/* The label is positioned against its own tile (not the row), and that tile
+   rises above the bar tiles its text runs back over. */
+.tape-tile--overstay {
+  position: relative;
+}
+.tape-tile--overstay.tape-tile--end {
+  z-index: 2;
+}
+/* The extra-night count: plain white text written on the bar, right-aligned to
+   its last night and running back over the bar. */
+.tape-tile__overstay-badge {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 3;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0.2px;
+  white-space: nowrap;
+  text-shadow: 0 1px 1px rgba(10, 30, 70, 0.35);
+  pointer-events: none;
+}
+.tape-tooltip__overstay {
+  color: #ffd27a;
+  font-weight: 600;
+}
+
 /* ---------- loading ---------- */
 
 .tape-skeleton {

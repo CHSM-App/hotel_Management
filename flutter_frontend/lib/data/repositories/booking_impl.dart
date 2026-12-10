@@ -5,7 +5,7 @@ import '../../domain/models/booking.dart';
 import '../../domain/models/draft.dart';
 import '../../domain/models/guest_match.dart';
 import '../../domain/models/invoice_window.dart';
-import '../../domain/models/late_checkout.dart';
+import '../../domain/models/overstay.dart';
 import '../../domain/models/quote.dart';
 import '../../domain/models/room.dart';
 import '../../domain/models/scanned_guest.dart';
@@ -176,6 +176,9 @@ class BookingImpl implements BookingRepository {
   Future<List<CheckAlert>> checkoutAlerts() => api.checkoutAlerts();
 
   @override
+  Future<List<OverstayConflict>> overstayConflicts() => api.overstayConflicts();
+
+  @override
   Future<List<GuestMatch>> searchGuests(String query) =>
       api.searchGuests(query);
 
@@ -275,18 +278,21 @@ class BookingImpl implements BookingRepository {
   Future<int> createPastBooking(FormData form) => api.createPastBooking(form);
 
   @override
-  Future<LateCheckout> lateCheckout(int id) => _orOffline(
-    () => api.lateCheckout(id),
-    (d) async => d.lateCheckout(id, cachedRaw: await _cachedRaw(id)),
+  Future<Overstay> overstay(int id) => _orOffline(
+    () => api.overstay(id),
+    (d) async => d.overstay(id, cachedRaw: await _cachedRaw(id)),
   );
+
+  @override
+  Future<void> extendOverstay(int id, int roomId) => api.extendOverstay(id, roomId);
 
   @override
   Future<Booking> checkOut(int id, Map<String, dynamic> body) =>
       api.checkOut(id, body);
 
   @override
-  Future<LateCheckout> roomLateCheckout(int id, int roomId) =>
-      api.roomLateCheckout(id, roomId);
+  Future<Overstay> roomOverstay(int id, int roomId) =>
+      api.roomOverstay(id, roomId);
 
   @override
   Future<Booking> checkOutRoom(int id, int roomId, Map<String, dynamic> body) =>

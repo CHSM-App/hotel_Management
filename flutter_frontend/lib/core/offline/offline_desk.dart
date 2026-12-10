@@ -4,12 +4,12 @@ import 'package:dio/dio.dart';
 
 import '../../domain/models/booking.dart';
 import '../../domain/models/invoice.dart';
-import '../../domain/models/late_checkout.dart';
+import '../../domain/models/overstay.dart';
 import '../../domain/models/quote.dart';
 import '../../domain/models/room.dart';
 import '../../domain/models/tape_chart.dart';
 import '../../domain/pricing/bill_pricing.dart';
-import '../../domain/pricing/late_checkout_calc.dart';
+import '../../domain/pricing/stay_clock.dart';
 import '../../domain/pricing/stay_pricing.dart';
 import 'offline_interceptor.dart';
 import 'offline_store.dart';
@@ -479,27 +479,18 @@ class OfflineDesk {
     return List.filled(count, round2(((room['totalPrice'] as num?) ?? 0) / count));
   }
 
-  Future<LateCheckout> lateCheckout(int id, {Map<String, dynamic>? cachedRaw}) async {
-    final ref = await _need();
+  /// Offline there is no overstay prompt: the device does not know today's
+  /// date against the booked check-out reliably enough to offer to re-price
+  /// nights, so it answers "no overstay" and the stay is billed as booked.
+  Future<Overstay> overstay(int id, {Map<String, dynamic>? cachedRaw}) async {
     final stay = await _stayRaw(id, cachedRaw);
     final room = _rooms(stay).firstWhere((r) => r['status'] == 'CHECKED_IN', orElse: () => _rooms(stay).first);
-    final nights = _nights(room);
-    final json = lateCheckoutAnswer(
+    return Overstay(
       bookingId: id,
-      checkinMode: ref.checkinMode,
-      checkInDate: '${room['checkInDate']}'.substring(0, 10),
-      checkOutDate: '${room['checkOutDate']}'.substring(0, 10),
-      checkOutTime: ref.checkOutTime,
-      checkInTime: ref.checkInTime,
-      earlyArrivalFrom: ref.earlyArrivalFrom,
-      actualCheckInAt: DateTime.tryParse('${room['actualCheckInAt'] ?? stay['actualCheckInAt']}'),
-      at: DateTime.now().toUtc(),
-      policy: ref.policy,
-      lastNightRate: nights.isEmpty ? 0 : nights.last,
+      plannedNights: nightsBetween('${room['checkInDate']}'.substring(0, 10), '${room['checkOutDate']}'.substring(0, 10)),
       roomId: int.tryParse('${room['roomId']}'),
       roomNumber: '${room['roomNumber']}',
     );
-    return LateCheckout.fromJson(json);
   }
 
   /// The bill as it would be issued at check-out now — same shape as the
@@ -563,7 +554,9 @@ class OfflineDesk {
 
     final grossNights = _nights(room);
     final alreadyLate = (stay['lateCheckoutCharge'] as num?) ?? (room['lateCheckoutCharge'] as num?) ?? 0;
-    final lateTotal = round2(alreadyLate + settle.lateCharge);
+    // A late-checkout fee is no longer taken; this carries one agreed on a
+    // stay before it was removed.
+    final lateTotal = round2(alreadyLate);
     final bill = priceStayBill(
       grossNights: grossNights,
       lateCheckoutCharge: lateTotal,
@@ -637,7 +630,7 @@ class OfflineDesk {
   }) async {
     final ref = await _need();
     final stay = Map<String, dynamic>.from(await _stayRaw(id, cachedRaw));
-    final settle = BillSettle(roomId: roomId, lateCharge: (body['lateCharge'] as num?) ?? 0);
+    final settle = BillSettle(roomId: roomId);
     final preview = _previewJson(
       ref,
       stay,

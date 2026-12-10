@@ -72,9 +72,10 @@ const issueInvoiceSchema = z
     // Part or all of the balance left unpaid, to be collected later from a person or company. The money
     // actually collected (collectedAmount / paymentLines) plus this must equal what is due.
     credit: creditInputSchema.optional(),
-    // Checkout-and-pay only (settle endpoints): the late charge reception agreed
-    // for the room(s) leaving, and the balance the screen was showing — sent
-    // back so a bill that changed meanwhile is refused instead of settled short.
+    // Checkout-and-pay only (settle endpoints). lateCharge is accepted for old
+    // app versions and ignored — the late-checkout fee no longer exists.
+    // expectedDue is the balance the screen was showing, sent back so a bill
+    // that changed meanwhile is refused instead of settled short.
     lateCharge: z.coerce.number().nonnegative().max(100000).optional().default(0),
     expectedDue: z.coerce.number().optional(),
     // When the guest really left and the bill was really written, if the desk

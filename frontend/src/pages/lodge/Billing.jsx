@@ -953,7 +953,7 @@ export default function Billing({ lodge, billNowBookingId = null, billNowEventId
     ? billTarget.kind === 'STAY'
       ? `/billing/bookings/${billTarget.bookingId}/preview?includeLateCheckout=${includeLateCheckout}${extraChargesParam}${
           billTarget.settle
-            ? `&settle=1&lateCharge=${billTarget.settle.lateCharge || 0}${
+            ? `&settle=1${
                 billTarget.settle.roomId ? `&roomId=${billTarget.settle.roomId}` : ''
               }`
             : ''
@@ -1191,7 +1191,7 @@ export default function Billing({ lodge, billNowBookingId = null, billNowEventId
           ...(billTarget.kind !== 'SERVICE' && extraCharges.length ? { extraCharges } : {}),
           // What the screen showed, so the server can refuse a bill that moved
           // (an order added) rather than settle it for the wrong amount.
-          ...(settleReq ? { lateCharge: settleReq.lateCharge || 0, expectedDue: Math.max(0, balanceDue) } : {}),
+          ...(settleReq ? { expectedDue: Math.max(0, balanceDue) } : {}),
           ...(billTarget.kind === 'SERVICE' ? { usageIds: billTarget.usageIds } : {}),
           collectedAmount: collected,
           ...(collected > 0 ? { paymentMethod } : {}),

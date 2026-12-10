@@ -8,6 +8,7 @@ import '../../presentation/providers/usecase_provider.dart';
 import '../../presentation/providers/view_model_provider.dart';
 import '../../widgets/format.dart';
 import '../../widgets/neu.dart';
+import '../bookings/tape_chart.dart' show TapeCarvePainter;
 import '../rooms/quotation_screen.dart';
 import '../theme.dart';
 import 'event_detail_screen.dart';
@@ -67,9 +68,17 @@ class _EventsDiaryPanelState extends ConsumerState<EventsDiaryPanel> {
   // the same wide-breakpoint rule [TapeChart] scales its own room tiles by,
   // so a function's day box lands at the exact size a room's night tile does.
   double _tile = 32.0;
-  static const _venueCol = 72.0;
+  double _venueCol = 72.0;
   double _rowHeight = 32.0;
-  static const _dateHeadHeight = 32.0;
+
+  /// A desktop window takes the web diary's own layout: toolbar with the
+  /// date stepper and actions, legend above the card, month band in the grid.
+  bool _desktop = false;
+  double get _dateHeadHeight => _desktop ? 40.0 : 32.0;
+  static const _bandHeight = 26.0;
+
+  /// How many days fit across the visible strip — for the stepper's label.
+  int _visibleCount = 30;
 
   final _hScroll = ScrollController();
   bool _scrolledToToday = false;
@@ -344,7 +353,13 @@ class _EventsDiaryPanelState extends ConsumerState<EventsDiaryPanel> {
     }
 
     final index = (_hScroll.offset / _tile).floor().clamp(0, _dates.length - 1);
-    if (index != _visibleIndex) setState(() => _visibleIndex = index);
+    final count = (_hScroll.position.viewportDimension / _tile).floor();
+    if (index != _visibleIndex || count != _visibleCount) {
+      setState(() {
+        _visibleIndex = index;
+        _visibleCount = count;
+      });
+    }
 
     final todayIndex = _dates.indexWhere((d) => d == _today());
     if (todayIndex < 0) return;
@@ -432,6 +447,46 @@ class _EventsDiaryPanelState extends ConsumerState<EventsDiaryPanel> {
     }
   }
 
+  Future<void> _newEvent() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => const EventFormScreen()),
+    );
+    _load();
+    _loadDrafts();
+  }
+
+  void _openQuotation() => Navigator.of(context).push(
+    MaterialPageRoute(builder: (_) => const QuotationScreen(kind: 'EVENT')),
+  );
+
+  void _showList(String status) => Navigator.of(context).push(
+    MaterialPageRoute(
+      builder: (_) => Scaffold(
+        appBar: AppBar(title: const Text('Event register')),
+        body: EventsListPanel(initialStatus: status),
+      ),
+    ),
+  );
+
+  /// Consecutive days of the strip grouped by month, for the month band.
+  List<({DateTime first, int days})> _monthRuns() {
+    final runs = <({DateTime first, int days})>[];
+    for (final d in _dates) {
+      if (runs.isNotEmpty && runs.last.first.month == d.month && runs.last.first.year == d.year) {
+        runs.last = (first: runs.last.first, days: runs.last.days + 1);
+      } else {
+        runs.add((first: d, days: 1));
+      }
+    }
+    return runs;
+  }
+
+  /// Every other month of the strip is tinted, as on the web band.
+  bool _altMonth(DateTime d) {
+    final first = _dates.first;
+    return ((d.year - first.year) * 12 + d.month - first.month).isOdd;
+  }
+
   void _step(int days) {
     if (!_hScroll.hasClients) return;
     final target = (_hScroll.offset + days * _tile).clamp(
@@ -507,9 +562,17 @@ class _EventsDiaryPanelState extends ConsumerState<EventsDiaryPanel> {
     // Compact on a phone, roomier on a tablet — the same breakpoint
     // [TapeChart] scales its own room tiles by, so a function's day box
     // comes out the same size as a room's night tile at every width.
-    final wide = MediaQuery.sizeOf(context).width >= 700;
-    _rowHeight = wide ? 41.6 : 32.0;
-    _tile = _rowHeight;
+    // A desktop window fits the month across, with the room chart's compact
+    // 27px rows and its wider name column.
+    final width = MediaQuery.sizeOf(context).width;
+    final desktop = width >= AppTheme.bpChartMonth;
+    final wide = width >= 700;
+    _desktop = desktop;
+    // Desktop: the web diary's 30px day and 168px venue column, in a compact
+    // 32px row (a 26px box with 3px either side).
+    _rowHeight = desktop ? 32.0 : (wide ? 41.6 : 32.0);
+    _tile = desktop ? 30.0 : _rowHeight;
+    _venueCol = desktop ? 168.0 : 72.0;
 
     // venueId → dateKey → functions touching it, in start order.
     final cells = <int, Map<String, List<EventBooking>>>{};
@@ -573,6 +636,7 @@ class _EventsDiaryPanelState extends ConsumerState<EventsDiaryPanel> {
     // bottom of a box this tall lands right beside that thumb rather than
     // at some hand-tuned pixel guess.
     final gridContentHeight =
+        (desktop ? _bandHeight + 1 : 0) +
         _dateHeadHeight +
         1 +
         rows.length * _rowHeight +
@@ -589,6 +653,8 @@ class _EventsDiaryPanelState extends ConsumerState<EventsDiaryPanel> {
         _onScroll();
       });
     }
+
+    final liveCount = state.events.where((e) => !_isClosed(e.status)).length;
 
     return Stack(
       fit: StackFit.expand,
@@ -634,6 +700,17 @@ class _EventsDiaryPanelState extends ConsumerState<EventsDiaryPanel> {
                                 children: [
                                   Row(
                                     children: [
+                                      if (desktop) ...[
+                                        _RangeStepper(
+                                          first: _dates[_visibleIndex.clamp(0, _dates.length - 1)],
+                                          last: _dates[(_visibleIndex + _visibleCount - 1).clamp(0, _dates.length - 1)],
+                                          onPrev: () => _step(-7),
+                                          onNext: () => _step(7),
+                                        ),
+                                        const SizedBox(width: 12),
+                                        _ToolbarButton(label: 'Today', onTap: _scrollToToday),
+                                        const SizedBox(width: 12),
+                                      ],
                                       Expanded(
                                         child: Container(
                                           height: 48,
@@ -774,6 +851,12 @@ class _EventsDiaryPanelState extends ConsumerState<EventsDiaryPanel> {
                                           ),
                                         ),
                                       ),
+                                      if (desktop) ...[
+                                        const SizedBox(width: 12),
+                                        _ToolbarButton(label: 'Quotation', onTap: _openQuotation),
+                                        const SizedBox(width: 12),
+                                        _ToolbarButton(label: '+ New event', onTap: _newEvent, primary: true),
+                                      ],
                                     ],
                                   ),
                                   if (_search.text.trim().isNotEmpty)
@@ -834,6 +917,26 @@ class _EventsDiaryPanelState extends ConsumerState<EventsDiaryPanel> {
                                 ],
                               ),
                             ),
+                            if (desktop)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: AppTheme.s16),
+                                child: Wrap(
+                                  spacing: 10,
+                                  runSpacing: 8,
+                                  children: [
+                                    const _WebLegendItem(label: 'Vacant', color: Color(0xFFE8F5EC), edge: Color(0xFF9FCFB2)),
+                                    if (_notReadyLoaded)
+                                      const _WebLegendItem(label: 'Not ready', color: _kTapeNotReadyColor),
+                                    for (final status in const ['CONFIRMED', 'SETTLED', 'DRAFT'])
+                                      _WebLegendItem(
+                                        label: kEventStatusLabel[status] ?? status,
+                                        color: _statusColor(status),
+                                        onTap: () => _showList(status),
+                                      ),
+                                    const _WebLegendItem(label: 'In progress', color: Color(0xFFE53935), live: true),
+                                  ],
+                                ),
+                              ),
                             NeuCard(
                               padding: EdgeInsets.zero,
                               radius: AppTheme.rMedium,
@@ -842,6 +945,46 @@ class _EventsDiaryPanelState extends ConsumerState<EventsDiaryPanel> {
                                 children: [
                                   // Card head — mirrors the web card's own "Function
                                   // diary" title and venue count.
+                                  if (desktop)
+                                    Container(
+                                      padding: const EdgeInsets.fromLTRB(22, 16, 22, 16),
+                                      decoration: const BoxDecoration(
+                                        border: Border(bottom: BorderSide(color: AppTheme.border)),
+                                      ),
+                                      child: Row(
+                                        children: [
+                                          const Text(
+                                            'Function diary',
+                                            style: TextStyle(
+                                              fontFamily: 'Georgia',
+                                              fontFamilyFallback: ['serif'],
+                                              color: AppTheme.heading,
+                                              fontSize: 18,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
+                                          const SizedBox(width: 10),
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 2),
+                                            decoration: BoxDecoration(
+                                              color: AppTheme.bg,
+                                              borderRadius: BorderRadius.circular(999),
+                                              border: Border.all(color: AppTheme.border),
+                                            ),
+                                            child: Text(
+                                              '${rows.length} venue${rows.length == 1 ? '' : 's'}',
+                                              style: const TextStyle(color: AppTheme.text, fontSize: 11.5, fontWeight: FontWeight.w600),
+                                            ),
+                                          ),
+                                          const Spacer(),
+                                          Text(
+                                            '$liveCount function${liveCount == 1 ? '' : 's'} in view',
+                                            style: const TextStyle(color: AppTheme.muted, fontSize: 12.5, fontWeight: FontWeight.w600),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  if (!desktop) ...[
                                   Padding(
                                     padding: const EdgeInsets.fromLTRB(
                                       AppTheme.s12,
@@ -960,21 +1103,7 @@ class _EventsDiaryPanelState extends ConsumerState<EventsDiaryPanel> {
                                             label:
                                                 kEventStatusLabel[status] ??
                                                 status,
-                                            onTap: () =>
-                                                Navigator.of(context).push(
-                                                  MaterialPageRoute(
-                                                    builder: (_) => Scaffold(
-                                                      appBar: AppBar(
-                                                        title: const Text(
-                                                          'Event register',
-                                                        ),
-                                                      ),
-                                                      body: EventsListPanel(
-                                                        initialStatus: status,
-                                                      ),
-                                                    ),
-                                                  ),
-                                                ),
+                                            onTap: () => _showList(status),
                                           ),
                                         // The two marks a tile can carry on top
                                         // of its status colour — static, since
@@ -1065,6 +1194,7 @@ class _EventsDiaryPanelState extends ConsumerState<EventsDiaryPanel> {
                                       ],
                                     ),
                                   ),
+                                  ],
                                   // The venue column pinned outside the scroll, the
                                   // date grid the one thing that moves — same split
                                   // TapeChart's own room column and night grid keep.
@@ -1076,18 +1206,23 @@ class _EventsDiaryPanelState extends ConsumerState<EventsDiaryPanel> {
                                         width: _venueCol,
                                         child: Column(
                                           children: [
+                                            if (desktop) ...[
+                                              const SizedBox(height: _bandHeight),
+                                              const Divider(height: 1, color: AppTheme.border),
+                                            ],
                                             Container(
                                               height: _dateHeadHeight,
                                               alignment: Alignment.centerLeft,
-                                              padding: const EdgeInsets.only(
-                                                left: 8,
+                                              padding: EdgeInsets.only(
+                                                left: desktop ? 18 : 8,
                                               ),
-                                              child: const Text(
-                                                'Venue',
+                                              child: Text(
+                                                desktop ? 'VENUE' : 'Venue',
                                                 style: TextStyle(
                                                   color: AppTheme.muted,
                                                   fontSize: 11,
                                                   fontWeight: FontWeight.w700,
+                                                  letterSpacing: desktop ? 0.8 : 0,
                                                 ),
                                               ),
                                             ),
@@ -1108,11 +1243,11 @@ class _EventsDiaryPanelState extends ConsumerState<EventsDiaryPanel> {
                                               Container(
                                                 height: _rowHeight,
                                                 alignment: Alignment.centerLeft,
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                      horizontal: 8,
-                                                    ),
-                                                color: i.isOdd
+                                                padding: EdgeInsets.only(
+                                                  left: desktop ? 18 : 8,
+                                                  right: desktop ? 10 : 8,
+                                                ),
+                                                color: i.isOdd && !desktop
                                                     ? AppTheme.bg.withValues(
                                                         alpha: 0.5,
                                                       )
@@ -1127,12 +1262,13 @@ class _EventsDiaryPanelState extends ConsumerState<EventsDiaryPanel> {
                                                   children: [
                                                     Text(
                                                       rows[i].name,
-                                                      style: const TextStyle(
+                                                      style: TextStyle(
                                                         color: AppTheme.heading,
-                                                        fontSize: 12,
-                                                        fontWeight:
-                                                            FontWeight.w700,
-                                                        height: 1.0,
+                                                        fontSize: desktop ? 13 : 12,
+                                                        fontWeight: desktop
+                                                            ? FontWeight.w600
+                                                            : FontWeight.w700,
+                                                        height: desktop ? 1.2 : 1.0,
                                                       ),
                                                       maxLines: 1,
                                                       overflow:
@@ -1142,10 +1278,10 @@ class _EventsDiaryPanelState extends ConsumerState<EventsDiaryPanel> {
                                                         null)
                                                       Text(
                                                         'up to ${rows[i].capacityPax}',
-                                                        style: const TextStyle(
+                                                        style: TextStyle(
                                                           color: AppTheme.muted,
-                                                          fontSize: 10,
-                                                          height: 1.0,
+                                                          fontSize: desktop ? 11 : 10,
+                                                          height: desktop ? 1.2 : 1.0,
                                                         ),
                                                       ),
                                                   ],
@@ -1180,8 +1316,37 @@ class _EventsDiaryPanelState extends ConsumerState<EventsDiaryPanel> {
                                             padding: const EdgeInsets.only(
                                               bottom: 10,
                                             ),
-                                            child: Column(
+                                            child: Stack(
                                               children: [
+                                            Column(
+                                              children: [
+                                                if (desktop) ...[
+                                                  SizedBox(
+                                                    height: _bandHeight,
+                                                    child: Row(
+                                                      children: [
+                                                        for (final (i, run) in _monthRuns().indexed)
+                                                          Container(
+                                                            width: run.days * _tile,
+                                                            alignment: Alignment.center,
+                                                            color: i.isOdd ? const Color(0x1A64748B) : null,
+                                                            child: Text(
+                                                              '${_monthName[run.first.month - 1].toUpperCase()} ${run.first.year}',
+                                                              maxLines: 1,
+                                                              overflow: TextOverflow.clip,
+                                                              style: const TextStyle(
+                                                                color: AppTheme.muted,
+                                                                fontSize: 11,
+                                                                fontWeight: FontWeight.w700,
+                                                                letterSpacing: 1,
+                                                              ),
+                                                            ),
+                                                          ),
+                                                      ],
+                                                    ),
+                                                  ),
+                                                  const Divider(height: 1, color: AppTheme.border),
+                                                ],
                                                 SizedBox(
                                                   height: _dateHeadHeight,
                                                   child: Row(
@@ -1191,6 +1356,8 @@ class _EventsDiaryPanelState extends ConsumerState<EventsDiaryPanel> {
                                                           date: d,
                                                           today: today,
                                                           width: _tile,
+                                                          desktop: desktop,
+                                                          altMonth: desktop && _altMonth(d),
                                                         ),
                                                     ],
                                                   ),
@@ -1211,7 +1378,7 @@ class _EventsDiaryPanelState extends ConsumerState<EventsDiaryPanel> {
                                                     ),
                                                   Container(
                                                     height: _rowHeight,
-                                                    color: i.isOdd
+                                                    color: i.isOdd && !desktop
                                                         ? AppTheme.bg
                                                               .withValues(
                                                                 alpha: 0.5,
@@ -1239,6 +1406,18 @@ class _EventsDiaryPanelState extends ConsumerState<EventsDiaryPanel> {
                                                 ],
                                               ],
                                             ),
+                                                // A hairline where one month ends and the next begins.
+                                                if (desktop)
+                                                  for (var i = 1; i < _dates.length; i++)
+                                                    if (_dates[i].day == 1)
+                                                      Positioned(
+                                                        left: i * _tile - 0.5,
+                                                        top: _bandHeight + 1,
+                                                        bottom: 0,
+                                                        child: Container(width: 1, color: const Color(0xFFB6BFD0)),
+                                                      ),
+                                              ],
+                                            ),
                                           ),
                                         ),
                                       ),
@@ -1264,7 +1443,7 @@ class _EventsDiaryPanelState extends ConsumerState<EventsDiaryPanel> {
             ),
           ],
         ),
-        Positioned(
+        if (!desktop) Positioned(
           right: AppTheme.s16 + 56 + AppTheme.s12,
           bottom: AppTheme.s16 + 8,
           child: FloatingActionButton.small(
@@ -1272,23 +1451,17 @@ class _EventsDiaryPanelState extends ConsumerState<EventsDiaryPanel> {
             tooltip: 'Quotation',
             backgroundColor: AppTheme.card,
             foregroundColor: AppTheme.sidebarBrand,
-            onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const QuotationScreen(kind: 'EVENT'))),
+            onPressed: _openQuotation,
             child: const Icon(Icons.request_quote_outlined),
           ),
         ),
-        Positioned(
+        if (!desktop) Positioned(
           right: AppTheme.s16,
           bottom: AppTheme.s16,
           child: FloatingActionButton(
             backgroundColor: AppTheme.ctaBg(context),
             foregroundColor: AppTheme.ctaFg(context),
-            onPressed: () async {
-              await Navigator.of(context).push(
-                MaterialPageRoute(builder: (_) => const EventFormScreen()),
-              );
-              _load();
-              _loadDrafts();
-            },
+            onPressed: _newEvent,
             child: const Icon(Icons.add_rounded),
           ),
         ),
@@ -1310,6 +1483,8 @@ class _EventsDiaryPanelState extends ConsumerState<EventsDiaryPanel> {
     // A fact about now, so it colours today's column and no other day — same
     // rule the web diary's own `d === today && notReady?.has(...)` follows.
     final notReadyHere = isToday && _notReady.containsKey(venueId);
+    final isPast = d.isBefore(_today());
+    final isWeekend = d.weekday == DateTime.saturday || d.weekday == DateTime.sunday;
     if (events.isEmpty) {
       return _DiaryTile(
         tile: _tile,
@@ -1330,21 +1505,35 @@ class _EventsDiaryPanelState extends ConsumerState<EventsDiaryPanel> {
           venueName,
           notReadyHere ? _notReady[venueId] : null,
         ),
+        padding: EdgeInsets.symmetric(vertical: _desktop ? 3 : 2, horizontal: _desktop ? 2 : 1.5),
+        // The room chart's own empty night: past dimmed, weekend a shade
+        // deeper, carved in; today is marked in the date header only.
         child: Container(
           decoration: BoxDecoration(
             color: notReadyHere
                 ? _kTapeNotReadyColor
-                : AppTheme.vacant.withValues(alpha: 0.16),
-            borderRadius: BorderRadius.circular(6),
+                : isPast
+                ? const Color(0xFFECEEF1)
+                : isWeekend
+                ? const Color(0xFFDCEFE3)
+                : const Color(0xFFE8F5EC),
+            borderRadius: BorderRadius.circular(4),
             border: Border.all(
               color: notReadyHere
                   ? _kTapeNotReadyColor
-                  : isToday
-                  ? AppTheme.accent
-                  : AppTheme.vacant.withValues(alpha: 0.35),
-              width: isToday ? 1.4 : 1,
+                  : isPast
+                  ? Colors.transparent
+                  : const Color(0xFF9FCFB2),
             ),
           ),
+          child: notReadyHere || !isPast
+              ? CustomPaint(
+                  size: Size.infinite,
+                  painter: notReadyHere
+                      ? const TapeCarvePainter(Color(0x38000000), null)
+                      : const TapeCarvePainter(Color(0xFFBFD8C7), Colors.white),
+                )
+              : null,
         ),
       );
     }
@@ -1372,10 +1561,10 @@ class _EventsDiaryPanelState extends ConsumerState<EventsDiaryPanel> {
       tile: _tile,
       rowHeight: _rowHeight,
       padding: EdgeInsets.only(
-        top: 3,
-        bottom: 3,
-        left: isRunStart ? 3 : 0,
-        right: isRunEnd ? 3 : 0,
+        top: _desktop ? 3 : 2,
+        bottom: _desktop ? 3 : 2,
+        left: isRunStart ? 2 : 0,
+        right: isRunEnd ? 2 : 0,
       ),
       onTap: () async {
         await Navigator.of(context).push(
@@ -1384,9 +1573,27 @@ class _EventsDiaryPanelState extends ConsumerState<EventsDiaryPanel> {
         _load();
       },
       onLongPress: () => _showEventInfo(ev, notReady: notReadyTile),
-      child: Container(
+      // Joined days bleed half a pixel into the neighbour so a multi-day
+      // function reads as one bar at fractional display scales, as on the
+      // room chart.
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Positioned(
+            top: 0,
+            bottom: 0,
+            left: isRunStart ? 0 : -0.5,
+            right: isRunEnd ? 0 : -0.5,
+            child: Container(
         decoration: BoxDecoration(
-          color: color,
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              Color.alphaBlend(Colors.white.withValues(alpha: 0.16), color),
+              Color.alphaBlend(Colors.black.withValues(alpha: 0.04), color),
+            ],
+          ),
           borderRadius: BorderRadius.horizontal(
             left: isRunStart ? const Radius.circular(6) : Radius.zero,
             right: isRunEnd ? const Radius.circular(6) : Radius.zero,
@@ -1403,6 +1610,9 @@ class _EventsDiaryPanelState extends ConsumerState<EventsDiaryPanel> {
         ),
         alignment: Alignment.center,
         padding: const EdgeInsets.symmetric(horizontal: 2),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -1792,10 +2002,15 @@ class _DateHead extends StatelessWidget {
   final DateTime today;
   final double width;
 
+  final bool desktop;
+  final bool altMonth;
+
   const _DateHead({
     required this.date,
     required this.today,
     required this.width,
+    this.desktop = false,
+    this.altMonth = false,
   });
 
   @override
@@ -1803,6 +2018,49 @@ class _DateHead extends StatelessWidget {
     final isToday = date == today;
     final isWeekend =
         date.weekday == DateTime.saturday || date.weekday == DateTime.sunday;
+    if (desktop) {
+      // The web diary's head: weekday letter over the day, weekends in the
+      // accent ink on a faint wash, today in a filled brand circle.
+      return Container(
+        width: width,
+        alignment: Alignment.center,
+        color: altMonth
+            ? const Color(0x1A64748B)
+            : isWeekend
+            ? const Color(0x091E3A5F)
+            : null,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              const ['M', 'T', 'W', 'T', 'F', 'S', 'S'][date.weekday - 1],
+              style: const TextStyle(color: AppTheme.muted, fontSize: 10, fontWeight: FontWeight.w600, height: 1.2),
+            ),
+            const SizedBox(height: 2),
+            Container(
+              width: 22,
+              height: 22,
+              alignment: Alignment.center,
+              decoration: isToday
+                  ? const BoxDecoration(color: AppTheme.sidebarBrand, shape: BoxShape.circle)
+                  : null,
+              child: Text(
+                '${date.day}',
+                style: TextStyle(
+                  color: isToday
+                      ? Colors.white
+                      : isWeekend
+                      ? AppTheme.accentInk
+                      : AppTheme.heading,
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
     return Container(
       width: width,
       alignment: Alignment.center,
@@ -1851,6 +2109,143 @@ class _DateHead extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// The web diary's date stepper: ‹ 6 Dec – 4 Jan 2026 – 2027 ›.
+class _RangeStepper extends StatelessWidget {
+  final DateTime first;
+  final DateTime last;
+  final VoidCallback onPrev;
+  final VoidCallback onNext;
+
+  const _RangeStepper({required this.first, required this.last, required this.onPrev, required this.onNext});
+
+  static const _mon = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+  @override
+  Widget build(BuildContext context) {
+    Widget arrow(IconData icon, VoidCallback onTap) => InkWell(
+      onTap: onTap,
+      customBorder: const CircleBorder(),
+      child: Padding(padding: const EdgeInsets.all(6), child: Icon(icon, size: 20, color: AppTheme.sidebarBrand)),
+    );
+    return Container(
+      height: 46,
+      padding: const EdgeInsets.symmetric(horizontal: 6),
+      decoration: BoxDecoration(
+        color: AppTheme.sidebarBrandWash,
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          arrow(Icons.chevron_left_rounded, onPrev),
+          const SizedBox(width: 6),
+          Text(
+            '${first.day} ${_mon[first.month - 1]} – ${last.day} ${_mon[last.month - 1]}',
+            style: const TextStyle(
+              fontFamily: 'Georgia',
+              fontFamilyFallback: ['serif'],
+              color: AppTheme.heading,
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            first.year == last.year ? '${first.year}' : '${first.year} – ${last.year}',
+            style: const TextStyle(color: AppTheme.muted, fontSize: 12.5),
+          ),
+          const SizedBox(width: 6),
+          arrow(Icons.chevron_right_rounded, onNext),
+        ],
+      ),
+    );
+  }
+}
+
+/// A toolbar button in the web's style: white outlined, or the brand fill.
+class _ToolbarButton extends StatelessWidget {
+  final String label;
+  final VoidCallback onTap;
+  final bool primary;
+
+  const _ToolbarButton({required this.label, required this.onTap, this.primary = false});
+
+  @override
+  Widget build(BuildContext context) => Material(
+    color: primary ? AppTheme.sidebarBrand : AppTheme.card,
+    borderRadius: BorderRadius.circular(14),
+    child: InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(14),
+      child: Container(
+        height: 46,
+        padding: const EdgeInsets.symmetric(horizontal: 18),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(14),
+          border: primary ? null : Border.all(color: AppTheme.border),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            color: primary ? Colors.white : AppTheme.heading,
+            fontSize: 14,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/// One item of the web diary's legend: a white pill with a square swatch.
+class _WebLegendItem extends StatelessWidget {
+  final String label;
+  final Color color;
+  final Color? edge;
+  final bool live;
+  final VoidCallback? onTap;
+
+  const _WebLegendItem({required this.label, required this.color, this.edge, this.live = false, this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final pill = Container(
+      padding: const EdgeInsets.fromLTRB(10, 7, 14, 7),
+      decoration: BoxDecoration(
+        color: AppTheme.card,
+        borderRadius: BorderRadius.circular(999),
+        boxShadow: AppTheme.subtle,
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 12,
+            height: 12,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: color,
+              borderRadius: BorderRadius.circular(3),
+              border: edge != null ? Border.all(color: edge!) : null,
+            ),
+            child: live
+                ? Container(width: 5, height: 5, decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle))
+                : null,
+          ),
+          const SizedBox(width: 8),
+          Text(label, style: const TextStyle(color: AppTheme.text, fontSize: 13)),
+        ],
+      ),
+    );
+    if (onTap == null) return pill;
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(onTap: onTap, child: pill),
     );
   }
 }

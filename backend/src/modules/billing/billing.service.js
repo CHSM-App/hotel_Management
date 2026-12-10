@@ -1443,7 +1443,7 @@ async function issueInvoice(lodgeId, userId, bookingId, input, { settle = null }
     // go through the transaction.
     let db = pool;
     if (settle) {
-      await lazyBookings().applyCheckOut(transaction, bookingId, prepared, settle.lateCharge);
+      await lazyBookings().applyCheckOut(transaction, bookingId, prepared);
       db = { request: () => new sql.Request(transaction) };
       booking = await loadBookingForBilling(lodgeId, bookingId, db);
     }
@@ -1670,7 +1670,8 @@ async function issueInvoice(lodgeId, userId, bookingId, input, { settle = null }
 // single invoice is written when its last room leaves, and deducts this payment.
 // If this turns out to be the last room, that bill is written instead.
 async function settleRoomCheckout(lodgeId, userId, bookingId, roomId, input) {
-  const lateCharge = round2(Number(input.lateCharge) || 0);
+  // No late-checkout fee is taken any more; an old client's input.lateCharge is ignored.
+  const lateCharge = 0;
   const pool = await getPool();
   const first = await scopeBooking(pool, lodgeId, await loadBookingForBilling(lodgeId, bookingId), {
     settle: true,
@@ -1750,7 +1751,7 @@ async function settleRoomCheckout(lodgeId, userId, bookingId, roomId, input) {
       `);
     const settlementId = inserted.recordset[0].id;
     await insertPaymentLines(transaction, lodgeId, { roomSettlementId: settlementId }, paymentLines);
-    await lazyBookings().applyCheckOut(transaction, bookingId, prepared, lateCharge);
+    await lazyBookings().applyCheckOut(transaction, bookingId, prepared);
 
     await transaction.commit();
     return {

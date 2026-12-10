@@ -152,17 +152,11 @@ class RoomsImpl implements RoomsRepository {
     String? earlyArrivalFrom,
     bool sendEarlyArrivalFrom = false,
     required int lateGraceMinutes,
-    required num lateHalfDayPercent,
-    required int lateFullDayAfterMinutes,
-    required num lateFullDayPercent,
   }) => api.updateCheckoutPolicy(
     checkOutTime: checkOutTime,
     checkInTime: checkInTime,
     earlyArrivalFrom: earlyArrivalFrom,
     sendEarlyArrivalFrom: sendEarlyArrivalFrom,
     lateGraceMinutes: lateGraceMinutes,
-    lateHalfDayPercent: lateHalfDayPercent,
-    lateFullDayAfterMinutes: lateFullDayAfterMinutes,
-    lateFullDayPercent: lateFullDayPercent,
   );
 }

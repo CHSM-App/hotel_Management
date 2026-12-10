@@ -6,7 +6,7 @@
 // the same bill is issued at sync. So the expected values here are not written
 // by hand: every one comes from the REAL server functions —
 // bookings.service.priceStay (through a fake database), billing.service
-// .priceStayBill, and lateCheckout.js — run over a few hundred generated
+// .priceStayBill — run over a few hundred generated
 // scenarios. The Dart tests then require an exact match.
 //
 //   node scripts/dump-pricing-fixtures.js
@@ -38,7 +38,6 @@ connection.getPool = async () => ({
 
 const bookingsService = require('../src/modules/bookings/bookings.service');
 const billingService = require('../src/modules/billing/billing.service');
-const lateCheckout = require('../src/modules/bookings/lateCheckout');
 
 function rng(seed) {
   let a = seed >>> 0;
@@ -190,82 +189,15 @@ function billScenario() {
   };
 }
 
-function lateScenario() {
-  const mode = pick(['CYCLE', 'NIGHT_BASED', 'HOUR_24', 'HYBRID']);
-  const checkInDate = addDays('2026-11-01', int(0, 20));
-  const planned = int(1, 4);
-  const checkOutDate = addDays(checkInDate, planned);
-  const checkOutTime = pick(['09:00:00', '11:00:00', '12:00:00']);
-  const checkInTime = pick(['12:00:00', '14:00:00']);
-  const earlyArrivalFrom = pick([null, '05:00:00', '08:00:00']);
-  // Arrival as a real instant: the property's wall clock is IST (UTC+5:30).
-  const arrivalHour = int(0, 23);
-  const arrivalMinute = pick([0, 15, 30, 45]);
-  const arrivedIst = `${checkInDate}T${String(arrivalHour).padStart(2, '0')}:${String(arrivalMinute).padStart(2, '0')}:00+05:30`;
-  const actualCheckInAt = new Date(arrivedIst).toISOString();
-  const deadlineGuess = lateCheckout.atLocalTime(checkOutDate, checkOutTime).getTime();
-  const at = new Date(deadlineGuess + int(-300, 3000) * 60000).toISOString();
-  const policy = {
-    lateGraceMinutes: pick([0, 15, 30, 60]),
-    lateHalfDayPercent: pick([25, 50]),
-    lateFullDayAfterMinutes: pick([240, 360]),
-    lateFullDayPercent: pick([75, 100]),
-  };
-  const lastNightRate = pick([800, 1200, 2500, 3999.5]);
-
-  const deadline = lateCheckout.checkoutDeadline({
-    checkinMode: mode,
-    checkOutTime,
-    checkInTime,
-    earlyArrivalFrom,
-    checkInDate,
-    checkOutDate,
-    actualCheckInAt,
-  });
-  const minutesLate = lateCheckout.overdueMinutes(deadline, new Date(at));
-  const plannedNights = lateCheckout.nightsBetween(checkInDate, checkOutDate);
-  const isCycle = mode === 'CYCLE' && actualCheckInAt;
-  const actualNights = isCycle
-    ? lateCheckout.cycleNights({
-        checkOutTime,
-        actualCheckInAt,
-        at: new Date(at),
-        graceMinutes: policy.lateGraceMinutes,
-      })
-    : plannedNights;
-  const extraNights = Math.max(0, actualNights - plannedNights);
-  const suggestion = isCycle
-    ? lateCheckout.suggestCycleCharge(extraNights, lastNightRate)
-    : lateCheckout.suggestLateCharge(policy, minutesLate, lastNightRate);
-
-  return {
-    input: { mode, checkInDate, checkOutDate, checkOutTime, checkInTime, earlyArrivalFrom, actualCheckInAt, at, policy, lastNightRate },
-    expected: {
-      plannedNights,
-      actualNights,
-      extraNights,
-      deadline: deadline.toISOString(),
-      minutesLate,
-      lateLabel: lateCheckout.lateLabel(minutesLate),
-      isLate: minutesLate > 0,
-      isChargeable: suggestion.amount > 0,
-      suggestedCharge: suggestion.amount,
-      band: suggestion.band,
-      percent: suggestion.percent,
-    },
-  };
-}
-
 (async () => {
   const quotes = [];
   for (let i = 0; i < 300; i++) quotes.push(await quoteScenario());
   const bills = Array.from({ length: 300 }, billScenario);
-  const late = Array.from({ length: 150 }, lateScenario);
 
   const target = path.join(__dirname, '../../flutter_frontend/test/fixtures/pricing_golden.json');
   fs.mkdirSync(path.dirname(target), { recursive: true });
-  fs.writeFileSync(target, JSON.stringify({ generatedBy: 'backend/scripts/dump-pricing-fixtures.js', quotes, bills, late }));
-  console.log(`wrote ${quotes.length} quotes, ${bills.length} bills, ${late.length} late checkouts -> ${target}`);
+  fs.writeFileSync(target, JSON.stringify({ generatedBy: 'backend/scripts/dump-pricing-fixtures.js', quotes, bills }));
+  console.log(`wrote ${quotes.length} quotes, ${bills.length} bills -> ${target}`);
   process.exit(0);
 })().catch((err) => {
   console.error(err);

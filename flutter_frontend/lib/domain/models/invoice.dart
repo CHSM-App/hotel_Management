@@ -445,10 +445,7 @@ class BillPreview {
 class BillSettle {
   final int? roomId;
 
-  /// What reception agreed for staying past the deadline; 0 when nothing.
-  final num lateCharge;
-
-  const BillSettle({this.roomId, this.lateCharge = 0});
+  const BillSettle({this.roomId});
 }
 
 /// What `settle-checkout` answers: the bill, or — when other rooms are still

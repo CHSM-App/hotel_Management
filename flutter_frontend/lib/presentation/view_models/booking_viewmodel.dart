@@ -13,7 +13,7 @@ import '../../domain/models/draft.dart';
 import '../../domain/models/extra_room.dart';
 import '../../domain/models/guest_match.dart';
 import '../../domain/models/invoice_window.dart';
-import '../../domain/models/late_checkout.dart';
+import '../../domain/models/overstay.dart';
 import '../../domain/models/multi_room_logic.dart';
 import '../../domain/models/quote.dart';
 import '../../domain/models/room.dart';
@@ -496,7 +496,12 @@ class ChartRoom {
   List<_Span> get _spans => _spanCache[this] ??= [
     for (final b in stays)
       if (DateTime.tryParse(b.checkInDate ?? '') case final inn?)
-        if (DateTime.tryParse(b.checkOutDate ?? '') case final out?)
+        // An overstaying guest's strip grows to today (server-derived), so the
+        // desk sees they are still in. Later nights stay free to book.
+        if (DateTime.tryParse(
+              b.overstayNights > 0 ? (b.overstayUntil ?? '') : (b.checkOutDate ?? ''),
+            )
+            case final out?)
           _Span(b, inn, out),
   ];
 
@@ -785,28 +790,41 @@ class BookingViewModel extends StateNotifier<BookingState> {
 
   // ── Checking out ─────────────────────────────────────────────────────────
 
-  /// Ask how late the guest is.
+  /// Ask whether the guest has stayed past the booked nights.
   ///
-  /// Checking out is two steps whenever a guest has run past their deadline:
-  /// find out what the policy says that is worth, then let reception decide. A
-  /// guest who is on time never sees the detour — the caller checks
-  /// [LateCheckout.isChargeable] and goes straight through.
-  Future<LateCheckout?> askLateCheckout(int bookingId) async {
+  /// A guest who left on time never sees the detour — the caller checks
+  /// [Overstay.overstayNights] and goes straight through.
+  Future<Overstay?> askOverstay(int bookingId) async {
     state = state.copyWith(clearError: true);
     try {
-      return await usecase.lateCheckout(bookingId);
+      return await usecase.overstay(bookingId);
     } catch (e) {
       state = state.copyWith(error: messageFor(e), errorField: fieldFor(e));
       return null;
     }
   }
 
-  /// Check the guest out, charging whatever reception settled on.
-  Future<Booking?> checkOut(int bookingId, {num lateCharge = 0}) async {
+  /// Bill the overstay's extra nights (room check-out moves to today). False on
+  /// failure — e.g. the room is already booked by someone else — with the
+  /// server's reason in [state.error].
+  Future<bool> extendOverstay(int bookingId, int roomId) async {
+    state = state.copyWith(clearError: true);
+    try {
+      await usecase.extendOverstay(bookingId, roomId);
+      await loadChart();
+      return true;
+    } catch (e) {
+      state = state.copyWith(error: messageFor(e), errorField: fieldFor(e));
+      return false;
+    }
+  }
+
+  /// Check the guest out.
+  Future<Booking?> checkOut(int bookingId) async {
     if (state.submitting) return null;
     state = state.copyWith(submitting: true, clearError: true);
     try {
-      final booking = await usecase.checkOut(bookingId, lateCharge: lateCharge);
+      final booking = await usecase.checkOut(bookingId);
       state = state.copyWith(submitting: false);
       await loadChart();
       return booking;
@@ -820,11 +838,11 @@ class BookingViewModel extends StateNotifier<BookingState> {
     }
   }
 
-  /// Ask how late one room of a multi-room stay is, on its own.
-  Future<LateCheckout?> askRoomLateCheckout(int bookingId, int roomId) async {
+  /// Ask whether one room of a multi-room stay overstayed, on its own.
+  Future<Overstay?> askRoomOverstay(int bookingId, int roomId) async {
     state = state.copyWith(clearError: true);
     try {
-      return await usecase.roomLateCheckout(bookingId, roomId);
+      return await usecase.roomOverstay(bookingId, roomId);
     } catch (e) {
       state = state.copyWith(error: messageFor(e), errorField: fieldFor(e));
       return null;
@@ -832,19 +850,11 @@ class BookingViewModel extends StateNotifier<BookingState> {
   }
 
   /// Check one room out on its own, while the rest of the stay carries on.
-  Future<Booking?> checkOutRoom(
-    int bookingId,
-    int roomId, {
-    num lateCharge = 0,
-  }) async {
+  Future<Booking?> checkOutRoom(int bookingId, int roomId) async {
     if (state.submitting) return null;
     state = state.copyWith(submitting: true, clearError: true);
     try {
-      final booking = await usecase.checkOutRoom(
-        bookingId,
-        roomId,
-        lateCharge: lateCharge,
-      );
+      final booking = await usecase.checkOutRoom(bookingId, roomId);
       state = state.copyWith(submitting: false);
       await loadChart();
       return booking;

@@ -10,7 +10,7 @@ import 'package:checkin_karo/domain/models/booking.dart';
 import 'package:checkin_karo/domain/models/draft.dart';
 import 'package:checkin_karo/domain/models/guest_match.dart';
 import 'package:checkin_karo/domain/models/invoice_window.dart';
-import 'package:checkin_karo/domain/models/late_checkout.dart';
+import 'package:checkin_karo/domain/models/overstay.dart';
 import 'package:checkin_karo/domain/models/me.dart';
 import 'package:checkin_karo/domain/models/quote.dart';
 import 'package:checkin_karo/domain/models/room.dart';
@@ -183,6 +183,9 @@ class _FakeBookings implements BookingRepository {
   Future<List<CheckAlert>> checkoutAlerts() async => const [];
 
   @override
+  Future<List<OverstayConflict>> overstayConflicts() async => const [];
+
+  @override
   Future<List<ScannedGuest>> scanIds(List<XFile> photos) async => const [];
 
   @override
@@ -230,16 +233,18 @@ class _FakeBookings implements BookingRepository {
   Future<int> createPastBooking(FormData form) => throw UnimplementedError();
 
   @override
-  Future<LateCheckout> lateCheckout(int id) async =>
-      LateCheckout(bookingId: id);
+  Future<Overstay> overstay(int id) async => Overstay(bookingId: id);
+
+  @override
+  Future<void> extendOverstay(int id, int roomId) async {}
 
   @override
   Future<Booking> checkOut(int id, Map<String, dynamic> body) async =>
       Booking(id: id, status: 'CHECKED_OUT');
 
   @override
-  Future<LateCheckout> roomLateCheckout(int id, int roomId) async =>
-      LateCheckout(bookingId: id);
+  Future<Overstay> roomOverstay(int id, int roomId) async =>
+      Overstay(bookingId: id);
 
   @override
   Future<Booking> checkOutRoom(

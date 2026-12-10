@@ -3,10 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/models/booking.dart';
 import '../../domain/models/invoice.dart';
-import '../../domain/models/late_checkout.dart';
+import '../../domain/models/overstay.dart';
 import '../../presentation/providers/view_model_provider.dart';
 import '../../widgets/format.dart';
-import '../../widgets/neu.dart';
 import '../billing/issue_bill_screen.dart';
 import '../theme.dart';
 import 'cancel_booking_sheet.dart';
@@ -14,7 +13,7 @@ import 'check_in_sheet.dart';
 
 /// Check in, check out, or cancel a stay — the three moves the register and
 /// the tape chart both offer on a booking, kept in one place so a dialog's
-/// wording and a late-checkout's arithmetic exist exactly once.
+/// wording exists exactly once.
 ///
 /// Takes an id and the few display fields a dialog needs rather than a
 /// [Booking] itself, because the tape chart's own rows are the lean
@@ -132,8 +131,8 @@ class BookingActions {
     return true;
   }
 
-  /// Checking out, in the web's two steps: ask how late the guest is, then —
-  /// only if that is chargeable — let reception settle what it is worth.
+  /// Checking out: ask whether the guest stayed past the booked nights (the
+  /// overstay prompt), then open the bill.
   ///
   /// On success this hands off to Billing directly, the way the web page's
   /// own `onBillStay` does: the stay panel closes — there is nothing left on
@@ -143,19 +142,13 @@ class BookingActions {
   Future<bool> checkOut(int bookingId, {required Booking booking}) async {
     final vm = ref.read(bookingViewModelProvider.notifier);
 
-    final late = await vm.askLateCheckout(bookingId);
+    final overstay = await vm.askOverstay(bookingId);
     if (!context.mounted) return false;
-    if (late == null) {
+    if (overstay == null) {
       _say(ref.read(bookingViewModelProvider).error ?? 'Could not check out.');
       return false;
     }
-
-    num charge = 0;
-    if (late.isChargeable) {
-      final decided = await _askLateCharge(late);
-      if (decided == null || !context.mounted) return false;
-      charge = decided;
-    }
+    if (!await _resolveOverstay(overstay, bookingId, null) || !context.mounted) return false;
 
     // The guest is still checked in. The server no longer lets a stay end on
     // its own (a stay could read "checked out" with nothing collected), so the
@@ -163,7 +156,7 @@ class BookingActions {
     final navigator = Navigator.of(context);
     await ref.read(billingViewModelProvider.notifier).open(
       _stayFor(booking),
-      settle: BillSettle(lateCharge: charge),
+      settle: const BillSettle(),
     );
     await navigator.push(MaterialPageRoute(builder: (_) => const IssueBillScreen()));
     if (!context.mounted) return false;
@@ -191,9 +184,8 @@ class BookingActions {
     advanceAmount: booking.advanceAmount,
   );
 
-  /// Checking one room of a multi-room stay out on its own — the same two
-  /// steps as [checkOut], scoped to a single room: each keeps its own
-  /// deadline and its own last night's rate.
+  /// Checking one room of a multi-room stay out on its own — the same steps
+  /// as [checkOut], scoped to a single room: each keeps its own dates.
   ///
   /// While other rooms are still checked in, the stay carries on: this
   /// returns true so the caller reloads the same detail screen showing the
@@ -206,26 +198,20 @@ class BookingActions {
   }) async {
     final vm = ref.read(bookingViewModelProvider.notifier);
 
-    final late = await vm.askRoomLateCheckout(bookingId, roomId);
+    final overstay = await vm.askRoomOverstay(bookingId, roomId);
     if (!context.mounted) return false;
-    if (late == null) {
+    if (overstay == null) {
       _say(ref.read(bookingViewModelProvider).error ?? 'Could not check out this room.');
       return false;
     }
-
-    num charge = 0;
-    if (late.isChargeable) {
-      final decided = await _askLateCharge(late);
-      if (decided == null || !context.mounted) return false;
-      charge = decided;
-    }
+    if (!await _resolveOverstay(overstay, bookingId, roomId) || !context.mounted) return false;
 
     // Same settlement as the whole stay, scoped to this one room: it pays for
     // its own nights and leaves; the bill itself comes with the last room.
     final navigator = Navigator.of(context);
     await ref.read(billingViewModelProvider.notifier).open(
       _stayFor(booking),
-      settle: BillSettle(roomId: roomId, lateCharge: charge),
+      settle: BillSettle(roomId: roomId),
     );
     await navigator.push(MaterialPageRoute(builder: (_) => const IssueBillScreen()));
     if (!context.mounted) return false;
@@ -239,302 +225,49 @@ class BookingActions {
     return false;
   }
 
-  Future<num?> _askLateCharge(LateCheckout late) {
-    final controller = TextEditingController(text: '${late.suggestedCharge}');
-    return showDialog<num>(
+  /// A guest who stayed past the booked nights: ask whether to bill the extra
+  /// nights. Yes moves the room's check-out to today on the server; No leaves
+  /// the stay as booked. False = backed out (or the server refused, e.g. the
+  /// room is booked); true = carry on to the bill.
+  Future<bool> _resolveOverstay(Overstay late, int bookingId, int? roomId) async {
+    if (late.overstayNights <= 0) return true;
+    final n = late.overstayNights;
+    String nights(int k) => '$k night${k == 1 ? '' : 's'}';
+    final out = late.checkOutDate == null ? 'the booked date' : formatIsoDate(late.checkOutDate);
+    final today = late.today == null ? 'today' : formatIsoDate(late.today);
+    final answer = await showDialog<bool>(
       context: context,
-      barrierColor: const Color(0x73151E2E),
-      builder: (context) => _LateCheckoutDialog(late: late, controller: controller),
+      builder: (ctx) => AlertDialog(
+        title: const Text('Guest stayed longer than booked'),
+        content: Text(
+          'The guest in Room ${late.roomNumber ?? ''} was due to check out on $out but is still in the room.\n\n'
+          'Booked stay: ${nights(late.plannedNights)}\n'
+          'Extra nights stayed: ${nights(n)} ($out → $today)\n'
+          'Extra charge: ≈ ${formatPrice(late.overstayAmount)}'
+          '${late.lastNightRate > 0 ? ' (${nights(n)} × ${formatPrice(late.lastNightRate)}, the last night’s rate)' : ''}'
+          '${late.conflictGuest != null ? '\n\nThis room is booked from ${formatIsoDate(late.conflictFrom)} (${late.conflictGuest}). Adding the nights is refused until that booking is moved.' : ''}'
+          '\n\n• Yes, add ${nights(n)} — the check-out date moves to today and the bill is for all ${nights(late.plannedNights + n)}.'
+          '\n• No, bill as booked — the bill is for the ${nights(late.plannedNights)} booked only; the extra nights are not charged.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Back')),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('No, bill as booked')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text('Yes, add ${nights(n)}')),
+        ],
+      ),
     );
+    if (answer == null || !context.mounted) return false;
+    if (!answer) return true;
+    final vm = ref.read(bookingViewModelProvider.notifier);
+    final rid = roomId ?? late.roomId;
+    if (rid == null || !await vm.extendOverstay(bookingId, rid)) {
+      if (context.mounted) _say(ref.read(bookingViewModelProvider).error ?? 'Could not add the extra nights.');
+      return false;
+    }
+    return true;
   }
 
   void _say(String message) => ScaffoldMessenger.of(context).showSnackBar(
     SnackBar(content: Text(message), backgroundColor: AppTheme.heading),
   );
-}
-
-/// The late-checkout question, redesigned to match the web register's own
-/// `.late-modal` card: the due time and the policy's arithmetic shown up
-/// front, then Back/Waive as plain options beside a brand-gradient primary
-/// action — rather than the three flat [TextButton]s an [AlertDialog] gives
-/// by default.
-class _LateCheckoutDialog extends StatefulWidget {
-  final LateCheckout late;
-  final TextEditingController controller;
-
-  const _LateCheckoutDialog({required this.late, required this.controller});
-
-  @override
-  State<_LateCheckoutDialog> createState() => _LateCheckoutDialogState();
-}
-
-class _LateCheckoutDialogState extends State<_LateCheckoutDialog> {
-  @override
-  void initState() {
-    super.initState();
-    widget.controller.addListener(_onChange);
-  }
-
-  @override
-  void dispose() {
-    widget.controller.removeListener(_onChange);
-    super.dispose();
-  }
-
-  void _onChange() => setState(() {});
-
-  String _basisLine(LateCheckout late) {
-    if (late.band == 'EXTRA_NIGHTS') {
-      return 'Stayed ${late.actualNights} night${late.actualNights == 1 ? '' : 's'}, '
-          'booked for ${late.plannedNights} · ${late.extraNights} extra × '
-          '${formatPrice(late.lastNightRate)}';
-    }
-    return '${late.bandLabel} · ${late.percent}% of ${formatPrice(late.lastNightRate)}';
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final late = widget.late;
-    final text = widget.controller.text.trim();
-    final parsed = num.tryParse(text);
-    final valid = text.isNotEmpty && parsed != null && parsed >= 0;
-    final dueAt = late.deadline == null
-        ? null
-        : formatDateTime(late.deadline!.toIso8601String());
-
-    return Dialog(
-      backgroundColor: AppTheme.card,
-      insetPadding: const EdgeInsets.all(20),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(AppTheme.rLarge),
-      ),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 440),
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(28, 30, 28, 26),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Late checkout',
-                style: Theme.of(context).textTheme.titleLarge?.copyWith(fontSize: 19),
-              ),
-              const SizedBox(height: 10),
-              RichText(
-                text: TextSpan(
-                  style: const TextStyle(fontSize: 15, height: 1.5, color: AppTheme.text),
-                  children: [
-                    const TextSpan(text: 'This stay was due out at '),
-                    if (dueAt != null)
-                      TextSpan(
-                        text: dueAt,
-                        style: const TextStyle(fontWeight: FontWeight.w700, color: AppTheme.heading),
-                      ),
-                    const TextSpan(text: ' — the guest is '),
-                    TextSpan(
-                      text: late.lateLabel ?? 'late',
-                      style: const TextStyle(fontWeight: FontWeight.w700, color: AppTheme.heading),
-                    ),
-                    const TextSpan(text: '.'),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 16),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                decoration: BoxDecoration(
-                  color: AppTheme.bg,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: AppTheme.border),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      _basisLine(late),
-                      style: const TextStyle(fontSize: 13, height: 1.45, color: AppTheme.muted),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'suggests ${formatPrice(late.suggestedCharge)}',
-                      style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w700,
-                        color: AppTheme.heading,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 16),
-              NeuField(
-                controller: widget.controller,
-                label: 'Charge the guest',
-                keyboardType: const TextInputType.numberWithOptions(decimal: false),
-              ),
-              const Padding(
-                padding: EdgeInsets.only(top: 6),
-                child: Text(
-                  'Goes on the bill as its own line, taxed with the room. Set it to 0 to waive it.',
-                  style: TextStyle(fontSize: 13, height: 1.4, color: AppTheme.muted),
-                ),
-              ),
-              const SizedBox(height: 20),
-              IntrinsicHeight(
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Expanded(
-                      child: _LateCheckoutGhostButton(
-                        label: 'Back',
-                        onPressed: () => Navigator.pop(context),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: _LateCheckoutGhostButton(
-                        label: 'Waive & check out',
-                        onPressed: () => Navigator.pop(context, 0),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 10),
-              _LateCheckoutPrimaryButton(
-                label: valid ? 'Charge ${formatPrice(parsed)} & check out' : 'Charge & check out',
-                onPressed: valid ? () => Navigator.pop(context, parsed) : null,
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// The brand-gradient CTA, matching the web dialog's `.late-modal__btn--primary`
-/// (`linear-gradient(135deg, --brand-lift, --brand)`) — the one fill in this
-/// dialog saturated enough to say "this is the button to press".
-class _LateCheckoutPrimaryButton extends StatefulWidget {
-  final String label;
-  final VoidCallback? onPressed;
-
-  const _LateCheckoutPrimaryButton({required this.label, required this.onPressed});
-
-  @override
-  State<_LateCheckoutPrimaryButton> createState() => _LateCheckoutPrimaryButtonState();
-}
-
-class _LateCheckoutPrimaryButtonState extends State<_LateCheckoutPrimaryButton> {
-  bool _down = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final enabled = widget.onPressed != null;
-    return Opacity(
-      opacity: enabled ? 1 : 0.5,
-      child: GestureDetector(
-        onTapDown: enabled ? (_) => setState(() => _down = true) : null,
-        onTapUp: enabled ? (_) => setState(() => _down = false) : null,
-        onTapCancel: enabled ? () => setState(() => _down = false) : null,
-        onTap: widget.onPressed,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 150),
-          curve: Curves.easeOut,
-          width: double.infinity,
-          constraints: const BoxConstraints(minHeight: 50),
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: _down
-                  ? const [AppTheme.sidebarBrand, AppTheme.sidebarBrandInk]
-                  : const [Color(0xFF1457AD), AppTheme.sidebarBrand],
-            ),
-            borderRadius: BorderRadius.circular(AppTheme.rMedium),
-            boxShadow: _down
-                ? null
-                : const [
-                    BoxShadow(color: Color(0x4A1457AD), offset: Offset(0, 10), blurRadius: 22),
-                  ],
-          ),
-          child: Center(
-            child: Text(
-              widget.label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 16,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// The plain "Back" / "Waive & check out" options beside the primary button.
-///
-/// Built rather than reusing [NeuButton]: that widget's label is pinned to a
-/// single ellipsized line, which clips "Waive & check out" at phone width —
-/// this lets the label wrap onto a second line instead, matching the web
-/// button's own natural wrap.
-class _LateCheckoutGhostButton extends StatefulWidget {
-  final String label;
-  final VoidCallback? onPressed;
-
-  const _LateCheckoutGhostButton({required this.label, required this.onPressed});
-
-  @override
-  State<_LateCheckoutGhostButton> createState() => _LateCheckoutGhostButtonState();
-}
-
-class _LateCheckoutGhostButtonState extends State<_LateCheckoutGhostButton> {
-  bool _down = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final enabled = widget.onPressed != null;
-    return Opacity(
-      opacity: enabled ? (_down ? 0.85 : 1) : 0.5,
-      child: GestureDetector(
-        onTapDown: enabled ? (_) => setState(() => _down = true) : null,
-        onTapUp: enabled ? (_) => setState(() => _down = false) : null,
-        onTapCancel: enabled ? () => setState(() => _down = false) : null,
-        onTap: widget.onPressed,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 150),
-          curve: Curves.easeOut,
-          width: double.infinity,
-          constraints: const BoxConstraints(minHeight: 46),
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-          decoration: BoxDecoration(
-            color: AppTheme.card,
-            borderRadius: BorderRadius.circular(AppTheme.rMedium),
-            border: Border.all(color: AppTheme.border),
-            boxShadow: _down ? null : AppTheme.subtle,
-          ),
-          alignment: Alignment.center,
-          child: Text(
-            widget.label,
-            textAlign: TextAlign.center,
-            maxLines: 2,
-            style: const TextStyle(
-              color: AppTheme.heading,
-              fontSize: 14,
-              fontWeight: FontWeight.w600,
-              height: 1.2,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
 }

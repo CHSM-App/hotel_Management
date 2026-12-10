@@ -1,6 +1,5 @@
 import '../../domain/models/room.dart';
 import '../../domain/pricing/bill_pricing.dart';
-import '../../domain/pricing/late_checkout_calc.dart';
 import '../../domain/pricing/stay_pricing.dart';
 
 /// What the device downloaded (GET /sync/bootstrap) to keep running with no
@@ -22,7 +21,6 @@ class ReferenceData {
   final String checkInTime;
   final String checkOutTime;
   final String? earlyArrivalFrom;
-  final LatePolicy policy;
   final Map<String, dynamic> chart;
 
   const ReferenceData({
@@ -39,7 +37,6 @@ class ReferenceData {
     required this.checkInTime,
     required this.checkOutTime,
     required this.earlyArrivalFrom,
-    required this.policy,
     required this.chart,
   });
 
@@ -105,12 +102,6 @@ class ReferenceData {
       checkInTime: lodge['checkInTime'] as String? ?? '12:00:00',
       checkOutTime: lodge['checkOutTime'] as String? ?? '11:00:00',
       earlyArrivalFrom: lodge['earlyArrivalFrom'] as String?,
-      policy: LatePolicy(
-        lateGraceMinutes: (lodge['lateGraceMinutes'] as num?)?.toInt() ?? 0,
-        lateHalfDayPercent: (lodge['lateHalfDayPercent'] as num?) ?? 50,
-        lateFullDayAfterMinutes: (lodge['lateFullDayAfterMinutes'] as num?)?.toInt() ?? 360,
-        lateFullDayPercent: (lodge['lateFullDayPercent'] as num?) ?? 100,
-      ),
       chart: (j['tapeChart'] as Map?)?.cast<String, dynamic>() ?? const {},
     );
   }

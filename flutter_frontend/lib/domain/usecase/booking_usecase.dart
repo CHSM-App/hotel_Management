@@ -5,7 +5,7 @@ import '../models/booking.dart';
 import '../models/draft.dart';
 import '../models/guest_match.dart';
 import '../models/invoice_window.dart';
-import '../models/late_checkout.dart';
+import '../models/overstay.dart';
 import '../models/quote.dart';
 import '../models/room.dart';
 import '../models/scanned_guest.dart';
@@ -84,6 +84,8 @@ class BookingUsecase {
   /// Rooms whose check-out is due soon or already overdue.
   Future<List<CheckAlert>> checkoutAlerts() => repository.checkoutAlerts();
 
+  Future<List<OverstayConflict>> overstayConflicts() => repository.overstayConflicts();
+
   /// Guests this property has had before, matched on a partly-typed name.
   Future<List<GuestMatch>> searchGuests(String query) =>
       repository.searchGuests(query);
@@ -134,20 +136,19 @@ class BookingUsecase {
   Future<int> createPastBooking(FormData form) =>
       repository.createPastBooking(form);
 
-  /// How late the guest is, and what that is worth.
-  Future<LateCheckout> lateCheckout(int id) => repository.lateCheckout(id);
+  /// Whether the guest has stayed past the booked nights.
+  Future<Overstay> overstay(int id) => repository.overstay(id);
 
-  /// Check the guest out, charging whatever reception settled on for the
-  /// overstay — zero when they were on time or it was waived.
-  Future<Booking> checkOut(int id, {num lateCharge = 0}) =>
-      repository.checkOut(id, {'lateCharge': lateCharge});
+  Future<Booking> checkOut(int id) => repository.checkOut(id, {});
+
+  Future<void> extendOverstay(int id, int roomId) => repository.extendOverstay(id, roomId);
 
   /// One room of a multi-room stay, on its own.
-  Future<LateCheckout> roomLateCheckout(int id, int roomId) =>
-      repository.roomLateCheckout(id, roomId);
+  Future<Overstay> roomOverstay(int id, int roomId) =>
+      repository.roomOverstay(id, roomId);
 
-  Future<Booking> checkOutRoom(int id, int roomId, {num lateCharge = 0}) =>
-      repository.checkOutRoom(id, roomId, {'lateCharge': lateCharge});
+  Future<Booking> checkOutRoom(int id, int roomId) =>
+      repository.checkOutRoom(id, roomId, {});
 
   /// Call off a reservation. Only a stay still sitting at BOOKED can be
   /// cancelled; the server answers 409 for anything further along.

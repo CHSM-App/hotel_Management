@@ -551,7 +551,7 @@ async function updateBookingHandler(req, res, next) {
 }
 
 // The rooms whose check-out is due soon or already past it, for the bell in
-// the nav bar — the same deadline getLateCheckoutHandler reads for one
+// the nav bar — the same deadline getOverstayHandler reads for one
 // booking, swept across every room currently checked in.
 async function listCheckoutAlertsHandler(req, res, next) {
   try {
@@ -573,17 +573,45 @@ async function listCheckinAlertsHandler(req, res, next) {
   }
 }
 
-// Read before the desk commits to anything: how overdue the stay is and what
-// the property's policy suggests that is worth.
-async function getLateCheckoutHandler(req, res, next) {
+// Rooms where an overstaying guest clashes with the next booked guest (arriving
+// today, tomorrow or overdue) — the popup shown to booking staff on login.
+async function listOverstayConflictsHandler(req, res, next) {
   try {
-    const lateCheckout = await bookingsService.getLateCheckout(
+    const conflicts = await bookingsService.listOverstayConflicts(req.user.lodgeId);
+    res.json({ conflicts });
+  } catch (err) {
+    next(err);
+  }
+}
+
+// Read before checkout: how overdue the stay is and whether it ran past its
+// booked nights (the overstay prompt). The `lateCheckout` key is a deprecated
+// alias kept so app versions installed before the late fee was removed still work.
+async function getOverstayHandler(req, res, next) {
+  try {
+    const overstay = await bookingsService.getOverstay(
       req.user.lodgeId,
       Number(req.params.id),
       new Date(),
       req.params.roomId ? Number(req.params.roomId) : req.query.roomId ? Number(req.query.roomId) : null
     );
-    res.json({ lateCheckout });
+    res.json({ overstay, lateCheckout: overstay });
+  } catch (err) {
+    next(err);
+  }
+}
+
+// Overstay checkout, "bill the extra nights": sets the room's check-out to today.
+async function extendOverstayHandler(req, res, next) {
+  try {
+    const { editLog, ...booking } = await bookingsService.extendOverstayToToday(
+      req.user.lodgeId,
+      Number(req.params.id),
+      Number(req.params.roomId),
+      req.user.sub
+    );
+    res.locals.editLog = editLog; // read by middleware/bookingEditLog.js
+    res.json({ booking });
   } catch (err) {
     next(err);
   }
@@ -711,9 +739,11 @@ module.exports = {
   scanIdsHandler,
   checkInHandler,
   updateBookingHandler,
-  getLateCheckoutHandler,
+  getOverstayHandler,
+  extendOverstayHandler,
   listCheckoutAlertsHandler,
   listCheckinAlertsHandler,
+  listOverstayConflictsHandler,
   checkOutHandler,
   cancelBookingHandler,
   sendBookingWhatsAppHandler,

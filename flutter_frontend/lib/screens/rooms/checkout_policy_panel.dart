@@ -28,83 +28,16 @@ const _modeNote = {
       'time and every stay is due out by the checkout time. Each time a stay '
       'runs past the checkout time it has started another night — a guest '
       'arriving at 2pm and leaving at noon the next day has stayed two '
-      'nights, not one night plus a late fee.',
+      'nights, not one night plus a fee.',
   'HYBRID':
       'A guest who arrives before the check-in time gets a full 24 hours from '
       'the moment they arrive — in at 10am, out by 10am the next day. A guest '
       'who arrives at or after the check-in time is due out at the fixed '
-      'checkout time the next day. Late fees apply only if you set a charge '
-      'below; leave the percentages at 0 for none.',
-};
-
-/// "1h 30m" reads better than "90" — owners think in hours, the policy
-/// stores minutes.
-String _hoursAndMinutes(int minutes) {
-  if (minutes == 0) return 'immediately';
-  final h = minutes ~/ 60;
-  final m = minutes % 60;
-  if (h == 0) return '$m min';
-  return m == 0 ? '${h}h' : '${h}h ${m}m';
-}
-
-class _PreviewStep {
-  final String tone;
-  final String when;
-  final String charge;
-  const _PreviewStep(this.tone, this.when, this.charge);
-}
-
-/// The policy read back as the bands reception will actually be quoted. A
-/// CYCLE property only has two: within grace, or a whole extra night.
-List<_PreviewStep> _previewSteps(CheckoutPolicy policy) {
-  final grace = policy.lateGraceMinutes;
-  final fullAfter = policy.lateFullDayAfterMinutes;
-
-  if (policy.checkinMode == 'CYCLE') {
-    return [
-      _PreviewStep(
-        'free',
-        grace == 0 ? 'Out by the checkout time' : 'Up to ${_hoursAndMinutes(grace)} past checkout',
-        'No charge',
-      ),
-      _PreviewStep(
-        'full',
-        'Later than ${grace == 0 ? 'the checkout time' : '${_hoursAndMinutes(grace)} past checkout'}',
-        'One more night, at the last night’s rate',
-      ),
-    ];
-  }
-
-  return [
-    _PreviewStep(
-      'free',
-      grace == 0 ? 'From the checkout deadline' : 'First ${_hoursAndMinutes(grace)} past checkout',
-      grace == 0 ? 'No free grace period' : 'No charge',
-    ),
-    _PreviewStep(
-      'half',
-      grace == 0
-          ? 'Up to ${_hoursAndMinutes(fullAfter)} past checkout'
-          : 'From ${_hoursAndMinutes(grace)} to ${_hoursAndMinutes(fullAfter)} past checkout',
-      '${policy.lateHalfDayPercent}% of a night',
-    ),
-    _PreviewStep(
-      'full',
-      'More than ${_hoursAndMinutes(fullAfter)} past checkout',
-      '${policy.lateFullDayPercent}% of a night',
-    ),
-  ];
-}
-
-const _toneColor = {
-  'free': AppTheme.vacant,
-  'half': AppTheme.draft,
-  'full': AppTheme.danger,
+      'checkout time the next day.',
 };
 
 /// Checkout policy — the same settings page the web dashboard's "Rooms &
-/// rates" shows under this name: when a stay is due to end, and what
-/// reception should charge a guest who stays past it.
+/// rates" shows under this name: when a stay is due to end.
 class CheckoutPolicyPanel extends ConsumerStatefulWidget {
   const CheckoutPolicyPanel({super.key});
 
@@ -119,22 +52,12 @@ class _CheckoutPolicyPanelState extends ConsumerState<CheckoutPolicyPanel> {
   late TimeOfDay _checkInTime;
   late TimeOfDay _checkOutTime;
   TimeOfDay? _earlyArrivalFrom;
-  final _grace = TextEditingController();
-  final _halfDayPercent = TextEditingController();
-  final _fullDayAfter = TextEditingController();
-  final _fullDayPercent = TextEditingController();
+  // No longer edited here (it only fed the late-checkout fee); the stored
+  // value is sent back unchanged because the API requires it.
+  int _graceMinutes = 0;
 
   String? _error;
   bool _saved = false;
-
-  @override
-  void dispose() {
-    _grace.dispose();
-    _halfDayPercent.dispose();
-    _fullDayAfter.dispose();
-    _fullDayPercent.dispose();
-    super.dispose();
-  }
 
   void _load(CheckoutPolicy p) {
     _checkinMode = p.checkinMode;
@@ -143,10 +66,7 @@ class _CheckoutPolicyPanelState extends ConsumerState<CheckoutPolicyPanel> {
     _earlyArrivalFrom = p.earlyArrivalFrom == null || p.earlyArrivalFrom!.isEmpty
         ? null
         : _parseTime(p.earlyArrivalFrom!);
-    _grace.text = '${p.lateGraceMinutes}';
-    _halfDayPercent.text = '${p.lateHalfDayPercent}';
-    _fullDayAfter.text = '${p.lateFullDayAfterMinutes}';
-    _fullDayPercent.text = '${p.lateFullDayPercent}';
+    _graceMinutes = p.lateGraceMinutes;
     _loaded = true;
   }
 
@@ -159,18 +79,6 @@ class _CheckoutPolicyPanelState extends ConsumerState<CheckoutPolicyPanel> {
 
   static String _fmtTime(TimeOfDay t) =>
       '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
-
-  CheckoutPolicy _preview() => CheckoutPolicy(
-    checkinMode: _checkinMode,
-    checkInTime: _fmtTime(_checkInTime),
-    checkOutTime: _fmtTime(_checkOutTime),
-    earlyArrivalFrom:
-        _earlyArrivalFrom == null ? null : _fmtTime(_earlyArrivalFrom!),
-    lateGraceMinutes: int.tryParse(_grace.text.trim()) ?? 0,
-    lateHalfDayPercent: num.tryParse(_halfDayPercent.text.trim()) ?? 0,
-    lateFullDayAfterMinutes: int.tryParse(_fullDayAfter.text.trim()) ?? 0,
-    lateFullDayPercent: num.tryParse(_fullDayPercent.text.trim()) ?? 0,
-  );
 
   Future<void> _pickTime({required bool checkIn, bool early = false}) async {
     final picked = await showTimePicker(
@@ -204,30 +112,8 @@ class _CheckoutPolicyPanelState extends ConsumerState<CheckoutPolicyPanel> {
   }
 
   Future<void> _submit() async {
-    final grace = int.tryParse(_grace.text.trim());
-    if (grace == null || grace < 0) {
-      setState(() => _error = 'Enter a free grace period of 0 or more minutes.');
-      return;
-    }
     final isCycle = _checkinMode == 'CYCLE';
     final isHybrid = _checkinMode == 'HYBRID';
-    num? halfPercent = num.tryParse(_halfDayPercent.text.trim());
-    int? fullAfter = int.tryParse(_fullDayAfter.text.trim());
-    num? fullPercent = num.tryParse(_fullDayPercent.text.trim());
-    if (!isCycle) {
-      if (halfPercent == null || halfPercent < 0) {
-        setState(() => _error = 'Enter a part-day charge of 0 or more percent.');
-        return;
-      }
-      if (fullAfter == null || fullAfter < 0) {
-        setState(() => _error = 'Enter when the full-night charge kicks in, in minutes.');
-        return;
-      }
-      if (fullPercent == null || fullPercent < 0) {
-        setState(() => _error = 'Enter a full-night charge of 0 or more percent.');
-        return;
-      }
-    }
     setState(() => _error = null);
     final ok = await ref.read(roomsViewModelProvider.notifier).saveCheckoutPolicy(
           checkOutTime: _fmtTime(_checkOutTime),
@@ -235,10 +121,7 @@ class _CheckoutPolicyPanelState extends ConsumerState<CheckoutPolicyPanel> {
           earlyArrivalFrom:
               isHybrid && _earlyArrivalFrom != null ? _fmtTime(_earlyArrivalFrom!) : null,
           sendEarlyArrivalFrom: isHybrid,
-          lateGraceMinutes: grace,
-          lateHalfDayPercent: halfPercent ?? 0,
-          lateFullDayAfterMinutes: fullAfter ?? 0,
-          lateFullDayPercent: fullPercent ?? 0,
+          lateGraceMinutes: _graceMinutes,
         );
     if (!mounted) return;
     if (ok) {
@@ -260,7 +143,6 @@ class _CheckoutPolicyPanelState extends ConsumerState<CheckoutPolicyPanel> {
     final submitting = state.submitting;
     final isCycle = _checkinMode == 'CYCLE';
     final isHybrid = _checkinMode == 'HYBRID';
-    final preview = _previewSteps(_preview());
 
     return Align(
       alignment: Alignment.topCenter,
@@ -281,7 +163,7 @@ class _CheckoutPolicyPanelState extends ConsumerState<CheckoutPolicyPanel> {
                   ),
                   const SizedBox(height: 2),
                   const Text(
-                    'When a stay ends, and the late-checkout charge.',
+                    'When a stay is due to end here.',
                     style: TextStyle(color: AppTheme.muted, fontSize: 11, height: 1.3),
                   ),
                   const SizedBox(height: AppTheme.s8),
@@ -403,141 +285,6 @@ class _CheckoutPolicyPanelState extends ConsumerState<CheckoutPolicyPanel> {
                         ),
             ),
             const SizedBox(height: AppTheme.s12),
-
-            // ── Charging for a late checkout ─────────────────────────────
-            _PolicySection(
-              icon: Icons.payments_rounded,
-              title: 'Charging for a late checkout',
-              note: isCycle
-                  ? 'Reception is shown the extra nights as a suggestion when they check '
-                      'out a guest who has run past the checkout time — they can change '
-                      'the amount or waive it. Only the grace period applies here; the '
-                      'part-day bands are not used on a cycle property.'
-                  : 'Reception is shown this as a suggestion when they check out a guest '
-                      'who has run past the deadline — they can change it or waive it. '
-                      'Percentages are of the room’s rate on its last night, so a '
-                      'suite and a single scale on their own tariff.',
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: NeuField(
-                          controller: _grace,
-                          label: 'Free grace period',
-                          hint: 'min',
-                          keyboardType: TextInputType.number,
-                          dense: true,
-                          onChanged: (_) => setState(() => _saved = false),
-                        ),
-                      ),
-                      if (!isCycle) ...[
-                        const SizedBox(width: AppTheme.s8),
-                        Expanded(
-                          child: NeuField(
-                            controller: _halfDayPercent,
-                            label: 'Then charge',
-                            hint: '% night',
-                            keyboardType: TextInputType.number,
-                            dense: true,
-                            onChanged: (_) => setState(() => _saved = false),
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                  if (!isCycle) ...[
-                    const SizedBox(height: AppTheme.s8),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: NeuField(
-                            controller: _fullDayAfter,
-                            label: 'Full-night charge kicks in after',
-                            hint: 'min',
-                            keyboardType: TextInputType.number,
-                            dense: true,
-                            onChanged: (_) => setState(() => _saved = false),
-                          ),
-                        ),
-                        const SizedBox(width: AppTheme.s8),
-                        Expanded(
-                          child: NeuField(
-                            controller: _fullDayPercent,
-                            label: 'Full-night charge',
-                            hint: '% night',
-                            keyboardType: TextInputType.number,
-                            dense: true,
-                            onChanged: (_) => setState(() => _saved = false),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                  const SizedBox(height: AppTheme.s12),
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(AppTheme.s8 + 2),
-                    decoration: BoxDecoration(
-                      color: AppTheme.bg,
-                      borderRadius: BorderRadius.circular(AppTheme.rSmall),
-                      border: Border.all(color: AppTheme.border),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'WHAT RECEPTION WILL BE QUOTED',
-                          style: TextStyle(
-                            color: AppTheme.muted,
-                            fontWeight: FontWeight.w700,
-                            fontSize: 10,
-                            letterSpacing: 0.4,
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        for (final step in preview)
-                          Container(
-                            margin: const EdgeInsets.only(bottom: 6),
-                            padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
-                            decoration: BoxDecoration(
-                              color: _toneColor[step.tone]!.withValues(alpha: 0.08),
-                              borderRadius: BorderRadius.circular(10),
-                              border: Border(left: BorderSide(color: _toneColor[step.tone]!, width: 3)),
-                            ),
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  flex: 5,
-                                  child: Text(
-                                    step.when,
-                                    style: const TextStyle(color: AppTheme.muted, fontSize: 11, height: 1.25),
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  flex: 4,
-                                  child: Text(
-                                    step.charge,
-                                    textAlign: TextAlign.right,
-                                    style: const TextStyle(
-                                      color: AppTheme.heading,
-                                      fontWeight: FontWeight.w700,
-                                      fontSize: 12,
-                                      height: 1.25,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
 
             if (_error != null) ...[
               const SizedBox(height: AppTheme.s12),

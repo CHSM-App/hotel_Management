@@ -3,7 +3,6 @@ const assert = require('node:assert');
 
 const {
   cycleNights,
-  suggestCycleCharge,
   atLocalTime,
   checkoutDeadline,
 } = require('../src/modules/bookings/lateCheckout');
@@ -62,16 +61,6 @@ test('a same-day stay that never reaches a boundary is still one night', () => {
 
 test('garbage timestamps count one night rather than throwing or spinning', () => {
   assert.equal(cycleNights({ checkOutTime: OUT_9, actualCheckInAt: 'not a date', at: ist('2026-08-02T12:00:00') }), 1);
-});
-
-test('extra nights are priced whole, at the last night rate', () => {
-  assert.deepEqual(suggestCycleCharge(0, 1500), { amount: 0, band: 'WITHIN_GRACE', percent: 0, extraNights: 0 });
-  assert.deepEqual(suggestCycleCharge(2, 1500.5), {
-    amount: 3001,
-    band: 'EXTRA_NIGHTS',
-    percent: 200,
-    extraNights: 2,
-  });
 });
 
 test('a lodge wall-clock time is IST whatever zone the process runs in', () => {

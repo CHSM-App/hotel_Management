@@ -1,24 +1,29 @@
+import { lazy, Suspense } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
-import Login from './pages/auth/Login';
-import OwnerDashboard from './pages/lodge/OwnerDashboard';
-import UserGuide from './pages/lodge/UserGuide';
-import AdminLogin from './pages/internal/AdminLogin';
-import LodgesDashboard from './pages/internal/LodgesDashboard';
-import LodgeRegistration from './pages/internal/LodgeRegistration';
-import LodgeDetail from './pages/internal/LodgeDetail';
-import LodgePublicPage from './pages/public/LodgePublicPage';
-import PrivacyPolicy from './pages/public/PrivacyPolicy';
-import DeleteAccount from './pages/public/DeleteAccount';
-import HelpCenter from './pages/public/HelpCenter';
-import OrderPage from './pages/public/OrderPage';
-import FeedbackPage from './pages/public/FeedbackPage';
-import AssetQrPage from './pages/lodge/AssetQrPage';
-import NotFound from './pages/NotFound';
+const Login = lazy(() => import('./pages/auth/Login'));
+const OwnerDashboard = lazy(() => import('./pages/lodge/OwnerDashboard'));
+const UserGuide = lazy(() => import('./pages/lodge/UserGuide'));
+const AdminLogin = lazy(() => import('./pages/internal/AdminLogin'));
+const LodgesDashboard = lazy(() => import('./pages/internal/LodgesDashboard'));
+const LodgeRegistration = lazy(() => import('./pages/internal/LodgeRegistration'));
+const LodgeDetail = lazy(() => import('./pages/internal/LodgeDetail'));
+const LodgePublicPage = lazy(() => import('./pages/public/LodgePublicPage'));
+const PrivacyPolicy = lazy(() => import('./pages/public/PrivacyPolicy'));
+const DeleteAccount = lazy(() => import('./pages/public/DeleteAccount'));
+const HelpCenter = lazy(() => import('./pages/public/HelpCenter'));
+const OrderPage = lazy(() => import('./pages/public/OrderPage'));
+const FeedbackPage = lazy(() => import('./pages/public/FeedbackPage'));
+const AssetQrPage = lazy(() => import('./pages/lodge/AssetQrPage'));
+const NotFound = lazy(() => import('./pages/NotFound'));
 import RequireStaff from './components/RequireStaff';
 import RequireLodgeAuth from './components/RequireLodgeAuth';
 import RedirectIfAuthed from './components/RedirectIfAuthed';
 import { ToastProvider } from './components/Toast';
 import GlobalLoader from './components/GlobalLoader';
+import PageLoader from './components/PageLoader';
+
+// Every page is lazy, so a guest scanning a food QR downloads the order page,
+// not the whole owner dashboard.
 
 function App() {
   // ToastProvider sits outside the router, so a toast raised by an action that
@@ -27,6 +32,7 @@ function App() {
     <ToastProvider>
       <GlobalLoader />
       <BrowserRouter>
+        <Suspense fallback={<PageLoader />}>
         <Routes>
           <Route path="/" element={<Navigate to="/login" replace />} />
 
@@ -130,6 +136,7 @@ function App() {
 
           <Route path="*" element={<NotFound />} />
         </Routes>
+        </Suspense>
       </BrowserRouter>
     </ToastProvider>
   );

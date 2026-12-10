@@ -123,7 +123,21 @@ class TapeChartBooking {
 
   bool get isOta => source == 'OTA';
 
+  /// A guest still checked in past the booked check-out: nights over (server
+  /// derived, 0 = not overstaying), the nights booked, the date the strip is
+  /// drawn up to (today, exclusive) and any stay already booked into the room.
+  final int overstayNights;
+  final int plannedNights;
+  final String? overstayUntil;
+  final String? overstayConflictGuest;
+  final String? overstayConflictFrom;
+
   const TapeChartBooking({
+    this.overstayNights = 0,
+    this.plannedNights = 0,
+    this.overstayUntil,
+    this.overstayConflictGuest,
+    this.overstayConflictFrom,
     required this.id,
     required this.roomId,
     this.bedId,
@@ -170,6 +184,15 @@ class TapeChartBooking {
         channel: asStringOrNull(json['channel']),
         externalBookingId: asStringOrNull(json['externalBookingId']),
         cmBookingId: asStringOrNull(json['cmBookingId']),
+        overstayNights: asIntOrNull(json['overstayNights']) ?? 0,
+        plannedNights: asIntOrNull(json['plannedNights']) ?? 0,
+        overstayUntil: asStringOrNull(json['overstayUntil']),
+        overstayConflictGuest: asStringOrNull(
+          (json['overstayConflict'] as Map?)?['guestName'],
+        ),
+        overstayConflictFrom: asStringOrNull(
+          (json['overstayConflict'] as Map?)?['checkInDate'],
+        ),
       );
 
   static List<String> _stringList(dynamic value) =>

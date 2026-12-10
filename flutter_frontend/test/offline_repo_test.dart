@@ -243,8 +243,8 @@ void main() {
     expect(again.status, 'CHECKED_IN');
     expect(again.offlinePending, isTrue);
 
-    final late = await bookings.lateCheckout(12);
-    expect(late.isChargeable, isFalse);
+    final overstay = await bookings.overstay(12);
+    expect(overstay.overstayNights, 0);
 
     final preview = await billing.preview(12, settle: const BillSettle());
     expect(preview.amounts!.totalAmount, 4000);
@@ -257,7 +257,6 @@ void main() {
       'collectedAmount': 3500,
       'paymentMethod': 'UPI',
       'paymentReference': 'UTR1',
-      'lateCharge': 0,
       'expectedDue': 3500,
     });
     expect(result.invoice!.isProvisional, isTrue);

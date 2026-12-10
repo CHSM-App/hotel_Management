@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart' show DateFormat;
 import 'package:printing/printing.dart';
 
 import '../../domain/models/booking.dart';
@@ -1645,183 +1646,173 @@ class _ChargesSection extends StatelessWidget {
 
   const _ChargesSection({required this.booking});
 
-  Widget _group(IconData icon, String title, List<Widget> rows, Widget total) {
-    return Container(
-      width: double.infinity,
-      margin: const EdgeInsets.only(bottom: AppTheme.s8),
-      padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
-      decoration: BoxDecoration(
-        color: AppTheme.bg,
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(icon, size: 13, color: AppTheme.muted),
-              const SizedBox(width: 6),
-              Text(
-                title.toUpperCase(),
-                style: const TextStyle(
-                  color: AppTheme.muted,
-                  fontSize: 10,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 0.6,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 4),
-          ...rows,
-          const Divider(height: 12, color: AppTheme.border),
-          total,
-        ],
-      ),
-    );
+  static String _night(String iso) {
+    final d = DateTime.tryParse(iso);
+    return d == null ? iso : DateFormat('dd MMM yyyy').format(d);
   }
+
+  // The night after a room's last night is the day it checks out.
+  static String _checkout(String lastNight) {
+    final d = DateTime.tryParse(lastNight);
+    return d == null ? lastNight : _night(d.add(const Duration(days: 1)).toIso8601String());
+  }
+
+  static num _round2(num n) => (n * 100).round() / 100;
 
   @override
   Widget build(BuildContext context) {
-    final foodOpen = booking.foodOrdersOpen;
+    // Same filters as StayDetails.jsx: only what the desk put on the room bill
+    // and no bill carries yet counts toward what is still to collect.
+    final foodOpen = booking.foodOrders.where((o) => !o.billed && o.onRoomBill).toList();
+    final foodNotAdded = booking.foodOrders.where((o) => !o.billed && !o.onRoomBill).toList();
     final servicesOpen = booking.servicesOpen;
-    final due = booking.outstandingBeforeTax +
-        booking.foodOpenTotal +
-        booking.servicesOpenTotal;
-    final advance = booking.advanceAmount ?? 0;
-    final grand = due + advance;
-    final paidShare = grand > 0 ? (advance / grand).clamp(0.0, 1.0) : 0.0;
+    final barOpen = booking.barOrders.where((o) => !o.billed && o.onRoomBill).toList();
+    final foodOpenTotal = _round2(foodOpen.fold<num>(0, (s, o) => s + o.subtotal));
+    final servicesOpenTotal = booking.servicesOpenTotal;
+    final barOpenTotal = _round2(barOpen.fold<num>(0, (s, o) => s + o.amount));
+    final showDue = booking.invoice == null && booking.status != 'CANCELLED';
+    final due = booking.outstandingBeforeTax + foodOpenTotal + servicesOpenTotal + barOpenTotal;
+    final ota = (booking.otaPrepaidAmount ?? 0) > 0;
+
+    // One block per room, as the bill prints it, when the stay has several.
+    final sections = roomBillSections([
+      for (final l in booking.roomCharges)
+        BillLine(label: l.label, amount: l.amount, nights: l.nights, firstDate: l.firstDate, lastDate: l.lastDate),
+    ]);
+    final datesDiffer = sections != null &&
+        sections.map((r) => '${r.base.firstDate}|${r.base.lastDate}').toSet().length > 1;
+
+    Widget part(String label, int nights, num amount) => _PbLine(
+      label: label,
+      note: nights > 1 && amount > 0 ? '× $nights nights' : null,
+      value: formatPrice(amount),
+      part: true,
+    );
 
     return _Section(
       number: 5,
       icon: Icons.receipt_long_rounded,
       title: 'Price breakdown',
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _group(
-            Icons.bed_rounded,
-            'Room',
-            [
-              for (final line in booking.roomCharges)
-                _MoneyLine(
-                  label: line.label,
-                  note: line.nights > 1 && line.amount > 0
-                      ? '${line.nights} nights'
-                      : null,
-                  value: formatPrice(line.amount),
-                ),
-              if (booking.lateCheckoutCharge > 0)
-                _MoneyLine(
-                  label: 'Agreed for leaving late',
-                  value: formatPrice(booking.lateCheckoutCharge),
-                ),
-            ],
-            _MoneyLine(
-              label: 'Room charge for '
-                  '${(booking.nights ?? 0) == 1 ? 'the night' : 'all nights'}',
-              value: formatPrice(booking.totalPrice),
-              strong: true,
-            ),
-          ),
-          // Orders still being cooked count too, and say so, because they
-          // will be on the bill — same as StayDetails.jsx's foodOpen block.
-          if (foodOpen.isNotEmpty)
-            _group(
-              Icons.restaurant_rounded,
-              'Food',
-              [
-                for (final o in foodOpen)
-                  _MoneyLine(
-                    label: 'Order #${o.orderNumber}',
-                    note: o.origin == 'ROOM_SERVICE'
-                        ? 'room service'
-                        : 'from ${o.placedFrom ?? 'restaurant'}'
-                              '${o.status != 'DELIVERED' ? ' · in progress' : ''}',
-                    value: formatPrice(o.subtotal),
-                  ),
-              ],
-              _MoneyLine(
-                label: 'Food ordered',
-                value: formatPrice(booking.foodOpenTotal),
-                strong: true,
-              ),
-            ),
-          if (servicesOpen.isNotEmpty)
-            _group(
-              Icons.spa_rounded,
-              'Services',
-              [
-                for (final u in servicesOpen)
-                  _MoneyLine(
-                    label: u.name,
-                    note:
-                        '${formatPrice(u.unitPrice ?? u.amount / u.quantity)} per ${u.unitLabel} × ${u.quantity}${u.headcount > 1 ? ' × ${u.headcount} people' : ''}'
-                        '${u.gstRatePercent > 0 ? ' · incl. ${u.gstRatePercent}% GST' : ''}',
-                    value: formatPrice(u.amount),
-                  ),
-              ],
-              _MoneyLine(
-                label:
-                    'Services used · ${servicesOpen.length} '
-                    '${servicesOpen.length == 1 ? 'item' : 'items'}',
-                value: formatPrice(booking.servicesOpenTotal),
-                strong: true,
-              ),
-            ),
-          if (booking.advanceAmount != null)
-            Container(
-              width: double.infinity,
-              margin: const EdgeInsets.only(bottom: AppTheme.s8),
-              padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
-              decoration: BoxDecoration(
-                color: AppTheme.vacant.withValues(alpha: 0.08),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Column(
-                children: [
-                  _MoneyLine(
-                    label: booking.paidInFull
-                        ? 'Paid in full at booking'
-                        : 'Advance already paid',
-                    note: booking.advanceDescription,
-                    value: '− ${formatPrice(booking.advanceAmount)}',
-                  ),
-                  if (booking.invoice == null && grand > 0)
+          const _PbGroup('Room', first: true),
+          if (sections == null)
+            for (final l in booking.roomCharges) part(l.label, l.nights, l.amount)
+          else
+            for (final r in sections)
+              Container(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                decoration: const BoxDecoration(border: _dashedTop),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
                     Padding(
-                      padding: const EdgeInsets.only(top: 2),
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(999),
-                        child: LinearProgressIndicator(
-                          value: paidShare.toDouble(),
-                          minHeight: 5,
-                          backgroundColor: AppTheme.vacant.withValues(
-                            alpha: 0.15,
+                      padding: const EdgeInsets.only(top: 8, bottom: 2),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'Room ${r.room} · ${r.base.nights} ${r.base.nights == 1 ? 'night' : 'nights'}',
+                              style: _PbLine.strongStyle,
+                            ),
                           ),
-                          valueColor: const AlwaysStoppedAnimation(
-                            AppTheme.vacant,
-                          ),
-                        ),
+                          if (datesDiffer && r.base.firstDate != null)
+                            Text(
+                              '${_night(r.base.firstDate!)} → ${_checkout(r.base.lastDate ?? r.base.firstDate!)}',
+                              style: const TextStyle(color: AppTheme.muted, fontSize: 12),
+                            ),
+                        ],
                       ),
                     ),
-                ],
+                    for (final l in [r.base, ...r.extras]) part(l.label, l.nights, l.amount),
+                    _PbLine(label: 'Room ${r.room} total', value: formatPrice(r.total), strong: true),
+                  ],
+                ),
               ),
+          _PbSub(
+            'Room charge for ${(booking.nights ?? 0) == 1 ? 'the night' : 'all nights'}',
+            formatPrice(booking.totalPrice),
+          ),
+          if (booking.lateCheckoutCharge > 0)
+            _PbLine(label: 'Agreed for leaving late', value: formatPrice(booking.lateCheckoutCharge)),
+
+          if (foodOpen.isNotEmpty) ...[
+            const _PbGroup('Food'),
+            for (final o in foodOpen)
+              _PbLine(
+                label: 'Order #${o.orderNumber}',
+                note: '${o.origin == 'ROOM_SERVICE' ? 'room service' : 'from ${o.placedFrom ?? 'restaurant'}'}'
+                    '${o.status != 'DELIVERED' ? ' · in progress' : ''}',
+                value: formatPrice(o.subtotal),
+                part: true,
+              ),
+            _PbSub('Food ordered', formatPrice(foodOpenTotal)),
+          ],
+
+          if (servicesOpen.isNotEmpty) ...[
+            const _PbGroup('Services'),
+            for (final u in servicesOpen)
+              _PbLine(
+                label: u.name,
+                note: '${formatPrice(u.unitPrice ?? u.amount / (u.quantity * (u.headcount > 0 ? u.headcount : 1)))} '
+                    'per ${u.unitLabel} × ${u.quantity}'
+                    '${u.headcount > 1 ? ' × ${u.headcount} people' : ''}'
+                    '${u.gstRatePercent > 0 ? ' · incl. ${u.gstRatePercent}% GST' : ''}',
+                value: formatPrice(u.amount),
+                part: true,
+              ),
+            _PbSub(
+              'Services used · ${servicesOpen.length} ${servicesOpen.length == 1 ? 'item' : 'items'}',
+              formatPrice(servicesOpenTotal),
             ),
+          ],
+
+          if (barOpen.isNotEmpty) ...[
+            const _PbGroup('Bar'),
+            for (final o in barOpen)
+              _PbLine(
+                label: 'Bar order #${o.orderNumber}',
+                note: o.food > 0 ? 'drinks ${formatPrice(o.drinks)} + food ${formatPrice(o.food)}' : 'drinks',
+                value: formatPrice(o.amount),
+                part: true,
+              ),
+            _PbSub(
+              'Bar · ${barOpen.length} ${barOpen.length == 1 ? 'order' : 'orders'}',
+              formatPrice(barOpenTotal),
+            ),
+          ],
+
+          if (booking.advanceAmount != null || ota || foodOpen.isNotEmpty || servicesOpen.isNotEmpty || barOpen.isNotEmpty)
+            const _PbGroup('Payments'),
+          if (ota)
+            _PbLine(
+              label: 'Paid on ${channelInfo(booking.channel).name}',
+              note: ' · prepaid by the guest',
+              inlineNote: true,
+              value: '− ${formatPrice(booking.otaPrepaidAmount)}',
+            ),
+          if (booking.advanceAmount != null)
+            _PbLine(
+              label: booking.paidInFull ? 'Paid in full at booking' : 'Advance already paid',
+              note: ' · ${booking.advanceDescription}'
+                  '${(booking.advanceReference ?? '').isNotEmpty ? ' · ${booking.advanceReference}' : ''}',
+              inlineNote: true,
+              value: '− ${formatPrice(booking.advanceAmount)}',
+            ),
+
           // Only while the stay is still unbilled. Once a bill exists it is
           // the answer to "what is owed", and a pre-tax guess sitting beside
           // it would be a second, wrong one.
-          if (booking.invoice == null)
+          if (showDue)
             Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppTheme.s12,
-                vertical: 10,
-              ),
+              margin: const EdgeInsets.only(top: 10),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  colors: [AppTheme.navbar, AppTheme.accent],
-                ),
-                borderRadius: BorderRadius.circular(10),
+                color: Color.alphaBlend(AppTheme.cta.withValues(alpha: 0.18), AppTheme.card),
+                border: Border.all(color: AppTheme.cta),
+                borderRadius: BorderRadius.circular(AppTheme.rMedium),
               ),
               child: Row(
                 children: [
@@ -1831,42 +1822,167 @@ class _ChargesSection extends StatelessWidget {
                       children: [
                         const Text(
                           'Still to collect',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 14,
-                            fontWeight: FontWeight.w700,
-                          ),
+                          style: TextStyle(color: AppTheme.heading, fontSize: 16, fontWeight: FontWeight.w800),
                         ),
+                        const SizedBox(height: 1),
                         Text(
                           'Room'
                           '${booking.lateCheckoutCharge > 0 ? ' + late checkout' : ''}'
                           '${foodOpen.isNotEmpty ? ' + food' : ''}'
                           '${servicesOpen.isNotEmpty ? ' + services' : ''}'
+                          '${barOpen.isNotEmpty ? ' + bar' : ''}'
                           ' − advance',
-                          style: const TextStyle(
-                            color: Colors.white70,
-                            fontSize: 11,
-                          ),
+                          style: const TextStyle(color: AppTheme.heading, fontSize: 11.5, fontWeight: FontWeight.w500),
                         ),
                       ],
                     ),
                   ),
+                  const SizedBox(width: AppTheme.s12),
                   Text(
                     formatPrice(due),
                     style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 20,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: -0.3,
+                      color: AppTheme.heading,
+                      fontSize: 22,
+                      fontWeight: FontWeight.w800,
+                      fontFeatures: [FontFeature.tabularFigures()],
                     ),
                   ),
                 ],
               ),
             ),
+          if (foodNotAdded.isNotEmpty && booking.invoice == null)
+            _PbHint(
+              '${foodNotAdded.length} food order${foodNotAdded.length == 1 ? ' is' : 's are'} not on the room bill yet '
+              '(${formatPrice(foodNotAdded.fold<num>(0, (n, o) => n + o.subtotal))}). '
+              'Add ${foodNotAdded.length == 1 ? 'it' : 'them'} from Food ordered below to include '
+              '${foodNotAdded.length == 1 ? 'it' : 'them'} here.',
+            ),
+          if (showDue)
+            const _PbHint('Before GST — tax is worked out on the bill, night by night, when it is issued.'),
         ],
       ),
     );
   }
+}
+
+const _dashedTop = Border(top: BorderSide(color: AppTheme.border));
+
+/// A group heading in the price breakdown — ROOM, FOOD, PAYMENTS.
+class _PbGroup extends StatelessWidget {
+  final String title;
+  final bool first;
+  const _PbGroup(this.title, {this.first = false});
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: EdgeInsets.only(top: first ? 0 : 12, bottom: 2),
+    child: Text(
+      title.toUpperCase(),
+      style: const TextStyle(
+        color: AppTheme.muted,
+        fontSize: 11,
+        fontWeight: FontWeight.w800,
+        letterSpacing: 0.77,
+      ),
+    ),
+  );
+}
+
+/// One line of the price breakdown: label (with a quiet note) and amount.
+class _PbLine extends StatelessWidget {
+  final String label;
+  final String? note;
+  final String value;
+  final bool part;
+  final bool strong;
+
+  /// The note runs on after the label (" · CASH") rather than as "× 2 nights".
+  final bool inlineNote;
+
+  const _PbLine({
+    required this.label,
+    this.note,
+    required this.value,
+    this.part = false,
+    this.strong = false,
+    this.inlineNote = false,
+  });
+
+  static const strongStyle = TextStyle(color: AppTheme.heading, fontSize: 13.5, fontWeight: FontWeight.w700);
+
+  @override
+  Widget build(BuildContext context) {
+    final style = strong
+        ? strongStyle
+        : TextStyle(color: part ? AppTheme.text : AppTheme.heading, fontSize: 13.5);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Text.rich(
+              TextSpan(
+                text: label,
+                children: [
+                  if (note != null && note!.isNotEmpty)
+                    TextSpan(
+                      text: inlineNote ? note : '  $note',
+                      style: TextStyle(
+                        color: AppTheme.muted,
+                        fontSize: inlineNote ? 13.5 : 12,
+                        fontWeight: FontWeight.w400,
+                      ),
+                    ),
+                ],
+              ),
+              style: style,
+            ),
+          ),
+          const SizedBox(width: AppTheme.s12),
+          Text(
+            value,
+            style: style.copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A group's subtotal, under a rule.
+class _PbSub extends StatelessWidget {
+  final String label;
+  final String value;
+  const _PbSub(this.label, this.value);
+
+  @override
+  Widget build(BuildContext context) => Container(
+    margin: const EdgeInsets.only(top: 4),
+    padding: const EdgeInsets.only(top: 8, bottom: 3),
+    decoration: const BoxDecoration(border: Border(top: BorderSide(color: AppTheme.border))),
+    child: Row(
+      children: [
+        Expanded(child: Text(label, style: _PbLine.strongStyle)),
+        const SizedBox(width: AppTheme.s12),
+        Text(
+          value,
+          style: _PbLine.strongStyle.copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+        ),
+      ],
+    ),
+  );
+}
+
+class _PbHint extends StatelessWidget {
+  final String text;
+  const _PbHint(this.text);
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 8),
+    child: Text(text, style: const TextStyle(color: AppTheme.muted, fontSize: 12, height: 1.4)),
+  );
 }
 
 // ── Food ordered ──────────────────────────────────────────────────────────

@@ -8,8 +8,8 @@ import './RoomsAndRates.css';
 const TABS = [
   { key: 'rooms', label: 'Rooms' },
   { key: 'chart', label: 'Price chart' },
-  // Sits with rates rather than under bookings: a late-checkout fee is a price
-  // the owner sets, not a decision the front desk makes on the day.
+  // Sits with rates rather than under bookings: the checkout time and grace period are a price
+  // rule the owner sets, not a decision the front desk makes on the day.
   { key: 'checkout', label: 'Checkout policy' },
   { key: 'online', label: 'Online bookings' },
 ];

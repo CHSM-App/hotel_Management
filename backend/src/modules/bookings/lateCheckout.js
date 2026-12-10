@@ -1,9 +1,9 @@
-// When a stay is actually over, and what it costs to run past that.
+// When a stay is actually over, and how many nights it ran.
 //
 // Everything here is pure and takes its inputs explicitly, so the rules can be
-// exercised without a database and without checking anybody out. That matters
-// more than usual: this decides money a guest is asked for at the desk, and
-// "why was I charged ₹800" has to be answerable from the numbers alone.
+// exercised without a database and without checking anybody out. There is no
+// late-checkout fee any more: running past the deadline is raised as an overstay
+// alert and billed as ordinary nights or an extra charge.
 
 function round2(n) {
   return Math.round(n * 100) / 100;
@@ -20,8 +20,7 @@ function round2(n) {
 // HYBRID is both, split on when the guest arrived: before check_in_time (and
 // not earlier than early_arrival_from) they get HOUR_24's full 24 hours, so a
 // 10am arrival is out at 10am the next day; arriving at or after check_in_time
-// they get NIGHT_BASED's fixed checkout time. Late fees follow the property's
-// percentage bands, which charge nothing when the percentages are set to 0.
+// they get NIGHT_BASED's fixed checkout time.
 //
 // HOUR_24 sells 24 hours per night from the moment of arrival, so a guest who
 // checked in at 8pm for two nights is due out at 8pm two days later. It falls
@@ -86,7 +85,7 @@ function hybridNights({ checkOutTime, checkInTime, earlyArrivalFrom, actualCheck
 // boundary, so 09:30 with an hour's grace is not a new night.
 //
 // Returns the count only. Whether an early arrival's extra night is actually
-// charged is reception's call, made in the same override box as every late fee.
+// charged is reception's call, raised as an overstay (see getOverstay).
 function cycleNights({ checkOutTime, actualCheckInAt, at, graceMinutes = 0 }) {
   const arrived = new Date(actualCheckInAt);
   const left = at instanceof Date ? at : new Date(at);
@@ -103,20 +102,6 @@ function cycleNights({ checkOutTime, actualCheckInAt, at, graceMinutes = 0 }) {
     boundary = addDays(boundary, 1);
   }
   return nights;
-}
-
-// What the CYCLE mode asks for when the stay ran longer than it was booked
-// for: whole extra nights at the last night's rate. Same shape as
-// suggestLateCharge so reception's dialog can treat the two alike.
-function suggestCycleCharge(extraNights, lastNightRate) {
-  const nights = Math.max(0, Number(extraNights) || 0);
-  if (nights === 0) return { amount: 0, band: 'WITHIN_GRACE', percent: 0, extraNights: 0 };
-  return {
-    amount: round2((Number(lastNightRate) || 0) * nights),
-    band: 'EXTRA_NIGHTS',
-    percent: 100 * nights,
-    extraNights: nights,
-  };
 }
 
 // The HOUR_24 equivalent of cycleNights: a night for every 24-hour block from
@@ -181,32 +166,6 @@ function overdueMinutes(deadline, at) {
   return Math.max(0, Math.floor((at.getTime() - deadline.getTime()) / 60000));
 }
 
-// The suggestion, and only ever a suggestion — reception types the final
-// number. Three bands over a grace period:
-//
-//   within grace      → nothing, the guest is on time in every way that matters
-//   past grace        → half-day percentage of one night's tariff
-//   past the full-day → full-day percentage, i.e. they have cost the room a night
-//
-// Priced off the last night's tariff rather than the stay average, because
-// that is the rate the room was actually going at when they overstayed it, and
-// it is the rate a season-priced stay would be re-let at today.
-function suggestLateCharge(policy, minutesLate, lastNightRate) {
-  const grace = policy.lateGraceMinutes ?? 0;
-  if (minutesLate <= grace) {
-    return { amount: 0, band: 'WITHIN_GRACE', percent: 0 };
-  }
-
-  const fullDayAfter = policy.lateFullDayAfterMinutes ?? 360;
-  const band = minutesLate > fullDayAfter ? 'FULL_DAY' : 'HALF_DAY';
-  const percent =
-    band === 'FULL_DAY'
-      ? policy.lateFullDayPercent ?? 100
-      : policy.lateHalfDayPercent ?? 50;
-
-  return { amount: round2((Number(lastNightRate) || 0) * (percent / 100)), band, percent };
-}
-
 // "3h 20m late" — the phrase reception reads out to the guest, so it is words
 // rather than a raw minute count.
 function lateLabel(minutesLate) {
@@ -223,11 +182,9 @@ module.exports = {
   cycleNights,
   hourlyNights,
   hybridNights,
-  suggestCycleCharge,
   atLocalTime,
   isoDateInLodgeZone,
   nightsBetween,
   overdueMinutes,
-  suggestLateCharge,
   lateLabel,
 };

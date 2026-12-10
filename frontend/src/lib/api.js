@@ -2,7 +2,8 @@ import { clearSession, getSession } from './auth';
 
 // Local development: points at the backend on port 8000 (PORT in backend/.env).
 // Swap to the production line below before building for deploy.
-export const API_BASE = 'https://checkinkaro.com';
+export const API_BASE = 'https://hotel.vengurlatech.com';
+// export const API_BASE = 'https://checkinkaro.com';
 // export const API_BASE = 'http://192.168.1.10:5000';
 
 // Stable per-browser id, sent on every request so the server can record which

@@ -1,48 +1,51 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { apiGet, ApiError, API_BASE } from '../../lib/api';
 import { useUrlState } from '../../lib/urlState';
 import { clearSession, getSession } from '../../lib/auth';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import { FEATURES, SIDEBAR_GROUP_ORDER, sidebarGroupLabel } from '../../lib/propertyProfile';
-import RoomsAndRates from './RoomsAndRates';
-import ServicesPanel from './ServicesPanel';
-import HousekeepingPanel from './HousekeepingPanel';
-import LaundryPanel from './LaundryPanel';
-import BarSetup from './BarSetup';
+const RoomsAndRates = lazy(() => import('./RoomsAndRates'));
+const ServicesPanel = lazy(() => import('./ServicesPanel'));
+const HousekeepingPanel = lazy(() => import('./HousekeepingPanel'));
+const LaundryPanel = lazy(() => import('./LaundryPanel'));
+const BarSetup = lazy(() => import('./BarSetup'));
 import { useOpenIssues } from './useOpenIssues';
 import { useOnlineAttention } from './useOnlineAttention';
 import { useCheckoutAlerts } from './useCheckoutAlerts';
 import { useCheckinAlerts } from './useCheckinAlerts';
+import { useOverstayConflicts } from './useOverstayConflicts';
+import OverstayConflictsModal from './OverstayConflictsModal';
+
 import { useWorkOrderAlerts } from './useWorkOrderAlerts';
 import { useCoverageAlerts } from './useCoverageAlerts';
 import { usePendingOrderAlerts } from './usePendingOrderAlerts';
 import { useFoodReadyAlerts } from './useFoodReadyAlerts';
 import { useReportsReminder } from './useReportsReminder';
 import StaffAlertsBell from '../../components/StaffAlertsBell';
-import Bookings from './Bookings';
-import Quotations from './Quotations';
-import Billing from './Billing';
-import GuestRegister from './GuestRegister';
-import Customers from './Customers';
-import CreditPage from './CreditPage';
-import Enquiries from './Enquiries';
+const Bookings = lazy(() => import('./Bookings'));
+const Quotations = lazy(() => import('./Quotations'));
+const Billing = lazy(() => import('./Billing'));
+const GuestRegister = lazy(() => import('./GuestRegister'));
+const Customers = lazy(() => import('./Customers'));
+const CreditPage = lazy(() => import('./CreditPage'));
+const Enquiries = lazy(() => import('./Enquiries'));
 import { useEnquiryAlerts } from './useEnquiryAlerts';
-import ReportsPanel from './ReportsPanel';
+const ReportsPanel = lazy(() => import('./ReportsPanel'));
 import { REPORT_SIDEBAR_SECTIONS, sectionKeyOfTab } from '../../lib/reportSections';
-import StaffAndRoles from './StaffAndRoles';
-import FoodSetup from './FoodSetup';
-import BillNumberingPanel from './BillNumberingPanel';
-import WhatsAppSettingsPanel from './WhatsAppSettingsPanel';
-import OrdersBilling from './OrdersBilling';
-import Events from './Events';
-import AssetsPanel from './AssetsPanel';
-import ExpensesPanel from './ExpensesPanel';
-import IncomePanel from './IncomePanel';
-import AccountsHome from './accounts/AccountsHome';
-import LedgerPage from './accounts/LedgerPage';
-import OnlineSalesPage from './accounts/OnlineSalesPage';
-import PayrollPanel from './accounts/PayrollPanel';
+const StaffAndRoles = lazy(() => import('./StaffAndRoles'));
+const FoodSetup = lazy(() => import('./FoodSetup'));
+const BillNumberingPanel = lazy(() => import('./BillNumberingPanel'));
+const WhatsAppSettingsPanel = lazy(() => import('./WhatsAppSettingsPanel'));
+const OrdersBilling = lazy(() => import('./OrdersBilling'));
+const Events = lazy(() => import('./Events'));
+const AssetsPanel = lazy(() => import('./AssetsPanel'));
+const ExpensesPanel = lazy(() => import('./ExpensesPanel'));
+const IncomePanel = lazy(() => import('./IncomePanel'));
+const AccountsHome = lazy(() => import('./accounts/AccountsHome'));
+const LedgerPage = lazy(() => import('./accounts/LedgerPage'));
+const OnlineSalesPage = lazy(() => import('./accounts/OnlineSalesPage'));
+const PayrollPanel = lazy(() => import('./accounts/PayrollPanel'));
 import ProfileMenu from './ProfileMenu';
 import LoginSplash from '../../components/LoginSplash';
 import PageLoader from '../../components/PageLoader';
@@ -358,7 +361,7 @@ export default function OwnerDashboard() {
   // billing later lands on the plain queue rather than reopening an old bill.
   const [billNowBookingId, setBillNowBookingId] = useState(null);
   // Set with it when that bill is also the guest's checkout (they are still
-  // checked in): { lateCharge, roomId, onDone }. Null for a stay already out.
+  // checked in): { roomId, onDone }. Null for a stay already out.
   const [billNowSettle, setBillNowSettle] = useState(null);
   const billStay = (bookingId, settle) => {
     setBillNowBookingId(bookingId ?? null);
@@ -713,6 +716,11 @@ export default function OwnerDashboard() {
 
   const checkoutAlerts = useCheckoutAlerts(session?.token, canManageBookings);
   const checkinAlerts = useCheckinAlerts(session?.token, canManageBookings);
+  // Asked once per login, after the welcome splash is out of the way.
+  const { conflicts: overstayConflicts, dismiss: dismissOverstayConflicts } = useOverstayConflicts(
+    session?.token,
+    canManageBookings && !splash
+  );
   const workOrderAlerts = useWorkOrderAlerts(session?.token, canManageAssets);
   const coverageAlerts = useCoverageAlerts(session?.token, canManageAssets);
   const pendingOrderAlerts = usePendingOrderAlerts(session?.token, canManageOrders);
@@ -745,6 +753,14 @@ export default function OwnerDashboard() {
   return (
     <div className="dash-shell">
       {splash && <LoginSplash lodge={me?.lodge} onDone={endSplash} />}
+      <OverstayConflictsModal
+        conflicts={overstayConflicts}
+        onDismiss={dismissOverstayConflicts}
+        onOpenChart={() => {
+          dismissOverstayConflicts();
+          showSection('bookings');
+        }}
+      />
       {confirmSignOut && (
         <ConfirmDialog
           title="Sign out?"
@@ -1038,6 +1054,8 @@ export default function OwnerDashboard() {
             screen reader, which otherwise loses it the moment focus leaves
             the nav. */}
         <main className="dash-main" aria-label={activeFeature?.title}>
+          {/* Panels are lazy: each section downloads its code the first time it is opened. */}
+          <Suspense fallback={<PageLoader />}>
           {error && (
             <div className="dash-card">
               <div className="dash-state">{error}</div>
@@ -1302,6 +1320,7 @@ export default function OwnerDashboard() {
               )}
             </>
           )}
+          </Suspense>
         </main>
       </div>
     </div>

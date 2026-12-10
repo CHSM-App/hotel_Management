@@ -113,6 +113,17 @@ cron.schedule(
   { timezone: 'Asia/Kolkata' }
 );
 
+// 10 AM IST: guests still in-house past their booked check-out date.
+cron.schedule(
+  '0 10 * * *',
+  () => {
+    require('./modules/bookings/bookings.service')
+      .sendOverstayPushes()
+      .catch((err) => logger.error({ err }, 'Overstay push sweep failed'));
+  },
+  { timezone: 'Asia/Kolkata' }
+);
+
 // Every 2 hours, not once a day: the feedback ask is meant to land a few
 // hours after checkout (see feedbackRequests.service.js's DELAY_HOURS), and
 // a guest who checks out at 10 AM shouldn't wait until the next morning's

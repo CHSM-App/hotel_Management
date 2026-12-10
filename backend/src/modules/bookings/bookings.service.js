@@ -51,6 +51,19 @@ function toIsoDate(d) {
   return d.toISOString().slice(0, 10);
 }
 
+// The next guest booked into the room an overstaying stay (`br`) still holds:
+// the earliest BOOKED stay in that room starting on or after the booked
+// check-out. An old no-show still marked BOOKED from before the stay is not
+// "next" and is ignored. Exposes nx.booking_id, nx.check_in_date, nx.guest_name.
+const NEXT_BOOKING_APPLY = `
+  OUTER APPLY (
+    SELECT TOP 1 x.booking_id, x.check_in_date, xb.guest_name
+    FROM dbo.booking_rooms x
+    JOIN dbo.bookings xb ON xb.id = x.booking_id
+    WHERE x.room_id = br.room_id AND x.status = 'BOOKED' AND x.check_in_date >= br.check_out_date
+    ORDER BY x.check_in_date ASC
+  ) nx`;
+
 function addDaysIso(isoDate, days) {
   const d = new Date(`${isoDate}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + days);
@@ -1247,9 +1260,38 @@ async function getTapeChart(lodgeId, startDate, endDate) {
         ORDER BY created_at DESC
       ) i
       WHERE b.lodge_id = @lodgeId AND br.status IN ('BOOKED', 'CHECKED_IN', 'CHECKED_OUT')
-        AND br.check_in_date < @endDate AND br.check_out_date > @startDate
+        AND br.check_in_date < @endDate
+        -- A CHECKED_IN stay is also fetched past its booked checkout: it is
+        -- still in the room and the chart paints its overstay nights.
+        AND (br.check_out_date > @startDate OR br.status = 'CHECKED_IN')
       ORDER BY br.check_in_date ASC, br.id ASC
     `);
+
+  // Overstay: a guest still CHECKED_IN after the booked check-out date. Derived
+  // from today's date, never stored, so the strip grows by itself each day until
+  // the real checkout — but never into the next guest's booking: it stops at
+  // that booking's check-in (see overstayInfo), and a next guest due today or
+  // tomorrow is flagged on the chart and in the login popup.
+  const today = todayIsoIST();
+  const overstayRows = bookingsResult.recordset.filter(
+    (b) => b.status === 'CHECKED_IN' && toIsoDate(b.check_out_date) < today,
+  );
+  // The next booking after each overstaying stay, keyed by booking_room id.
+  const conflictByRoom = new Map();
+  if (overstayRows.length > 0) {
+    const ids = [...new Set(overstayRows.map((b) => Number(b.booking_room_id)))].join(',');
+    const next = await pool
+      .request()
+      .input('lodgeId', sql.BigInt, lodgeId)
+      .query(`
+        SELECT br.id AS booking_room_id, nx.check_in_date, nx.guest_name
+        FROM dbo.booking_rooms br
+        JOIN dbo.bookings b ON b.id = br.booking_id
+        ${NEXT_BOOKING_APPLY}
+        WHERE b.lodge_id = @lodgeId AND br.id IN (${ids}) AND nx.booking_id IS NOT NULL
+      `);
+    for (const c of next.recordset) conflictByRoom.set(Number(c.booking_room_id), c);
+  }
 
   // Kept apart from `bookings` rather than merged with a flag: a draft holds
   // no room and can sit on top of a real booking for the same nights, so the
@@ -1326,6 +1368,7 @@ async function getTapeChart(lodgeId, startDate, endDate) {
       checkOutDate: toIsoDate(b.check_out_date),
       status: b.status,
       totalPrice: Number(b.total_price),
+      ...overstayInfo(b, today, conflictByRoom),
     })),
     cancelled: cancelledResult.recordset.map((b) => ({
       id: b.id,
@@ -1337,6 +1380,33 @@ async function getTapeChart(lodgeId, startDate, endDate) {
       refundAmount: b.refund_amount != null ? Number(b.refund_amount) : null,
       cancellationCharge: b.cancellation_charge != null ? Number(b.cancellation_charge) : null,
     })),
+  };
+}
+
+function overstayNightsOf(row, at) {
+  const out = toIsoDate(row.check_out_date);
+  const today = lateCheckout.isoDateInLodgeZone(at);
+  return out < today ? lateCheckout.nightsBetween(out, today) : 0;
+}
+
+// Nights a CHECKED_IN guest has stayed past the booked check-out date (0 when
+// not overstaying). Dormitory beds are skipped for conflicts: bed-level.
+//
+// The strip (overstayUntil) grows to today but never into the next guest's
+// booking: it stops at that booking's check-in. The night count stays the real
+// one — the overstay prompt and the bill use it. A next guest arriving today,
+// tomorrow, or already overdue is a clash (overstayConflict, the red ring).
+function overstayInfo(row, today, conflictByRoom) {
+  const out = toIsoDate(row.check_out_date);
+  if (row.status !== 'CHECKED_IN' || out >= today) return { overstayNights: 0 };
+  const c = row.bed_ids ? null : conflictByRoom.get(Number(row.booking_room_id));
+  const next = c ? toIsoDate(c.check_in_date) : null;
+  return {
+    overstayNights: lateCheckout.nightsBetween(out, today),
+    plannedNights: lateCheckout.nightsBetween(toIsoDate(row.check_in_date), out),
+    overstayUntil: next && next < today ? (next > out ? next : out) : today,
+    overstayConflict:
+      next && next <= addDaysIso(today, 1) ? { guestName: c.guest_name, checkInDate: next } : null,
   };
 }
 
@@ -1800,7 +1870,7 @@ async function getBooking(lodgeId, bookingId) {
     throw new ApiError('Booking not found.', 404);
   }
 
-  const chargesResult = await pool
+  const chargesQ = pool
     .request()
     .input('bookingId', sql.BigInt, bookingId)
     .query(`
@@ -1810,7 +1880,7 @@ async function getBooking(lodgeId, bookingId) {
       WHERE bsc.booking_id = @bookingId
     `);
 
-  const guestsResult = await pool
+  const guestsQ = pool
     .request()
     .input('bookingId', sql.BigInt, bookingId)
     .query(`
@@ -1820,24 +1890,17 @@ async function getBooking(lodgeId, bookingId) {
       ORDER BY id ASC
     `);
 
-  const vehiclesResult = await pool
+  const vehiclesQ = pool
     .request()
     .input('bookingId', sql.BigInt, bookingId)
     .query(
       'SELECT vehicle_number, vehicle_type FROM dbo.booking_vehicles WHERE booking_id = @bookingId ORDER BY id ASC'
     );
 
-  const invoiceResult = await pool
+  const invoiceQ = pool
     .request()
     .input('bookingId', sql.BigInt, bookingId)
     .query("SELECT TOP 1 id FROM dbo.invoices WHERE booking_id = @bookingId AND status = 'ISSUED'");
-
-  // Loaded through the billing service rather than re-queried here, so the
-  // register shows the same document the bills screen and the printed invoice
-  // do — one mapping, one set of rounding rules.
-  const invoice = invoiceResult.recordset[0]
-    ? await billingService.getInvoice(lodgeId, Number(invoiceResult.recordset[0].id))
-    : null;
 
   // Whether this room has locked itself out of food ordering by failing the
   // PIN too many times. Reception is who the guest complains to, so it belongs
@@ -1849,8 +1912,8 @@ async function getBooking(lodgeId, bookingId) {
   const takesRoomOrders = !!row.serves_food && !!row.food_room_service;
   // Every room label currently locked out in this lodge — a booking of several
   // rooms has a PIN, and so a lockout, per room, and it is a short list.
-  const lockoutResult = takesRoomOrders
-    ? await pool
+  const lockoutQ = takesRoomOrders
+    ? pool
         .request()
         .input('lodgeId', sql.BigInt, lodgeId)
         .query(`
@@ -1859,14 +1922,12 @@ async function getBooking(lodgeId, bookingId) {
             AND locked_until IS NOT NULL AND locked_until > SYSDATETIMEOFFSET()
         `)
     : { recordset: [] };
-  const lockedUntilOf = (roomNumber) =>
-    lockoutResult.recordset.find((l) => String(l.room_label) === String(roomNumber))?.locked_until ?? null;
 
-  const availableSwitchableCharges = await getActiveSwitchableCharges(pool, lodgeId);
+  const switchableQ = getActiveSwitchableCharges(pool, lodgeId);
 
   // Every bed beyond bed_id, for a multi-bed booking — empty for every
   // other kind, same as the tape chart's own extra_bed_ids/labels.
-  const extraBedsResult = await pool
+  const extraBedsQ = pool
     .request()
     .input('bookingId', sql.BigInt, bookingId)
     .query(`
@@ -1879,7 +1940,7 @@ async function getBooking(lodgeId, bookingId) {
 
   // The rooms of the booking, each with its own dates, status, price, extras
   // and beds. A cancelled booking keeps showing the rooms it had.
-  const bookingRoomsResult = await pool
+  const bookingRoomsQ = pool
     .request()
     .input('bookingId', sql.BigInt, bookingId)
     .input('includeCancelled', sql.Bit, row.status === 'CANCELLED' ? 1 : 0)
@@ -1894,7 +1955,7 @@ async function getBooking(lodgeId, bookingId) {
       WHERE br.booking_id = @bookingId AND (br.status <> 'CANCELLED' OR @includeCancelled = 1)
       ORDER BY br.id ASC
     `);
-  const roomChargesResult = await pool
+  const roomChargesQ = pool
     .request()
     .input('bookingId', sql.BigInt, bookingId)
     .query(`
@@ -1904,7 +1965,7 @@ async function getBooking(lodgeId, bookingId) {
       JOIN dbo.switchable_charges sc ON sc.id = brsc.charge_id
       WHERE br.booking_id = @bookingId
     `);
-  const allBedsResult = await pool
+  const allBedsQ = pool
     .request()
     .input('bookingId', sql.BigInt, bookingId)
     .query(`
@@ -1914,6 +1975,109 @@ async function getBooking(lodgeId, bookingId) {
       JOIN dbo.dormitory_beds db ON db.id = v.bed_id
       ORDER BY db.id ASC
     `);
+
+  // Food this stay has ordered: room service, and table or takeaway food the desk
+  // moved onto the room bill. Shown in the booking details so the desk can see
+  // what is about to land on the bill. Cancelled orders are left out.
+  const foodOrdersQ = pool
+    .request()
+    .input('lodgeId', sql.BigInt, lodgeId)
+    .input('bookingId', sql.BigInt, bookingId)
+    .query(`
+      SELECT o.id, o.order_number, o.source, o.status, o.subtotal, o.discount_amount, o.placed_at, o.on_room_bill, o.invoice_id,
+             t.label AS table_label
+      FROM dbo.food_orders o
+      LEFT JOIN dbo.dining_tables t ON t.id = o.table_id
+      WHERE o.lodge_id = @lodgeId AND o.booking_id = @bookingId AND o.status <> 'CANCELLED' AND o.bar_order_id IS NULL
+      ORDER BY o.placed_at ASC
+    `);
+
+  // Other services (spa, laundry, ...) used on this stay, shown beside food so the
+  // desk sees what is about to land on the room bill. Cancelled uses are left out.
+  const serviceUsagesQ = pool
+    .request()
+    .input('lodgeId', sql.BigInt, lodgeId)
+    .input('bookingId', sql.BigInt, bookingId)
+    .query(`
+      SELECT id, service_name, unit_label, quantity, headcount, line_total, status, on_room_bill, invoice_id, started_at
+      FROM dbo.service_usages
+      WHERE lodge_id = @lodgeId AND booking_id = @bookingId AND status <> 'CANCELLED'
+      ORDER BY started_at ASC
+    `);
+
+  // Bar orders the desk posted to this stay's room bill (drinks and any dishes), so the stay
+  // shows what is about to land on the bill under Bar, not under Food.
+  const barOrdersQ = pool
+    .request()
+    .input('lodgeId', sql.BigInt, lodgeId)
+    .input('bookingId', sql.BigInt, bookingId)
+    .query(`
+      SELECT o.id, o.order_number, o.on_room_bill, o.invoice_id, o.created_at, o.discount_amount,
+             (SELECT ISNULL(SUM(i.line_total), 0) FROM dbo.bar_order_items i WHERE i.order_id = o.id AND i.is_cancelled = 0) AS drinks,
+             (SELECT ISNULL(SUM(fi.line_total), 0) FROM dbo.food_orders fo JOIN dbo.food_order_items fi ON fi.order_id = fo.id
+              WHERE fo.bar_order_id = o.id AND fo.lodge_id = @lodgeId AND fo.status <> 'CANCELLED') AS food
+      FROM dbo.bar_orders o
+      WHERE o.lodge_id = @lodgeId AND o.booking_id = @bookingId AND o.on_room_bill = 1 AND o.status <> 'CANCELLED'
+      ORDER BY o.id
+    `);
+
+  // How the advance on this stay actually arrived, one entry per method.
+  //
+  // Grouped, so an advance taken across two receipts by the same method reads
+  // as one figure. Ordered by the first line entered, which is the order the
+  // desk keyed them and the order the receipt prints them.
+  const advanceLinesQ = pool
+    .request()
+    .input('lodgeId', sql.BigInt, lodgeId)
+    .input('bookingId', sql.BigInt, bookingId)
+    .query(`
+      SELECT pl.method, SUM(pl.amount) AS amount
+      FROM dbo.payment_lines pl
+      JOIN dbo.advance_receipts ar ON ar.id = pl.advance_receipt_id
+      WHERE pl.lodge_id = @lodgeId AND ar.lodge_id = @lodgeId
+        AND ar.booking_id = @bookingId AND ar.status = 'ISSUED'
+      GROUP BY pl.method
+      ORDER BY MIN(pl.id)
+    `);
+
+  const foodItemsQ = pool
+    .request()
+    .input('lodgeId', sql.BigInt, lodgeId)
+    .input('bookingId', sql.BigInt, bookingId)
+    .query(`
+      SELECT order_id, item_name, quantity, line_total
+      FROM dbo.food_order_items
+      WHERE order_id IN (
+        SELECT id FROM dbo.food_orders
+        WHERE lodge_id = @lodgeId AND booking_id = @bookingId AND status <> 'CANCELLED' AND bar_order_id IS NULL
+      )
+      ORDER BY id ASC
+    `);
+
+  // Every query above was started without waiting: none needs another's
+  // answer, only the booking row's. The server sits across the internet from
+  // SQL Server, so ~14 serial round trips were what made this modal slow to
+  // open; this way they cost one.
+  const [
+    chargesResult, guestsResult, vehiclesResult, invoiceResult, lockoutResult,
+    availableSwitchableCharges, extraBedsResult, bookingRoomsResult, roomChargesResult,
+    allBedsResult, foodOrdersResult, foodItemsResult, serviceUsagesResult, barOrdersResult, advanceLines,
+  ] = await Promise.all([
+    chargesQ, guestsQ, vehiclesQ, invoiceQ, lockoutQ,
+    switchableQ, extraBedsQ, bookingRoomsQ, roomChargesQ,
+    allBedsQ, foodOrdersQ, foodItemsQ, serviceUsagesQ, barOrdersQ, advanceLinesQ,
+  ]);
+
+  // Loaded through the billing service rather than re-queried here, so the
+  // register shows the same document the bills screen and the printed invoice
+  // do — one mapping, one set of rounding rules.
+  const invoice = invoiceResult.recordset[0]
+    ? await billingService.getInvoice(lodgeId, Number(invoiceResult.recordset[0].id))
+    : null;
+
+  const lockedUntilOf = (roomNumber) =>
+    lockoutResult.recordset.find((l) => String(l.room_label) === String(roomNumber))?.locked_until ?? null;
+
   const rooms = bookingRoomsResult.recordset.map((br) => {
     const beds = allBedsResult.recordset.filter((b) => Number(b.room_id) === Number(br.room_id));
     return {
@@ -1952,33 +2116,6 @@ async function getBooking(lodgeId, bookingId) {
     };
   });
 
-  // Food this stay has ordered: room service, and table or takeaway food the desk
-  // moved onto the room bill. Shown in the booking details so the desk can see
-  // what is about to land on the bill. Cancelled orders are left out.
-  const foodOrdersResult = await pool
-    .request()
-    .input('lodgeId', sql.BigInt, lodgeId)
-    .input('bookingId', sql.BigInt, bookingId)
-    .query(`
-      SELECT o.id, o.order_number, o.source, o.status, o.subtotal, o.discount_amount, o.placed_at, o.on_room_bill, o.invoice_id,
-             t.label AS table_label
-      FROM dbo.food_orders o
-      LEFT JOIN dbo.dining_tables t ON t.id = o.table_id
-      WHERE o.lodge_id = @lodgeId AND o.booking_id = @bookingId AND o.status <> 'CANCELLED' AND o.bar_order_id IS NULL
-      ORDER BY o.placed_at ASC
-    `);
-  const foodItemsResult = foodOrdersResult.recordset.length
-    ? await (() => {
-        const req = pool.request();
-        foodOrdersResult.recordset.forEach((o, i) => req.input(`fo${i}`, sql.BigInt, o.id));
-        return req.query(`
-          SELECT order_id, item_name, quantity, line_total
-          FROM dbo.food_order_items
-          WHERE order_id IN (${foodOrdersResult.recordset.map((_, i) => `@fo${i}`).join(', ')})
-          ORDER BY id ASC
-        `);
-      })()
-    : { recordset: [] };
   const foodOrders = foodOrdersResult.recordset.map((o) => ({
     id: o.id,
     orderNumber: o.order_number,
@@ -1999,18 +2136,6 @@ async function getBooking(lodgeId, bookingId) {
       .map((i) => ({ name: i.item_name, quantity: i.quantity, lineTotal: Number(i.line_total) })),
   }));
 
-  // Other services (spa, laundry, ...) used on this stay, shown beside food so the
-  // desk sees what is about to land on the room bill. Cancelled uses are left out.
-  const serviceUsagesResult = await pool
-    .request()
-    .input('lodgeId', sql.BigInt, lodgeId)
-    .input('bookingId', sql.BigInt, bookingId)
-    .query(`
-      SELECT id, service_name, unit_label, quantity, headcount, line_total, status, on_room_bill, invoice_id, started_at
-      FROM dbo.service_usages
-      WHERE lodge_id = @lodgeId AND booking_id = @bookingId AND status <> 'CANCELLED'
-      ORDER BY started_at ASC
-    `);
   const serviceUsages = serviceUsagesResult.recordset.map((u) => ({
     id: u.id,
     name: u.service_name,
@@ -2024,21 +2149,6 @@ async function getBooking(lodgeId, bookingId) {
     startedAt: u.started_at,
   }));
 
-  // Bar orders the desk posted to this stay's room bill (drinks and any dishes), so the stay
-  // shows what is about to land on the bill under Bar, not under Food.
-  const barOrdersResult = await pool
-    .request()
-    .input('lodgeId', sql.BigInt, lodgeId)
-    .input('bookingId', sql.BigInt, bookingId)
-    .query(`
-      SELECT o.id, o.order_number, o.on_room_bill, o.invoice_id, o.created_at, o.discount_amount,
-             (SELECT ISNULL(SUM(i.line_total), 0) FROM dbo.bar_order_items i WHERE i.order_id = o.id AND i.is_cancelled = 0) AS drinks,
-             (SELECT ISNULL(SUM(fi.line_total), 0) FROM dbo.food_orders fo JOIN dbo.food_order_items fi ON fi.order_id = fo.id
-              WHERE fo.bar_order_id = o.id AND fo.lodge_id = @lodgeId AND fo.status <> 'CANCELLED') AS food
-      FROM dbo.bar_orders o
-      WHERE o.lodge_id = @lodgeId AND o.booking_id = @bookingId AND o.on_room_bill = 1 AND o.status <> 'CANCELLED'
-      ORDER BY o.id
-    `);
   const barOrders = barOrdersResult.recordset.map((o) => ({
     id: o.id,
     orderNumber: o.order_number,
@@ -2051,24 +2161,6 @@ async function getBooking(lodgeId, bookingId) {
     placedAt: o.created_at,
   }));
 
-  // How the advance on this stay actually arrived, one entry per method.
-  //
-  // Grouped, so an advance taken across two receipts by the same method reads
-  // as one figure. Ordered by the first line entered, which is the order the
-  // desk keyed them and the order the receipt prints them.
-  const advanceLines = await pool
-    .request()
-    .input('lodgeId', sql.BigInt, lodgeId)
-    .input('bookingId', sql.BigInt, bookingId)
-    .query(`
-      SELECT pl.method, SUM(pl.amount) AS amount
-      FROM dbo.payment_lines pl
-      JOIN dbo.advance_receipts ar ON ar.id = pl.advance_receipt_id
-      WHERE pl.lodge_id = @lodgeId AND ar.lodge_id = @lodgeId
-        AND ar.booking_id = @bookingId AND ar.status = 'ISSUED'
-      GROUP BY pl.method
-      ORDER BY MIN(pl.id)
-    `);
 
   return mapBooking(row, chargesResult.recordset, guestsResult.recordset, vehiclesResult.recordset, {
     // Always populated, so the screen has one shape to render. An advance taken
@@ -2701,13 +2793,14 @@ async function checkIn(lodgeId, bookingId, input, userId = null, { roomId = null
 }
 
 // What reception is shown before they check anyone out: when the stay was due
-// to end, how far past that it is right now, and what the property's own policy
-// says that is worth. The suggestion is advisory — the desk decides.
+// to end, how far past that it is right now, and whether it ran past its booked
+// nights (the overstay prompt). No fee is suggested — there is no late-checkout
+// charge any more; an overstay is billed as ordinary nights or as an extra charge.
 //
 // Per room, because each room has its own dates and its own arrival. Without a
 // roomId it answers for the room the booking is most "live" in: the first one
 // checked in, else the first one.
-async function getLateCheckout(lodgeId, bookingId, at = new Date(), roomId = null) {
+async function getOverstay(lodgeId, bookingId, at = new Date(), roomId = null) {
   const pool = await getPool();
   const result = await pool
     .request()
@@ -2717,9 +2810,8 @@ async function getLateCheckout(lodgeId, bookingId, at = new Date(), roomId = nul
     .query(`
       SELECT TOP 1 br.id AS booking_room_id, br.id, br.booking_id, br.room_id, r.room_number,
              br.check_in_date, br.check_out_date, br.actual_check_in_at, br.status, br.base_price_override, br.rate_snapshot,
-             br.total_price, br.nightly_breakdown, br.late_checkout_charge,
-             l.checkin_mode, l.check_out_time, l.check_in_time, l.early_arrival_from, l.late_grace_minutes,
-             l.late_half_day_percent, l.late_full_day_after_minutes, l.late_full_day_percent
+             br.total_price, br.nightly_breakdown,
+             l.checkin_mode, l.check_out_time, l.check_in_time, l.early_arrival_from
       FROM dbo.booking_rooms br
       JOIN dbo.bookings b ON b.id = br.booking_id
       JOIN dbo.rooms r ON r.id = br.room_id
@@ -2735,13 +2827,6 @@ async function getLateCheckout(lodgeId, bookingId, at = new Date(), roomId = nul
 
   const checkInDate = toIsoDate(row.check_in_date);
   const checkOutDate = toIsoDate(row.check_out_date);
-
-  const policy = {
-    lateGraceMinutes: row.late_grace_minutes,
-    lateHalfDayPercent: Number(row.late_half_day_percent),
-    lateFullDayAfterMinutes: row.late_full_day_after_minutes,
-    lateFullDayPercent: Number(row.late_full_day_percent),
-  };
 
   const deadline = lateCheckout.checkoutDeadline({
     checkinMode: row.checkin_mode,
@@ -2759,28 +2844,36 @@ async function getLateCheckout(lodgeId, bookingId, at = new Date(), roomId = nul
   const lastNightRate = lastNightlyRate(row);
   const plannedNights = lateCheckout.nightsBetween(checkInDate, checkOutDate);
 
-  // CYCLE prices the overstay in whole nights: how many checkout-time
-  // boundaries the stay actually crossed, against how many it was booked for.
-  // The other two modes keep their percentage bands. A CYCLE booking with no
-  // arrival on record can't be counted, so it falls back to the bands too.
-  const isCycle = row.checkin_mode === 'CYCLE' && row.actual_check_in_at;
-  const actualNights = isCycle
-    ? lateCheckout.cycleNights({
-        checkOutTime: toClockTime(row.check_out_time),
-        actualCheckInAt: row.actual_check_in_at,
-        at,
-        graceMinutes: row.late_grace_minutes,
-      })
-    : plannedNights;
-  const extraNights = Math.max(0, actualNights - plannedNights);
-  const suggestion = isCycle
-    ? lateCheckout.suggestCycleCharge(extraNights, lastNightRate)
-    : lateCheckout.suggestLateCharge(policy, minutesLate, lastNightRate);
+  // Whole nights past the booked check-out date (see overstayInfo). Independent
+  // of checkin mode: the desk is asked whether to bill them on checkout.
+  const todayIso = lateCheckout.isoDateInLodgeZone(at);
+  const overstayNights =
+    row.status === 'CHECKED_IN' && checkOutDate < todayIso ? lateCheckout.nightsBetween(checkOutDate, todayIso) : 0;
+  // Same clash rule as the chart (overstayInfo): the next guest in this room
+  // arriving today, tomorrow, or already overdue.
+  let overstayConflict = null;
+  if (overstayNights > 0) {
+    const c = await pool
+      .request()
+      .input('bookingRoomId', sql.BigInt, row.booking_room_id)
+      .input('tomorrow', sql.Date, addDaysIso(todayIso, 1))
+      .query(`
+        SELECT nx.check_in_date, nx.guest_name
+        FROM dbo.booking_rooms br
+        ${NEXT_BOOKING_APPLY}
+        WHERE br.id = @bookingRoomId AND nx.booking_id IS NOT NULL AND nx.check_in_date <= @tomorrow
+      `);
+    const r = c.recordset[0];
+    if (r) overstayConflict = { guestName: r.guest_name, checkInDate: toIsoDate(r.check_in_date) };
+  }
 
   return {
     plannedNights,
-    actualNights,
-    extraNights,
+    overstayNights,
+    overstayConflict,
+    overstayAmount: round2(overstayNights * lastNightRate),
+    today: todayIso,
+    checkOutDate,
     checkInTime: toClockTime(row.check_in_time),
     checkOutTime: toClockTime(row.check_out_time),
     bookingId: Number(bookingId),
@@ -2793,15 +2886,11 @@ async function getLateCheckout(lodgeId, bookingId, at = new Date(), roomId = nul
     minutesLate,
     lateLabel: lateCheckout.lateLabel(minutesLate),
     isLate: minutesLate > 0,
-    // Past the grace period is what makes it chargeable, which is not the same
-    // as being late — twenty minutes over is late and free.
-    isChargeable: suggestion.amount > 0,
     lastNightRate,
-    suggestedCharge: suggestion.amount,
-    band: suggestion.band,
-    percent: suggestion.percent,
-    policy,
-    appliedCharge: Number(row.late_checkout_charge ?? 0),
+    // Fixed values for app versions installed before the late fee was removed:
+    // they read these to decide whether to show the (now gone) charge dialog.
+    isChargeable: false,
+    suggestedCharge: 0,
   };
 }
 
@@ -2825,8 +2914,55 @@ function toClockTime(value) {
   return `${pad(value.getUTCHours())}:${pad(value.getUTCMinutes())}:${pad(value.getUTCSeconds())}`;
 }
 
+// Rooms where a guest is still checked in past their booked check-out while the
+// next guest booked into that room arrives today, tomorrow, or is already
+// overdue. Shown as a popup to everyone who can manage bookings when they log
+// in, so the clash is sorted out — check the guest out or move the booking —
+// before the next guest is at the desk. Dormitory rooms are skipped: bed-level.
+async function listOverstayConflicts(lodgeId, { at = new Date() } = {}) {
+  const pool = await getPool();
+  const today = lateCheckout.isoDateInLodgeZone(at);
+  const tomorrow = addDaysIso(today, 1);
+  const result = await pool
+    .request()
+    .input('lodgeId', sql.BigInt, lodgeId)
+    .input('today', sql.Date, today)
+    .input('tomorrow', sql.Date, tomorrow)
+    .query(`
+      SELECT br.id AS booking_room_id, br.booking_id, br.room_id, r.room_number, br.check_out_date, b.guest_name,
+             nx.booking_id AS next_booking_id, nx.check_in_date AS next_check_in_date, nx.guest_name AS next_guest_name
+      FROM dbo.booking_rooms br
+      JOIN dbo.bookings b ON b.id = br.booking_id
+      JOIN dbo.rooms r ON r.id = br.room_id
+      ${NEXT_BOOKING_APPLY}
+      WHERE b.lodge_id = @lodgeId AND br.status = 'CHECKED_IN'
+        AND br.check_out_date < @today AND r.is_dormitory = 0
+        AND nx.booking_id IS NOT NULL AND nx.check_in_date <= @tomorrow
+      ORDER BY r.room_number
+    `);
+  return result.recordset.map((row) => {
+    const out = toIsoDate(row.check_out_date);
+    const nextCheckIn = toIsoDate(row.next_check_in_date);
+    const when =
+      nextCheckIn === tomorrow ? 'arrives tomorrow' : nextCheckIn === today ? 'arrives today' : `was due on ${nextCheckIn}`;
+    return {
+      bookingId: row.booking_id,
+      bookingRoomId: row.booking_room_id,
+      roomId: row.room_id,
+      roomNumber: row.room_number,
+      guestName: row.guest_name,
+      checkOutDate: out,
+      overstayNights: lateCheckout.nightsBetween(out, today),
+      nextBookingId: row.next_booking_id,
+      nextGuestName: row.next_guest_name,
+      nextCheckInDate: nextCheckIn,
+      message: `Room ${row.room_number} · ${row.guest_name} has stayed past ${out}, and ${row.next_guest_name} ${when}. Check ${row.guest_name} out or move the booking.`,
+    };
+  });
+}
+
 // The stays whose check-out deadline has arrived or is close enough to be
-// worth a word to reception — same deadline getLateCheckout works out for one
+// worth a word to reception — same deadline getOverstay works out for one
 // booking at a time, swept here across every room currently occupied. A guest
 // still in-house past their own deadline stays on the list (ever more
 // overdue) until the room is actually checked out, rather than dropping off
@@ -2881,7 +3017,11 @@ async function listCheckoutAlerts(lodgeId, { windowMinutes = 60, at = new Date()
       deadline: deadline.toISOString(),
       minutesUntil,
       overdue,
-      message: overdue
+      overstayNights: overstayNightsOf(row, at),
+      plannedNights: lateCheckout.nightsBetween(toIsoDate(row.check_in_date), toIsoDate(row.check_out_date)),
+      message: overstayNightsOf(row, at) > 0
+        ? `Room ${row.room_number} · ${row.guest_name} — overstay: booked ${lateCheckout.nightsBetween(toIsoDate(row.check_in_date), toIsoDate(row.check_out_date))} night(s), ${overstayNightsOf(row, at)} extra so far. Check out or extend the stay.`
+        : overdue
         ? `Room ${row.room_number} · ${row.guest_name} — check-out is overdue by ${lateCheckout.lateLabel(lateCheckout.overdueMinutes(deadline, at))} (was due ${dueTimeLabel}).`
         : `Room ${row.room_number} · ${row.guest_name} — check-out time approaching, due ${dueTimeLabel}.`,
     });
@@ -2981,38 +3121,25 @@ async function prepareCheckOut(lodgeId, bookingId, roomId = null, checkedOutAt =
     throw new ApiError('Booking not found or not checked in.', 409);
   }
 
-  // Read before write so the minutes are recorded against the same moment the
-  // charge was agreed for, rather than a later one — and before the transaction
-  // opens, so these reads on the pool can't wait on rows it has locked.
+  // `ats` are only set when the departure is being recorded after the fact.
   const ats = inHouseResult.recordset.map((room) =>
     checkedOutAt instanceof Date ? checkedOutAt : checkedOutAt?.[room.room_id] ?? null
   );
-  const lateByRoom = [];
-  for (const [i, room] of inHouseResult.recordset.entries()) {
-    lateByRoom.push(await getLateCheckout(lodgeId, bookingId, ats[i] ?? new Date(), room.room_id));
-  }
-  // `ats` are only set when the departure is being recorded after the fact.
-  return { rooms: inHouseResult.recordset, lateByRoom, ats };
+  return { rooms: inHouseResult.recordset, ats };
 }
 
 // The write half of a checkout, run inside the caller's transaction. A guest
 // leaves only together with the billing step that follows (billing.service
 // issueInvoice / settleRoomCheckout), so there is no standalone checkOut any
 // more: the bill and the departure commit or roll back as one.
-async function applyCheckOut(transaction, bookingId, { rooms, lateByRoom, ats = [] }, lateCharge = 0) {
-  let first = true;
+async function applyCheckOut(transaction, bookingId, { rooms, ats = [] }) {
   for (const [index, room] of rooms.entries()) {
-    const late = lateByRoom[index];
     const result = await new sql.Request(transaction)
       .input('id', sql.BigInt, room.id)
-      .input('lateCharge', sql.Decimal(10, 2), first ? round2(Number(lateCharge) || 0) : 0)
-      .input('lateMinutes', sql.Int, late.minutesLate)
       .input('at', sql.DateTimeOffset, ats[index] ?? null)
       .query(`
         UPDATE dbo.booking_rooms
         SET status = 'CHECKED_OUT', actual_check_out_at = COALESCE(@at, SYSDATETIMEOFFSET()),
-            late_checkout_charge = @lateCharge,
-            late_checkout_minutes = @lateMinutes,
             -- Clearing the PIN is what closes in-room ordering. The QR on the
             -- wall stays valid for the *room*; it just stops accepting orders
             -- until the next guest checks in and gets their own PIN.
@@ -3023,9 +3150,86 @@ async function applyCheckOut(transaction, bookingId, { rooms, lateByRoom, ats = 
     if (result.recordset.length === 0) {
       throw new ApiError('Booking not found or not checked in.', 409);
     }
-    first = false;
   }
   await syncBookingFromRooms(transaction, bookingId);
+}
+
+// Daily push (cron, 10 AM IST) to owner/reception for every lodge with a guest
+// still in-house past their booked check-out. One push per lodge per day, so no
+// "already notified" marker is needed.
+async function sendOverstayPushes() {
+  const pool = await getPool();
+  const today = todayIsoIST();
+  const rows = (
+    await pool
+      .request()
+      .input('today', sql.Date, today)
+      .query(`
+        SELECT b.lodge_id, r.room_number, b.guest_name, br.check_out_date,
+               (SELECT COUNT(*) FROM dbo.booking_rooms x
+                WHERE x.room_id = br.room_id AND x.status = 'BOOKED' AND x.check_in_date <= @today) AS conflicts
+        FROM dbo.booking_rooms br
+        JOIN dbo.bookings b ON b.id = br.booking_id
+        JOIN dbo.rooms r ON r.id = br.room_id
+        WHERE br.status = 'CHECKED_IN' AND br.check_out_date < @today
+      `)
+  ).recordset;
+  const byLodge = new Map();
+  for (const r of rows) {
+    if (!byLodge.has(r.lodge_id)) byLodge.set(r.lodge_id, []);
+    byLodge.get(r.lodge_id).push(r);
+  }
+  for (const [lodgeId, list] of byLodge) {
+    const body = list
+      .map((r) => {
+        const n = lateCheckout.nightsBetween(toIsoDate(r.check_out_date), today);
+        return `Room ${r.room_number} · ${r.guest_name}: ${n} night(s) over${r.conflicts > 0 ? ' — NEXT GUEST WAITING' : ''}`;
+      })
+      .join('\n');
+    await push.notify(lodgeId, {
+      title: `${list.length} guest${list.length === 1 ? '' : 's'} overstaying`,
+      body,
+      data: { route: '/bookings' },
+      roles: ['OWNER', 'RECEPTION'],
+    });
+  }
+}
+
+// "Yes, bill the overstay nights": moves ONE checked-in room's check-out date to
+// today so the extra nights price as ordinary room nights (via updateBooking's
+// reconcile + re-price + overlap check). Other rooms are passed through as they
+// are, since a rooms list leaves out = removes. Throws the usual overlap 409 if
+// a later booking already holds those nights; the desk then resolves that first.
+async function extendOverstayToToday(lodgeId, bookingId, roomId, userId = null) {
+  const pool = await getPool();
+  const today = todayIsoIST();
+  const rows = (
+    await pool
+      .request()
+      .input('lodgeId', sql.BigInt, lodgeId)
+      .input('bookingId', sql.BigInt, bookingId)
+      .query(`
+        SELECT br.id, br.room_id, br.check_out_date, br.status
+        FROM dbo.booking_rooms br JOIN dbo.bookings b ON b.id = br.booking_id
+        WHERE br.booking_id = @bookingId AND b.lodge_id = @lodgeId AND br.status <> 'CANCELLED'
+        ORDER BY br.id
+      `)
+  ).recordset;
+  const target = rows.find((r) => Number(r.room_id) === Number(roomId) && r.status === 'CHECKED_IN');
+  if (!target) throw new ApiError('That room is not checked in.', 409);
+  if (toIsoDate(target.check_out_date) >= today) throw new ApiError('This stay is not overstaying.', 409);
+  return updateBooking(
+    lodgeId,
+    bookingId,
+    {
+      rooms: rows.map((r) => ({
+        bookingRoomId: Number(r.id),
+        roomId: Number(r.room_id),
+        ...(r === target ? { checkOutDate: today } : {}),
+      })),
+    },
+    userId,
+  );
 }
 
 /// A booking stays editable for its whole life, not just at creation — a
@@ -4014,9 +4218,13 @@ module.exports = {
   getGuestIdProofFilename,
   createBooking,
   checkIn,
-  getLateCheckout,
+  getOverstay,
+  extendOverstayToToday,
+  sendOverstayPushes,
   listCheckoutAlerts,
   listCheckinAlerts,
+  listOverstayConflicts,
+  overstayInfo,
   prepareCheckOut,
   normalizeRoomInputs,
   applyCheckOut,

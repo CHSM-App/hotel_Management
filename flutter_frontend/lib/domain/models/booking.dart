@@ -116,6 +116,9 @@ class Booking {
   /// fetch, mirrors Bookings.jsx's own `booking.serviceUsages`.
   final List<BookingServiceUsage> serviceUsages;
 
+  /// Bar orders against this stay — StayDetails.jsx's `booking.barOrders`.
+  final List<BookingBarOrder> barOrders;
+
   /// A stay stays editable right up until its bill is issued — extend it,
   /// move rooms, correct the party, fix a detail. Once this is true only the
   /// server's own further guards (room and check-out date edits close once
@@ -208,6 +211,7 @@ class Booking {
     this.invoice,
     this.foodOrders = const [],
     this.serviceUsages = const [],
+    this.barOrders = const [],
     this.hasIssuedInvoice = false,
     this.rooms = const [],
     this.roomCount,
@@ -305,6 +309,10 @@ class Booking {
         const [],
     serviceUsages: (json['serviceUsages'] as List?)
             ?.map((e) => BookingServiceUsage.fromJson(e as Map<String, dynamic>))
+            .toList() ??
+        const [],
+    barOrders: (json['barOrders'] as List?)
+            ?.map((e) => BookingBarOrder.fromJson(e as Map<String, dynamic>))
             .toList() ??
         const [],
     hasIssuedInvoice: asBool(json['hasIssuedInvoice']),
@@ -524,10 +532,17 @@ class RoomChargeLine {
   final num amount;
   final int nights;
 
+  /// First and last night the line ran (ISO dates), so a room on its own
+  /// dates can say when it checked in and out.
+  final String? firstDate;
+  final String? lastDate;
+
   const RoomChargeLine({
     required this.label,
     required this.amount,
     required this.nights,
+    this.firstDate,
+    this.lastDate,
   });
 
   factory RoomChargeLine.fromJson(Map<String, dynamic> json) =>
@@ -535,7 +550,40 @@ class RoomChargeLine {
         label: json['label']?.toString() ?? '',
         amount: asNum(json['amount']),
         nights: asInt(json['nights']),
+        firstDate: asStringOrNull(json['firstDate']),
+        lastDate: asStringOrNull(json['lastDate']),
       );
+}
+
+/// One bar order against a stay, as getBooking sends it.
+class BookingBarOrder {
+  final int id;
+  final int orderNumber;
+  final num drinks;
+  final num food;
+  final num amount;
+  final bool billed;
+  final bool onRoomBill;
+
+  const BookingBarOrder({
+    required this.id,
+    required this.orderNumber,
+    required this.drinks,
+    required this.food,
+    required this.amount,
+    this.billed = false,
+    this.onRoomBill = false,
+  });
+
+  factory BookingBarOrder.fromJson(Map<String, dynamic> json) => BookingBarOrder(
+    id: asInt(json['id']),
+    orderNumber: asInt(json['orderNumber']),
+    drinks: asNum(json['drinks']),
+    food: asNum(json['food']),
+    amount: asNum(json['amount']),
+    billed: asBool(json['billed']),
+    onRoomBill: asBool(json['onRoomBill']),
+  );
 }
 
 /// One food order against a stay — room service, or table/takeaway food the

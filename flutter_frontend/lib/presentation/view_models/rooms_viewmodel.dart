@@ -344,9 +344,6 @@ class RoomsViewModel extends StateNotifier<RoomsState> {
     String? earlyArrivalFrom,
     bool sendEarlyArrivalFrom = false,
     required int lateGraceMinutes,
-    required num lateHalfDayPercent,
-    required int lateFullDayAfterMinutes,
-    required num lateFullDayPercent,
   }) async {
     if (state.submitting) return false;
     state = state.copyWith(submitting: true, clearError: true);
@@ -357,9 +354,6 @@ class RoomsViewModel extends StateNotifier<RoomsState> {
         earlyArrivalFrom: earlyArrivalFrom,
         sendEarlyArrivalFrom: sendEarlyArrivalFrom,
         lateGraceMinutes: lateGraceMinutes,
-        lateHalfDayPercent: lateHalfDayPercent,
-        lateFullDayAfterMinutes: lateFullDayAfterMinutes,
-        lateFullDayPercent: lateFullDayPercent,
       );
       state = state.copyWith(submitting: false, checkoutPolicy: policy);
       return true;

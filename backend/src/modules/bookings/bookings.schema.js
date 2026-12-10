@@ -583,19 +583,10 @@ const bookingDraftSchema = z.object({
     }),
 });
 
-// What reception decided to charge for running past the checkout deadline.
-// Defaults to 0 so an on-time checkout can keep posting an empty body, and 0
-// is also the explicit "waived" answer — the two are indistinguishable here on
-// purpose, because late_checkout_minutes is what tells them apart later.
+// A late-checkout fee no longer exists; an old client's `lateCharge` is dropped.
 const checkOutSchema = z.object({
   // One room of the booking. Omitted checks out every room still in.
   roomId: z.coerce.number().int().positive('Choose a valid room.').optional(),
-  lateCharge: z.coerce
-    .number()
-    .min(0, 'A late charge can’t be negative.')
-    .max(100000, 'That late charge looks wrong — check the amount.')
-    .optional()
-    .default(0),
 });
 
 // The settlement a cancellation records. Both fields are optional so a bare

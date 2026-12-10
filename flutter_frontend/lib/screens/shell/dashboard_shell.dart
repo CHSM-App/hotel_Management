@@ -9,6 +9,7 @@ import '../../core/offline/offline_controllers.dart';
 import '../../core/offline/outbox_status.dart';
 import '../../domain/models/me.dart';
 import '../../presentation/providers/network_provider.dart';
+import '../../presentation/providers/usecase_provider.dart';
 import '../../presentation/providers/view_model_provider.dart';
 import '../../widgets/neu.dart';
 import '../assets/assets_screen.dart';
@@ -42,6 +43,7 @@ import '../services/services_screen.dart';
 import '../staff/staff_roles_screen.dart';
 import '../theme.dart';
 import 'offline_scope.dart';
+import 'overstay_conflicts_dialog.dart';
 import 'sync_center_screen.dart';
 import 'feature.dart';
 import 'sidebar.dart';
@@ -154,6 +156,20 @@ class _DashboardShellState extends ConsumerState<DashboardShell> {
       canReports: permissions.can('reports.view'),
       canEnquiries: permissions.can('enquiries.manage'),
     );
+    if (permissions.can('bookings.manage')) _showOverstayConflicts();
+  }
+
+  /// Once per login (this shell lives for one session): guests overstaying
+  /// into the next guest's booking. Same list the web shows on login.
+  Future<void> _showOverstayConflicts() async {
+    try {
+      final conflicts = await ref.read(bookingUsecaseProvider).overstayConflicts();
+      if (!mounted || conflicts.isEmpty) return;
+      final open = await showOverstayConflicts(context, conflicts);
+      if (open == true && mounted) _select('bookings');
+    } catch (_) {
+      // Offline or a blip: the room chart still shows the red ring.
+    }
   }
 
   void _toggleGroup(String group, String? activeGroup) {

@@ -70,21 +70,21 @@ void main() {
     return vm;
   }
 
-  test('a checkout bill is priced as a settlement, late charge included', () async {
+  test('a checkout bill is priced as a settlement', () async {
     final repo = _Repo();
-    await opened(repo, const BillSettle(lateCharge: 150));
-    expect(repo.previewedWith?.lateCharge, 150);
+    await opened(repo, const BillSettle());
+    expect(repo.previewedWith, isNotNull);
   });
 
   test('settling uses settle-checkout, never the plain invoice', () async {
     final repo = _Repo();
-    final vm = await opened(repo, const BillSettle(lateCharge: 150));
+    final vm = await opened(repo, const BillSettle());
 
     final invoice = await vm.issue();
 
     expect(invoice?.invoiceNumber, 'GST-1');
     expect(repo.issueCalls, 0);
-    expect(repo.settledBody?['lateCharge'], 150);
+    expect(repo.settledBody?.containsKey('lateCharge'), isFalse);
     // What the screen showed, so a bill that moved is refused, not mis-settled.
     expect(repo.settledBody?['expectedDue'], 1500);
     expect(repo.settledBody?['collectedAmount'], 1500);
@@ -95,7 +95,7 @@ void main() {
 
   test('one room leaving alone settles that room and returns no bill', () async {
     final repo = _Repo()..mode = 'ROOM';
-    final vm = await opened(repo, const BillSettle(roomId: 12, lateCharge: 0));
+    final vm = await opened(repo, const BillSettle(roomId: 12));
 
     final invoice = await vm.issue();
 

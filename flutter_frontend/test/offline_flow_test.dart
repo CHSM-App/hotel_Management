@@ -53,9 +53,6 @@ Map<String, dynamic> _bootstrap() => {
     'checkInTime': '12:00:00',
     'checkOutTime': '11:00:00',
     'lateGraceMinutes': 30,
-    'lateHalfDayPercent': 50,
-    'lateFullDayAfterMinutes': 360,
-    'lateFullDayPercent': 100,
   },
   'rooms': [
     {
@@ -181,9 +178,9 @@ void main() {
     expect(queued.form!.field('checkedInAt'), isNotNull, reason: 'replay must carry the real arrival time');
     expect(DateTime.parse(queued.form!.field('checkedInAt')!).difference(DateTime.now().toUtc()).inSeconds.abs(), lessThan(5));
 
-    // Not late: checking out on the booked date.
-    final late = await desk.lateCheckout(booked.id);
-    expect(late.isChargeable, isFalse);
+    // No overstay: checking out on the booked date.
+    final overstay = await desk.overstay(booked.id);
+    expect(overstay.overstayNights, 0);
 
     final preview = await desk.previewBill(
       booked.id,
@@ -202,7 +199,6 @@ void main() {
       'includeLateCheckout': true,
       'collectedAmount': 3600,
       'paymentMethod': 'CASH',
-      'lateCharge': 0,
       'expectedDue': 3600,
     };
     final settled = await desk.settle(booked.id, body);

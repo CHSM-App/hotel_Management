@@ -34,7 +34,7 @@ test('check-in writes the supplied time and judges the date by it', () => {
 });
 test('settle passes the times through, never billing before departure', () => {
   const c = src('billing/billing.controller.js');
-  assert.match(c, /settle: \{ lateCharge: data\.lateCharge, checkedOutAt, invoiceAt \}/);
+  assert.match(c, /settle: \{ lateCharge: 0, checkedOutAt, invoiceAt \}/);
   assert.match(c, /invoiceAt < checkedOutAt/);
   assert.match(src('billing/billing.service.js'), /prepareCheckOut\(lodgeId, bookingId, roomId, input\.checkedOutAt/);
 });

@@ -24,9 +24,11 @@ const {
   createPastBookingHandler,
   checkInHandler,
   updateBookingHandler,
-  getLateCheckoutHandler,
+  getOverstayHandler,
+  extendOverstayHandler,
   listCheckoutAlertsHandler,
   listCheckinAlertsHandler,
+  listOverstayConflictsHandler,
   checkOutHandler,
   cancelBookingHandler,
   sendBookingWhatsAppHandler,
@@ -69,13 +71,17 @@ router.get('/tape-chart', authenticate, staff, getTapeChartHandler);
 // Ahead of /:id for the same reason as /drafts above.
 router.get('/checkout-alerts', authenticate, staff, listCheckoutAlertsHandler);
 router.get('/checkin-alerts', authenticate, staff, listCheckinAlertsHandler);
+router.get('/overstay-conflicts', authenticate, staff, listOverstayConflictsHandler);
 router.get('/past-window', authenticate, staff, getPastWindowHandler);
 router.get('/:id/edit-window', authenticate, staff, getEditWindowHandler);
 router.get('/:id', authenticate, staff, getBookingHandler);
 router.get('/:id/edits', authenticate, staff, listBookingEditsHandler);
 router.get('/:id/available-rooms', authenticate, staff, listAvailableRoomsForBookingHandler);
-router.get('/:id/late-checkout', authenticate, staff, getLateCheckoutHandler);
-router.get('/:id/rooms/:roomId/late-checkout', authenticate, staff, getLateCheckoutHandler);
+router.get('/:id/overstay', authenticate, staff, getOverstayHandler);
+router.get('/:id/rooms/:roomId/overstay', authenticate, staff, getOverstayHandler);
+// Old paths, kept for app versions installed before the rename.
+router.get('/:id/late-checkout', authenticate, staff, getOverstayHandler);
+router.get('/:id/rooms/:roomId/late-checkout', authenticate, staff, getOverstayHandler);
 router.get('/:id/id-proof', authenticate, canSeeRegister, getIdProofHandler);
 router.get('/:id/guests/:guestId/id-proof', authenticate, canSeeRegister, getGuestIdProofHandler);
 // AI reads the ID photos. POST, so it can never be mistaken for GET /:id.
@@ -88,6 +94,7 @@ router.patch('/:id/check-out', authenticate, staff, checkOutHandler);
 // One room of a multi-room booking; the plain routes above act on all of them.
 router.patch('/:id/rooms/:roomId/check-in', authenticate, staff, idempotent, idProofUpload, checkInHandler);
 router.patch('/:id/rooms/:roomId/check-out', authenticate, staff, checkOutHandler);
+router.patch('/:id/rooms/:roomId/extend-overstay', authenticate, staff, extendOverstayHandler);
 router.patch('/:id/cancel', authenticate, staff, cancelBookingHandler);
 router.post('/:id/send-whatsapp', authenticate, staff, sendBookingWhatsAppHandler);
 

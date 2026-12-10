@@ -627,10 +627,7 @@ class BillingViewModel extends StateNotifier<BillingState> {
         // What the screen showed, so the server can refuse a bill that moved
         // (an order added from the kitchen meanwhile) instead of settling it
         // for the wrong amount.
-        if (settle != null) ...{
-          'lateCharge': settle.lateCharge,
-          'expectedDue': state.balanceDue > 0 ? state.balanceDue : 0,
-        },
+        if (settle != null) 'expectedDue': state.balanceDue > 0 ? state.balanceDue : 0,
       };
 
       if (settle != null) {

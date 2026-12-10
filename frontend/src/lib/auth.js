@@ -12,6 +12,8 @@ export function getSession() {
 }
 
 export function setSession({ token, role, name }) {
+  // A new sign-in must never paint the previous account's cached data.
+  clearCache();
   localStorage.setItem(STORAGE_KEY, JSON.stringify({ token, role, name }));
 }
 

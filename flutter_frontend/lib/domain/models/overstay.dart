@@ -1,88 +1,62 @@
 import 'json.dart';
 
-/// How far past their deadline a guest is, and what the property's policy says
-/// that is worth — GET /bookings/:id/late-checkout.
+/// Whether a guest has stayed past the nights they were booked for —
+/// GET /bookings/:id/overstay.
 ///
-/// Asked before every checkout, because a guest who is on time never sees the
-/// question and one who is late must not be charged by a number the phone made
-/// up. The policy lives on the property and the arithmetic is the server's.
-class LateCheckout {
+/// Asked before every checkout: a guest who left on time never sees the
+/// question. There is no late-checkout fee; an overstay is billed as ordinary
+/// nights (the desk answers yes) or left as booked (no).
+class Overstay {
   final int bookingId;
-  final int minutesLate;
-
-  /// "on time", "2 hours late" — the server's own words, so the desk and the
-  /// web say the same thing.
-  final String? lateLabel;
-
-  final bool isLate;
-
-  /// Whether this is worth charging for. Late inside the grace period is late
-  /// but free, so this is not the same question as [isLate].
-  final bool isChargeable;
-
-  /// What the policy works out. Reception may take it down or waive it, and
-  /// nothing stops them — it is a suggestion with a rule behind it.
-  final num suggestedCharge;
-
-  final num lastNightRate;
-
-  /// WITHIN_GRACE, HALF_DAY, FULL_DAY or EXTRA_NIGHTS (cycle properties).
-  final String? band;
-  final num percent;
 
   /// The instant the room was due back — checkout time on the departure date,
   /// or 24h-per-night from arrival on an HOUR_24 property.
   final DateTime? deadline;
 
-  /// A cycle property counts whole nights rather than a grace window: how
-  /// many were booked, how many were actually stayed, and the gap between
-  /// them — see [band] == EXTRA_NIGHTS.
   final int plannedNights;
-  final int actualNights;
-  final int extraNights;
 
-  const LateCheckout({
+  /// The booked check-out date and today, both YYYY-MM-DD at the property, and
+  /// the rate the extra nights are priced at (the stay's last night).
+  final String? checkOutDate;
+  final String? today;
+  final num lastNightRate;
+
+  /// Whole nights stayed past the booked check-out (0 = no overstay), what they
+  /// come to at the last night's rate, and a stay already booked into the room.
+  final int overstayNights;
+  final num overstayAmount;
+  final int? roomId;
+  final String? roomNumber;
+  final String? conflictGuest;
+  final String? conflictFrom;
+
+  const Overstay({
     required this.bookingId,
-    this.minutesLate = 0,
-    this.lateLabel,
-    this.isLate = false,
-    this.isChargeable = false,
-    this.suggestedCharge = 0,
-    this.lastNightRate = 0,
-    this.band,
-    this.percent = 0,
     this.deadline,
     this.plannedNights = 0,
-    this.actualNights = 0,
-    this.extraNights = 0,
+    this.checkOutDate,
+    this.today,
+    this.lastNightRate = 0,
+    this.overstayNights = 0,
+    this.overstayAmount = 0,
+    this.roomId,
+    this.roomNumber,
+    this.conflictGuest,
+    this.conflictFrom,
   });
 
-  factory LateCheckout.fromJson(Map<String, dynamic> json) => LateCheckout(
+  factory Overstay.fromJson(Map<String, dynamic> json) => Overstay(
     bookingId: asInt(json['bookingId']),
-    minutesLate: asInt(json['minutesLate']),
-    lateLabel: asStringOrNull(json['lateLabel']),
-    isLate: asBool(json['isLate']),
-    isChargeable: asBool(json['isChargeable']),
-    suggestedCharge: asNum(json['suggestedCharge']),
-    lastNightRate: asNum(json['lastNightRate']),
-    band: asStringOrNull(json['band']),
-    percent: asNum(json['percent']),
     deadline: DateTime.tryParse(asStringOrNull(json['deadline']) ?? ''),
     plannedNights: asInt(json['plannedNights']),
-    actualNights: asInt(json['actualNights']),
-    extraNights: asInt(json['extraNights']),
+    checkOutDate: asStringOrNull(json['checkOutDate']),
+    today: asStringOrNull(json['today']),
+    lastNightRate: asNum(json['lastNightRate']),
+    overstayNights: asInt(json['overstayNights']),
+    overstayAmount: asNum(json['overstayAmount']),
+    roomId: asIntOrNull(json['roomId']),
+    roomNumber: asStringOrNull(json['roomNumber']),
+    conflictGuest: asStringOrNull((json['overstayConflict'] as Map?)?['guestName']),
+    conflictFrom: asStringOrNull((json['overstayConflict'] as Map?)?['checkInDate']),
   );
-
-  String get bandLabel {
-    switch (band) {
-      case 'HALF_DAY':
-        return 'part-day rate';
-      case 'FULL_DAY':
-        return 'full-night rate';
-      case 'EXTRA_NIGHTS':
-        return 'extra night';
-      default:
-        return 'within grace';
-    }
-  }
 }

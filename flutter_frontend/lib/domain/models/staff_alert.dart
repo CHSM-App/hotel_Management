@@ -44,3 +44,36 @@ class CheckAlert {
     overdue: asBool(json['overdue']),
   );
 }
+
+/// GET /bookings/overstay-conflicts — a guest still in a room past check-out
+/// while the next guest booked into that room is due (today, overdue or
+/// tomorrow). Shown once per login to booking staff.
+class OverstayConflict {
+  final int bookingRoomId;
+  final String roomNumber;
+  final String guestName;
+  final String checkOutDate;
+  final int overstayNights;
+  final String nextGuestName;
+  final String nextCheckInDate;
+
+  const OverstayConflict({
+    required this.bookingRoomId,
+    required this.roomNumber,
+    required this.guestName,
+    required this.checkOutDate,
+    required this.overstayNights,
+    required this.nextGuestName,
+    required this.nextCheckInDate,
+  });
+
+  factory OverstayConflict.fromJson(Map<String, dynamic> json) => OverstayConflict(
+    bookingRoomId: asInt(json['bookingRoomId']),
+    roomNumber: asStringOrNull(json['roomNumber']) ?? '',
+    guestName: asStringOrNull(json['guestName']) ?? 'Guest',
+    checkOutDate: asStringOrNull(json['checkOutDate']) ?? '',
+    overstayNights: asInt(json['overstayNights']),
+    nextGuestName: asStringOrNull(json['nextGuestName']) ?? 'Guest',
+    nextCheckInDate: asStringOrNull(json['nextCheckInDate']) ?? '',
+  );
+}

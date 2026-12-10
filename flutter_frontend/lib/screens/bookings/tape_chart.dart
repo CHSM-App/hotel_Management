@@ -3185,6 +3185,16 @@ class _TileState extends State<_Tile> {
         ? Colors.transparent
         : const Color(0xFF9FCFB2);
     final bar = !empty && !isPartial && !widget.isFlash;
+    // A night the guest stayed past the booked check-out: same fill, striped,
+    // and ringed red on the last night when another guest is booked in next.
+    final bookedOut = DateTime.tryParse(s?.checkOutDate ?? '');
+    final overNight =
+        s != null &&
+        s.overstayNights > 0 &&
+        bookedOut != null &&
+        !widget.date.isBefore(bookedOut);
+    final overConflict =
+        overNight && s.overstayConflictGuest != null && widget.isRunEnd;
 
     // A vacant night stands alone — each is its own small rounded box, the
     // way the web tape chart draws an empty grid. A stay's own nights are
@@ -3247,98 +3257,143 @@ class _TileState extends State<_Tile> {
             left: roundLeft ? (bar ? 2 : 1.5) : 0,
             right: roundRight ? (bar ? 2 : 1.5) : 0,
           ),
-          child: Container(
-            decoration: BoxDecoration(
-              // A quick-peek pick lights the tile up a flat, unmistakable
-              // amber — distinct from every other colour the chart already
-              // uses for status, search or today — rather than only ringing
-              // it, so it still reads clearly against a tile already its own
-              // bright fill (checked-in green, reserved orange-brown, …).
-              color: widget.isFlash
-                  ? _Tile._flashColor
-                  : (isPartial || bar ? null : emptyFill),
-              boxShadow: widget.isFlash
-                  ? [
-                      BoxShadow(
-                        color: _Tile._flashColor.withValues(alpha: 0.65),
-                        blurRadius: 6,
-                        spreadRadius: 1,
-                      ),
-                    ]
-                  : null,
-              gradient: isPartial && !widget.isFlash
-                  ? LinearGradient(
-                      colors: [
-                        AppTheme.reserved,
-                        AppTheme.reserved,
-                        AppTheme.vacant.withValues(alpha: 0.16),
-                        AppTheme.vacant.withValues(alpha: 0.16),
-                      ],
-                      stops: [
-                        0,
-                        occ!.occupied / occ.total,
-                        occ.occupied / occ.total,
-                        1,
-                      ],
-                    )
-                  // A stay's bar: its colour under a soft top highlight.
-                  : bar
-                  ? LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        Color.alphaBlend(Colors.white.withValues(alpha: 0.16), _fill),
-                        Color.alphaBlend(Colors.black.withValues(alpha: 0.04), _fill),
-                      ],
-                    )
-                  : null,
-              borderRadius: BorderRadius.horizontal(
-                left: roundLeft ? Radius.circular(bar ? 6 : 4) : Radius.zero,
-                right: roundRight ? Radius.circular(bar ? 6 : 4) : Radius.zero,
-              ),
-              // A search hit rings violet — a colour nothing else on the chart
-              // uses, the same way the web tape chart marks it — brighter and
-              // thicker on the one hit the stepper is actually on. Today's own
-              // ring is skipped once a stay or a draft already fills the
-              // night: the fill colour already says the room is taken (or
-              // parked), and a ring drawn on just one night of a run would cut
-              // a notch into an otherwise unbroken bar.
-              border: widget.isFlash
-                  ? Border.all(color: const Color(0xFFB8540A), width: 2.5)
-                  : widget.isActiveHit
-                  ? Border.all(color: const Color(0xFF7C3AED), width: 2.2)
-                  : widget.isHit
-                  ? Border.all(
-                      color: const Color(0xFF7C3AED).withValues(alpha: 0.55),
-                      width: 1.6,
-                    )
-                  // Today is marked in the date header only, as on the web.
-                  : empty
-                  ? Border.all(color: emptyEdge)
-                  : null,
-            ),
-            alignment: Alignment.center,
-            child: isPartial && widget.size >= 34
-                ? Text(
-                    '${occ!.occupied}/${occ.total}',
-                    style: const TextStyle(
-                      color: AppTheme.heading,
-                      fontSize: 9,
-                      fontWeight: FontWeight.w700,
+          // A stay's bar is one tile per night; at fractional display scales
+          // (Windows 125%/150%) the joins anti-alias into faint vertical
+          // lines. Joined edges bleed half a pixel into the neighbour so the
+          // bar reads as one unbroken piece.
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              Positioned(
+                top: 0,
+                bottom: 0,
+                left: bar && !roundLeft ? -0.5 : 0,
+                right: bar && !roundRight ? -0.5 : 0,
+                child: Container(
+                  decoration: BoxDecoration(
+                    // A quick-peek pick lights the tile up a flat, unmistakable
+                    // amber — distinct from every other colour the chart already
+                    // uses for status, search or today — rather than only ringing
+                    // it, so it still reads clearly against a tile already its own
+                    // bright fill (checked-in green, reserved orange-brown, …).
+                    color: widget.isFlash
+                        ? _Tile._flashColor
+                        : (isPartial || bar ? null : emptyFill),
+                    boxShadow: widget.isFlash
+                        ? [
+                            BoxShadow(
+                              color: _Tile._flashColor.withValues(alpha: 0.65),
+                              blurRadius: 6,
+                              spreadRadius: 1,
+                            ),
+                          ]
+                        : null,
+                    gradient: isPartial && !widget.isFlash
+                        ? LinearGradient(
+                            colors: [
+                              AppTheme.reserved,
+                              AppTheme.reserved,
+                              AppTheme.vacant.withValues(alpha: 0.16),
+                              AppTheme.vacant.withValues(alpha: 0.16),
+                            ],
+                            stops: [
+                              0,
+                              occ!.occupied / occ.total,
+                              occ.occupied / occ.total,
+                              1,
+                            ],
+                          )
+                        // A stay's bar: its colour under a soft top highlight.
+                        : bar
+                        ? LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [
+                              Color.alphaBlend(
+                                Colors.white.withValues(alpha: 0.16),
+                                _fill,
+                              ),
+                              Color.alphaBlend(
+                                Colors.black.withValues(alpha: 0.04),
+                                _fill,
+                              ),
+                            ],
+                          )
+                        : null,
+                    borderRadius: BorderRadius.horizontal(
+                      left: roundLeft
+                          ? Radius.circular(bar ? 6 : 4)
+                          : Radius.zero,
+                      right: roundRight
+                          ? Radius.circular(bar ? 6 : 4)
+                          : Radius.zero,
                     ),
-                  )
-                // An online stay carries its platform's letter on the first
-                // night only, like the web chart's chip: one mark per stay.
-                : (s != null && s.isOta && widget.isRunStart)
-                ? OtaChip(channel: s.channel)
-                : empty && (!widget.isPast || widget.notReady != null)
-                ? CustomPaint(
-                    size: Size.infinite,
-                    painter: widget.notReady != null
-                        ? const _CarvePainter(Color(0x38000000), null)
-                        : const _CarvePainter(Color(0xFFBFD8C7), Colors.white),
-                  )
-                : null,
+                    // A search hit rings violet — a colour nothing else on the chart
+                    // uses, the same way the web tape chart marks it — brighter and
+                    // thicker on the one hit the stepper is actually on. Today's own
+                    // ring is skipped once a stay or a draft already fills the
+                    // night: the fill colour already says the room is taken (or
+                    // parked), and a ring drawn on just one night of a run would cut
+                    // a notch into an otherwise unbroken bar.
+                    border: widget.isFlash
+                        ? Border.all(color: const Color(0xFFB8540A), width: 2.5)
+                        : widget.isActiveHit
+                        ? Border.all(color: const Color(0xFF7C3AED), width: 2.2)
+                        : widget.isHit
+                        ? Border.all(
+                            color: const Color(
+                              0xFF7C3AED,
+                            ).withValues(alpha: 0.55),
+                            width: 1.6,
+                          )
+                        : overConflict
+                        ? Border.all(color: const Color(0xFFE0453C), width: 2)
+                        // Today is marked in the date header only, as on the web.
+                        : empty
+                        ? Border.all(color: emptyEdge)
+                        : null,
+                  ),
+                  alignment: Alignment.center,
+                  child: isPartial && widget.size >= 34
+                      ? Text(
+                          '${occ!.occupied}/${occ.total}',
+                          style: const TextStyle(
+                            color: AppTheme.heading,
+                            fontSize: 9,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        )
+                      // An online stay carries its platform's letter on the first
+                      // night only, like the web chart's chip: one mark per stay.
+                      : (s != null && s.isOta && widget.isRunStart)
+                      ? OtaChip(channel: s.channel)
+                      // Overstay keeps the stay's own colour; the extra-night count
+                      // sits on the bar's last night, like the web chip past its end.
+                      : (overNight && widget.isRunEnd)
+                      ? Center(
+                          child: Text(
+                            '+${s.overstayNights}',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        )
+                      : empty && (!widget.isPast || widget.notReady != null)
+                      ? CustomPaint(
+                          size: Size.infinite,
+                          painter: widget.notReady != null
+                              ? const TapeCarvePainter(Color(0x38000000), null)
+                              : const TapeCarvePainter(
+                                  Color(0xFFBFD8C7),
+                                  Colors.white,
+                                ),
+                        )
+                      : null,
+                ),
+              ),
+            ],
           ),
         ),
       ),
@@ -3348,10 +3403,10 @@ class _TileState extends State<_Tile> {
 
 /// The web's inset box-shadows (`.tape-tile--vacant`): [shade] along the top
 /// and left, [light] along the bottom and right, so an empty night looks carved.
-class _CarvePainter extends CustomPainter {
+class TapeCarvePainter extends CustomPainter {
   final Color shade;
   final Color? light;
-  const _CarvePainter(this.shade, this.light);
+  const TapeCarvePainter(this.shade, this.light);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -3373,7 +3428,7 @@ class _CarvePainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_CarvePainter old) => old.shade != shade || old.light != light;
+  bool shouldRepaint(TapeCarvePainter old) => old.shade != shade || old.light != light;
 }
 
 /// The blinking ring on the stay picked in the search, the app's version of

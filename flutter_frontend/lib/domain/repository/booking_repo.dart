@@ -5,7 +5,7 @@ import '../models/booking.dart';
 import '../models/draft.dart';
 import '../models/guest_match.dart';
 import '../models/invoice_window.dart';
-import '../models/late_checkout.dart';
+import '../models/overstay.dart';
 import '../models/quote.dart';
 import '../models/room.dart';
 import '../models/scanned_guest.dart';
@@ -61,6 +61,9 @@ abstract class BookingRepository {
   /// Rooms whose check-out is due soon or already overdue.
   Future<List<CheckAlert>> checkoutAlerts();
 
+  /// Rooms where a guest overstays into the next guest's booking.
+  Future<List<OverstayConflict>> overstayConflicts();
+
   /// Guests this property has had before, matched on a partly-typed name.
   Future<List<GuestMatch>> searchGuests(String query);
 
@@ -99,13 +102,17 @@ abstract class BookingRepository {
   /// Record a stay that already happened; returns the new booking id.
   Future<int> createPastBooking(FormData form);
 
-  Future<LateCheckout> lateCheckout(int id);
+  /// Whether the guest has stayed past the booked nights.
+  Future<Overstay> overstay(int id);
 
   Future<Booking> checkOut(int id, Map<String, dynamic> body);
 
+  /// Bill an overstay's extra nights: the room's check-out moves to today.
+  Future<void> extendOverstay(int id, int roomId);
+
   /// One room of a multi-room stay, checked out on its own while the rest
   /// stay in.
-  Future<LateCheckout> roomLateCheckout(int id, int roomId);
+  Future<Overstay> roomOverstay(int id, int roomId);
 
   Future<Booking> checkOutRoom(int id, int roomId, Map<String, dynamic> body);
 

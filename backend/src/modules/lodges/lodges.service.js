@@ -182,8 +182,7 @@ async function getLodgeDetail(id) {
       has_rooms, serves_food, food_room_service, food_table_service, has_events,
       has_assets, has_expenses, has_other_services, has_housekeeping, has_laundry, has_bar,
       can_edit_billed_stays, can_add_past_bookings,
-      check_out_time, check_in_time, early_arrival_from, late_grace_minutes, late_half_day_percent,
-      late_full_day_after_minutes, late_full_day_percent,
+      check_out_time, check_in_time, early_arrival_from, late_grace_minutes,
       logo_path, show_logo_on_receipt, hero_image_path,
       is_active, created_at
     FROM dbo.lodges

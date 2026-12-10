@@ -54,6 +54,7 @@ class OfflineInterceptor extends Interceptor {
     '/bar/targets',
     '/bookings/checkin-alerts',
     '/bookings/checkout-alerts',
+    '/bookings/overstay-conflicts',
     // Answered on the device when there is no network (lib/domain/pricing):
     // a cached copy is right only for the exact request that was cached, and
     // the whole point is the desk changing dates, extras and discounts.
@@ -69,7 +70,7 @@ class OfflineInterceptor extends Interceptor {
 
   // Per-booking answers that depend on the moment or the parameters.
   static final _volatile = RegExp(
-    r'^/(bookings/\d+/(late-checkout|available-rooms|edit-window)|bookings/\d+/rooms/\d+/late-checkout|billing/bookings/\d+/preview)',
+    r'^/(bookings/\d+/(overstay|late-checkout|available-rooms|edit-window)|bookings/\d+/rooms/\d+/(overstay|late-checkout)|billing/bookings/\d+/preview)',
   );
 
   bool _cacheable(RequestOptions o) =>

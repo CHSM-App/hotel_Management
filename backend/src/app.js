@@ -230,6 +230,11 @@ app.use('/landing-assets', express.static(path.join(LANDING_DIR, 'landing-assets
 app.get('/', (req, res, next) => {
   res.sendFile(path.join(LANDING_DIR, 'index.html'), (err) => err && next());
 });
+// Vite fingerprints everything under assets/ (index-Do-0ilu0.js), so a file's
+// contents never change at that URL: the browser may keep it for a year and
+// skip even the revalidation round-trip, which is what slow connections pay
+// for. index.html stays uncached (below), so a deploy is picked up at once.
+app.use('/assets', express.static(path.join(CLIENT_DIR, 'assets'), { maxAge: '1y', immutable: true }));
 app.use(express.static(CLIENT_DIR, { index: false }));
 
 // Two probes, because "is the process alive" and "can it actually serve a
