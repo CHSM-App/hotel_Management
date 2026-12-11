@@ -294,6 +294,14 @@ function todayIso() {
   return new Date(Date.now() + IST_OFFSET_MS).toISOString().slice(0, 10);
 }
 
+// Earliest check-in an ordinary booking may take: today, or yesterday until
+// 06:00 IST for a late-night arrival. Mirrors earliestCheckInIST on the server.
+function earliestCheckIn() {
+  const ist = new Date(Date.now() + 5.5 * 60 * 60 * 1000);
+  if (ist.getUTCHours() < 6) ist.setUTCDate(ist.getUTCDate() - 1);
+  return ist.toISOString().slice(0, 10);
+}
+
 function addDays(dateStr, n) {
   const d = new Date(`${dateStr}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + n);
@@ -1643,6 +1651,9 @@ export default function Bookings({
   };
 
   const openNewBooking = (presetRoomId, presetDate) => {
+    // A past night on the tape chart can't be sold unless this property
+    // records past stays; the tile stays dimmed and the click does nothing.
+    if (presetDate && !canAddPastBookings && presetDate < earliestCheckIn()) return;
     const checkInDate = presetDate || todayIso();
     setForeign({});
     setEditTarget(null);
@@ -2867,6 +2878,10 @@ export default function Bookings({
             isChild: g.isChild,
             ...(g.idProofType ? { idProofType: g.idProofType } : {}),
             ...(g.idProofNumber?.trim() ? { idProofNumber: g.idProofNumber.trim() } : {}),
+            // Same carry-over as the primary guest's, per additional adult.
+            ...(!editing && !g.idProofFile && g.fromBookingId
+              ? { idProofFromBookingId: g.fromBookingId }
+              : {}),
           }))
         )
       );
@@ -5126,7 +5141,7 @@ export default function Bookings({
                         // yet — moving a booked stay to different dates is an
                         // ordinary correction. Fixed once the guest has arrived:
                         // by then the day they did is a recorded fact.
-                        min={revising || canAddPastBookings ? undefined : today}
+                        min={revising || canAddPastBookings ? undefined : earliestCheckIn()}
                         max={revising ? addDays(bookingForm.checkOutDate, -1) : undefined}
                         disabled={!canEditCheckIn}
                         aria-invalid={invalid('checkInDate')}

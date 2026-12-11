@@ -79,6 +79,15 @@ function todayIsoIST() {
   return new Date(Date.now() + IST_OFFSET_MS).toISOString().slice(0, 10);
 }
 
+// The earliest check-in an ordinary (not past) booking may carry: today, or
+// yesterday until 06:00 IST so a guest arriving at 2 a.m. can still be booked
+// for the night that began yesterday.
+function earliestCheckInIST(now = Date.now()) {
+  const ist = new Date(now + 5.5 * 60 * 60 * 1000);
+  if (ist.getUTCHours() < 6) ist.setUTCDate(ist.getUTCDate() - 1);
+  return ist.toISOString().slice(0, 10);
+}
+
 // check_out_date is exclusive — the stay covers every date up to, not
 // including, checkout day, matching the pricing simulator's per-date lookup.
 function datesInRange(checkInDate, checkOutDate) {
@@ -3189,7 +3198,7 @@ async function sendOverstayPushes() {
     await push.notify(lodgeId, {
       title: `${list.length} guest${list.length === 1 ? '' : 's'} overstaying`,
       body,
-      data: { route: '/bookings' },
+      data: { route: 'bookings' },
       roles: ['OWNER', 'RECEPTION'],
     });
   }
@@ -4197,6 +4206,7 @@ async function listBookingEdits(lodgeId, bookingId) {
 }
 
 module.exports = {
+  earliestCheckInIST,
   listBookingEdits,
   spreadConcession,
   getPastWindow,

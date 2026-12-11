@@ -2571,11 +2571,44 @@ const _kInvoiceTableColumns = [
 ];
 
 /// The first and last columns keep clear of the card's edges.
-EdgeInsets _invoiceCellPadding(String key) => EdgeInsets.fromLTRB(
-  key == 'no' ? 20 : AppTheme.s8,
-  10,
-  key == 'credit' ? 20 : AppTheme.s8,
-  10,
+EdgeInsets _invoiceCellPadding(String key, {double vertical = 14}) =>
+    EdgeInsets.fromLTRB(
+      key == 'no' ? 18 : 14,
+      vertical,
+      key == 'credit' ? 18 : 14,
+      vertical,
+    );
+
+bool _invoiceRightAligned(String key) => key == 'amount' || key == 'credit';
+
+/// The thin rule between columns, as the web's history-table draws.
+const _kInvoiceColRule = BorderSide(color: AppTheme.border, width: 0.8);
+
+/// One cell of the bills table: fixed width, a rule on its right (except the
+/// last column), content centred vertically. Rows are IntrinsicHeight +
+/// stretch so the rules run the full row height.
+Widget _invoiceCell(
+  _InvoiceTableColumn c, {
+  required bool last,
+  required Widget child,
+  double vertical = 14,
+  BorderSide rule = _kInvoiceColRule,
+}) => TableCol(
+  width: c.width,
+  child: DecoratedBox(
+    decoration: BoxDecoration(
+      border: last ? null : Border(right: rule),
+    ),
+    child: Padding(
+      padding: _invoiceCellPadding(c.key, vertical: vertical),
+      child: Align(
+        alignment: _invoiceRightAligned(c.key)
+            ? Alignment.centerRight
+            : Alignment.centerLeft,
+        child: child,
+      ),
+    ),
+  ),
 );
 
 /// Columns this window has room for; header, rows and the totals row share the
@@ -2663,36 +2696,37 @@ class BillingInvoiceTable extends StatelessWidget {
             child: StickyHeaderTable(
               header: Container(
                 decoration: const BoxDecoration(
-                  color: AppTheme.sidebarBrandWash,
+                  color: AppTheme.tableHead,
                   border: Border(
-                    bottom: BorderSide(
-                      color: AppTheme.sidebarBrandWashEdge,
-                      width: 0.8,
-                    ),
+                    bottom: BorderSide(color: AppTheme.tableHeadEdge, width: 2),
                   ),
                 ),
                 child: Row(
                   children: [
                     for (final c in _visibleInvoiceCols(context))
-                      TableCol(
-                        width: c.width,
-                        child: Padding(
-                          padding: _invoiceCellPadding(c.key),
+                      _invoiceCell(
+                        c,
+                        last: c == _visibleInvoiceCols(context).last,
+                        vertical: 13,
+                        // Lavender rule, a shade off the band, as on the web.
+                        rule: const BorderSide(
+                          color: AppTheme.tableHeadEdge,
+                          width: 0.8,
+                        ),
                           child: Text(
                             c.label.toUpperCase(),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            textAlign: c.key == 'amount' || c.key == 'credit'
+                            textAlign: _invoiceRightAligned(c.key)
                                 ? TextAlign.right
                                 : TextAlign.left,
                             style: const TextStyle(
-                              color: Colors.black,
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 0.3,
+                              color: AppTheme.navbar,
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 0.6,
                             ),
                           ),
-                        ),
                       ),
                   ],
                 ),
@@ -2731,66 +2765,70 @@ class _InvoiceTableFooter extends StatelessWidget {
     final labelWidth = _visibleInvoiceCols(context)
         .where((c) => c.key != 'amount' && c.key != 'credit')
         .fold<double>(0, (sum, c) => sum + c.width);
-    final amountWidth = _visibleInvoiceCols(
-      context,
-    ).firstWhere((c) => c.key == 'amount').width;
 
+    final cols = _visibleInvoiceCols(context);
+    const figure = TextStyle(
+      color: AppTheme.heading,
+      fontSize: 13.5,
+      fontWeight: FontWeight.w500,
+    );
     return Container(
       decoration: const BoxDecoration(
-        color: AppTheme.bg,
+        color: AppTheme.card,
         border: Border(top: BorderSide(color: AppTheme.border, width: 0.8)),
       ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          TableCol(
-            width: labelWidth,
-            child: Padding(
-              padding: _invoiceCellPadding('no'),
-              child: Text(
-                '${documents.length} document${documents.length == 1 ? '' : 's'} '
-                '(void bills not counted)',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: AppTheme.muted, fontSize: 12),
+      child: IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TableCol(
+              width: labelWidth,
+              child: DecoratedBox(
+                decoration: const BoxDecoration(
+                  border: Border(right: _kInvoiceColRule),
+                ),
+                child: Padding(
+                  padding: _invoiceCellPadding('no', vertical: 13),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      '${documents.length} document${documents.length == 1 ? '' : 's'} '
+                      '(void bills not counted)',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: AppTheme.heading,
+                        fontSize: 13.5,
+                      ),
+                    ),
+                  ),
+                ),
               ),
             ),
-          ),
-          TableCol(
-            width: amountWidth,
-            child: Padding(
-              padding: _invoiceCellPadding('amount'),
+            _invoiceCell(
+              cols.firstWhere((c) => c.key == 'amount'),
+              last: false,
+              vertical: 13,
               child: Text(
                 formatPrice(total),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.right,
-                style: const TextStyle(
-                  color: AppTheme.heading,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                ),
+                style: figure,
               ),
             ),
-          ),
-          TableCol(
-            width: _visibleInvoiceCols(context).last.width,
-            child: Padding(
-              padding: _invoiceCellPadding('credit'),
+            _invoiceCell(
+              cols.last,
+              last: true,
+              vertical: 13,
               child: Text(
                 formatPrice(credit),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.right,
-                style: const TextStyle(
-                  color: AppTheme.heading,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                ),
+                style: figure,
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -2820,8 +2858,8 @@ class _InvoiceTableRow extends StatelessWidget {
         ? '—'
         : (document.roomNumber ?? '—');
 
-    Widget tag(String label, Color color) => Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+    Widget tag(String label, Color color, {Color? ink}) => Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       decoration: BoxDecoration(
         color: color.withValues(alpha: 0.12),
         borderRadius: BorderRadius.circular(999),
@@ -2830,16 +2868,22 @@ class _InvoiceTableRow extends StatelessWidget {
         label,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: const TextStyle(
-          color: AppTheme.heading,
-          fontSize: 11,
+        style: TextStyle(
+          color: ink ?? color,
+          fontSize: 11.5,
           fontWeight: FontWeight.w700,
         ),
       ),
     );
+    const cellText = TextStyle(
+      color: AppTheme.heading,
+      fontSize: 13.5,
+      fontWeight: FontWeight.w400,
+    );
+    final cols = _visibleInvoiceCols(context);
 
     return Material(
-      color: shaded ? AppTheme.border.withValues(alpha: 0.25) : AppTheme.card,
+      color: shaded ? const Color(0xFFFAFAFB) : AppTheme.card,
       child: InkWell(
         onTap: () => Navigator.of(context).push(
           MaterialPageRoute(
@@ -2856,41 +2900,32 @@ class _InvoiceTableRow extends StatelessWidget {
               bottom: BorderSide(color: AppTheme.border, width: 0.8),
             ),
           ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
+          child: IntrinsicHeight(
+            child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              for (final c in _visibleInvoiceCols(context))
-                TableCol(
-                  width: c.width,
-                  child: Padding(
-                    padding: _invoiceCellPadding(c.key),
+              for (final c in cols)
+                _invoiceCell(
+                    c,
+                    last: c == cols.last,
                     child: switch (c.key) {
                       'no' => Text(
                         document.invoiceNumber ?? '—',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: AppTheme.heading,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                        ),
+                        style: cellText.copyWith(fontWeight: FontWeight.w700),
                       ),
                       'date' => Text(
                         formatIsoDate(document.createdAt),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: AppTheme.heading,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                        ),
+                        style: cellText,
                       ),
-                      'billedFor' => Align(
-                        alignment: Alignment.centerLeft,
-                        child: tag(
-                          _billSourceLabel(document),
-                          _billSourceColor(source),
-                        ),
+                      // Neutral chip with dark ink, as the web's Room tag.
+                      'billedFor' => tag(
+                        _billSourceLabel(document),
+                        _billSourceColor(source),
+                        ink: AppTheme.heading,
                       ),
                       'guest' => Column(
                         mainAxisSize: MainAxisSize.min,
@@ -2900,11 +2935,7 @@ class _InvoiceTableRow extends StatelessWidget {
                             guestOrTable,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: AppTheme.heading,
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                            ),
+                            style: cellText,
                           ),
                           if (document.bookingNumber != null)
                             Text(
@@ -2913,8 +2944,7 @@ class _InvoiceTableRow extends StatelessWidget {
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
                                 color: AppTheme.muted,
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
+                                fontSize: 12.5,
                               ),
                             ),
                         ],
@@ -2926,28 +2956,17 @@ class _InvoiceTableRow extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         textAlign: TextAlign.right,
-                        style: const TextStyle(
-                          color: AppTheme.heading,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                        ),
+                        style: cellText,
                       ),
                       'room' => Text(
                         room,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: AppTheme.heading,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                        ),
+                        style: cellText,
                       ),
-                      'document' => Align(
-                        alignment: Alignment.centerLeft,
-                        child: tag(
-                          kDocumentLabels[document.documentType] ?? 'Bill',
-                          _documentTagColor(document.documentType),
-                        ),
+                      'document' => tag(
+                        kDocumentLabels[document.documentType] ?? 'Bill',
+                        _documentTagColor(document.documentType),
                       ),
                       // Only a receipt ever carries a balance still due — an
                       // issued invoice is itself the document that settles one.
@@ -2976,23 +2995,27 @@ class _InvoiceTableRow extends StatelessWidget {
                                         fontWeight: FontWeight.w700,
                                       ),
                                     )
-                                  : tag('Issued', AppTheme.vacant)),
+                                  : const Text(
+                                      'Issued',
+                                      maxLines: 1,
+                                      style: TextStyle(
+                                        color: AppTheme.vacant,
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    )),
                       'amount' => Text(
                         formatPrice(document.totalAmount),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         textAlign: TextAlign.right,
-                        style: const TextStyle(
-                          color: AppTheme.heading,
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                        ),
+                        style: cellText.copyWith(fontWeight: FontWeight.w700),
                       ),
                       _ => const SizedBox.shrink(),
                     },
-                  ),
                 ),
             ],
+          ),
           ),
         ),
       ),

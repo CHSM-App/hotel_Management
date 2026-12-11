@@ -1048,6 +1048,13 @@ class _TapeChartState extends ConsumerState<TapeChart>
     int? roomId,
     DateTime? checkIn,
   }) async {
+    // A past night can't be sold unless this property records past stays;
+    // the tile stays dimmed and the tap does nothing.
+    final canPast =
+        ref.read(authViewModelProvider).me?.lodge.canAddPastBookings ?? false;
+    if (checkIn != null && !canPast && checkIn.isBefore(earliestCheckIn())) {
+      return;
+    }
     final booked = await Navigator.of(context).push<bool>(
       FullWidthRoute(
         builder: (_) =>

@@ -298,6 +298,15 @@ const kFeatures = <Feature>[
     permission: 'billing.manage',
     group: 'Setup',
   ),
+  // Same web module (propertyProfile.js's 'whatsappSettings'); owner-only on
+  // the server (PATCH /me/settings).
+  Feature(
+    key: 'whatsappSettings',
+    title: 'WhatsApp Messages',
+    icon: Icons.chat_bubble_rounded,
+    permission: 'staff.manage',
+    group: 'Setup',
+  ),
   // Same web sidebar group (propertyProfile.js's 'Finance & Management'):
   // Asset inventory, Expenses, Other Income and Reports sit together under
   // one collapsible header rather than as four flat rows.

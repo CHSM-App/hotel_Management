@@ -53,7 +53,7 @@ test('the walk-in guard treats a number as proof, and a bare type as none', () =
   );
   assert.match(
     src,
-    /if \(parsed\.data\.idProofType && !primaryFile && !carriedIdProof && !parsed\.data\.idProofNumber\)/,
+    /if \(parsed\.data\.idProofType && !ids\.primary && !parsed\.data\.idProofNumber\)/,
     'the create guard no longer accepts an ID number in place of a document'
   );
   assert.match(

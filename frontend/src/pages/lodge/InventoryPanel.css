@@ -2699,3 +2699,68 @@
   border-color: var(--brand-ink);
   color: #fff;
 }
+
+/* Recipe dialog: a fixed, roomy height so the ingredient picker's list has
+   space to open inside the scrolling body instead of being clipped by it. */
+.inv-panel__modal--recipe {
+  max-width: 680px;
+  height: min(640px, 88vh);
+}
+
+.inv-panel__modal--recipe .modal-form {
+  height: 100%;
+}
+
+.inv-panel__modal--recipe .asset-suggest__list {
+  max-height: 280px;
+}
+
+.inv-recipe__labels {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+  padding: 0 2px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.inv-recipe__labels span:first-child {
+  flex: 1;
+}
+
+/* Lines up over the qty box + unit + remove button. */
+.inv-recipe__labels span:last-child {
+  width: 160px;
+}
+
+.inv-recipe__add {
+  width: 100%;
+  margin-top: 4px;
+  padding: 10px;
+  border: 1px dashed var(--field-border);
+  border-radius: 10px;
+  background: none;
+  font: inherit;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--brand);
+  cursor: pointer;
+}
+
+.inv-recipe__add:hover {
+  border-color: var(--brand);
+  background: var(--brand-wash);
+}
+
+@media (max-width: 640px) {
+  .inv-panel__modal--recipe {
+    height: 92vh;
+  }
+
+  .inv-recipe__labels {
+    display: none;
+  }
+}

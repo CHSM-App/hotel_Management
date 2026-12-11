@@ -13,6 +13,7 @@ import {
 } from './inventoryUnits';
 import './forms.css';
 import './InventoryPanel.css';
+import EmptyState from '../../components/EmptyState';
 
 // Same order the menu editor groups by, so a dish sits in the same place on
 // both screens.
@@ -160,7 +161,7 @@ function MaterialField({ value, groups, materialById, onChange }) {
   );
 }
 
-export default function RecipesPanel() {
+export default function RecipesPanel({ onOpenTab }) {
   const session = getSession();
   const [dishes, setDishes] = useState(() => readCache('/inventory/recipes'));
   const [materials, setMaterials] = useState(() => readCache('/inventory/materials'));
@@ -396,10 +397,20 @@ export default function RecipesPanel() {
 
   if (materials && materials.length === 0) {
     return (
-      <p className="inv-panel__hint">
-        Add what you buy on the <strong>Inventory</strong> tab first — rice, oil, paneer — then come back
-        here to say how much of each a dish takes.
-      </p>
+      <div className="dash-card">
+        <EmptyState
+          icon="🧾"
+          title="No raw materials yet"
+          actions={onOpenTab && (
+            <button type="button" className="btn-accent" onClick={() => onOpenTab('inventory')}>
+              Open Inventory
+            </button>
+          )}
+        >
+          Add what you buy on the Inventory tab first — rice, oil, paneer — then come back here to say
+          how much of each a dish takes.
+        </EmptyState>
+      </div>
     );
   }
 
@@ -443,7 +454,23 @@ export default function RecipesPanel() {
       </p>
 
       {grouped.length === 0 ? (
-        <p className="inv-panel__hint">No dish matches that.</p>
+        dishes.length === 0 ? (
+          <div className="dash-card">
+            <EmptyState
+              icon="🍽️"
+              title="No dishes to give recipes to"
+              actions={onOpenTab && (
+                <button type="button" className="btn-accent" onClick={() => onOpenTab('menu')}>
+                  Open Menu
+                </button>
+              )}
+            >
+              Add dishes on the Menu tab, then set what each one takes out of the store cupboard here.
+            </EmptyState>
+          </div>
+        ) : (
+          <p className="inv-panel__hint">No dish matches that.</p>
+        )
       ) : (
         grouped.map((group) => (
           <div key={group.categoryId} className="inv-section">
@@ -494,7 +521,7 @@ export default function RecipesPanel() {
       {editing && (
         <div className="glass-backdrop inv-panel__backdrop" onClick={() => !submitting && setEditing(null)}>
           <div
-            className="glass-panel inv-panel__modal inv-panel__modal--wide modal-form__panel"
+            className="glass-panel inv-panel__modal inv-panel__modal--wide inv-panel__modal--recipe modal-form__panel"
             role="dialog"
             aria-modal="true"
             aria-labelledby="recipeModalTitle"
@@ -576,6 +603,12 @@ export default function RecipesPanel() {
               )}
 
               <div className="inv-recipe">
+                {rows.length > 0 && (
+                  <div className="inv-recipe__labels" aria-hidden="true">
+                    <span>Ingredient</span>
+                    <span>Per serving</span>
+                  </div>
+                )}
                 {rows.map((row, index) => {
                   const material = materialById.get(row.materialId);
                   return (
@@ -629,7 +662,7 @@ export default function RecipesPanel() {
 
                 <button
                   type="button"
-                  className="inv-linkbtn"
+                  className="inv-recipe__add"
                   onClick={() => setRows((list) => [...list, emptyLine()])}
                 >
                   + Add an ingredient

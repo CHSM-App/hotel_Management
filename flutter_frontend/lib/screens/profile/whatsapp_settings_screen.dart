@@ -70,7 +70,6 @@ class _State extends ConsumerState<WhatsAppSettingsScreen> {
     final s = _settings;
     return Scaffold(
       backgroundColor: AppTheme.bg,
-      appBar: AppBar(title: const Text('WhatsApp messages')),
       body: SafeArea(
         child: s == null
             ? Center(

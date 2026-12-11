@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useSearchParams } from 'react-router-dom';
 import { apiGet, apiGetBlob, ApiError } from '../../lib/api';
 import { getSession } from '../../lib/auth';
@@ -12,6 +13,7 @@ import '../internal/LodgesDashboard.css';
 import './forms.css';
 import './InventoryPanel.css';
 import './GuestRegister.css';
+import './stayDetails.css';
 import PageLoader from '../../components/PageLoader';
 import OtaBadge from './OtaBadge';
 
@@ -206,6 +208,13 @@ export default function GuestRegister({ onOpenDraft, onBillStay }) {
   // The tape chart's Checked-in legend links here with range=today, so the
   // register opens on today's stays instead of the month-to-date default.
   const [initialParams] = useSearchParams();
+  // The ID proof being viewed, shown in a modal rather than a new tab.
+  const [idPreview, setIdPreview] = useState(null);
+  const closeIdPreview = () =>
+    setIdPreview((p) => {
+      if (p) URL.revokeObjectURL(p.url);
+      return null;
+    });
   const [opensOnToday] = useState(() => initialParams.get('range') === 'today');
   const [fromDate, setFromDate] = useState(opensOnToday ? todayIso() : startOfMonthIso());
   const [toDate, setToDate] = useState(todayIso());
@@ -600,6 +609,32 @@ export default function GuestRegister({ onOpenDraft, onBillStay }) {
 
   return (
     <div className="guest-register">
+      {/* Same ID-proof modal as the booking form's "View" (Bookings.jsx). */}
+      {idPreview &&
+        createPortal(
+          <div
+            className="glass-backdrop"
+            style={{ position: 'fixed', inset: 0, zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}
+            onClick={closeIdPreview}
+          >
+            <div className="glass-panel idp" role="dialog" aria-modal="true" aria-label="ID proof" onClick={(e) => e.stopPropagation()}>
+              <div className="idp__head">
+                <span className="idp__avatar" aria-hidden="true">ID</span>
+                <div className="idp__identity"><h3>ID proof</h3></div>
+                <a className="idp__btn" href={idPreview.url} download="id-proof">Download</a>
+                <button type="button" className="idp__close" onClick={closeIdPreview} aria-label="Close" title="Close">×</button>
+              </div>
+              <div className="idp__body">
+                {idPreview.isPdf ? (
+                  <iframe className="idp__frame" src={idPreview.url} title="ID proof" />
+                ) : (
+                  <img src={idPreview.url} alt="ID proof" style={{ maxWidth: '100%', maxHeight: '100%', margin: 'auto', objectFit: 'contain' }} />
+                )}
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
       {/* One control bar: the range on the left, what's being looked for on the
           right, and the status cut underneath — the three things a register is
           narrowed by, in the order they're reached for. */}
@@ -1067,9 +1102,8 @@ export default function GuestRegister({ onOpenDraft, onBillStay }) {
                                 // The row behind opens the stay.
                                 e.stopPropagation();
                                 try {
-                                  const url = URL.createObjectURL(await apiGetBlob(`/bookings/${b.id}/id-proof`, { token }));
-                                  window.open(url, '_blank', 'noopener');
-                                  setTimeout(() => URL.revokeObjectURL(url), 60000);
+                                  const file = await apiGetBlob(`/bookings/${b.id}/id-proof`, { token });
+                                  setIdPreview({ url: URL.createObjectURL(file), isPdf: file.type === 'application/pdf' });
                                 } catch (err) {
                                   window.alert(err instanceof ApiError ? err.message : 'Could not open the ID proof.');
                                 }

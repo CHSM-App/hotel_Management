@@ -47,7 +47,7 @@ export default function FoodSetup({ lodge, onLodgeChange }) {
       </div>
 
       {activeTab === 'menu' && <MenuPanel />}
-      {activeTab === 'recipes' && <RecipesPanel />}
+      {activeTab === 'recipes' && <RecipesPanel onOpenTab={setTab} />}
       {activeTab === 'inventory' && <InventoryPanel />}
       {activeTab === 'tables' && <TablesPanel />}
       {activeTab === 'qr' && <QrCodesPanel lodge={lodge} />}

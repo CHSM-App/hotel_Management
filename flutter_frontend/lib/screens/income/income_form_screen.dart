@@ -1,4 +1,5 @@
 import 'dart:io';
+import '../food/menu_panel.dart' show showDishPhoto;
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart' as dio;
@@ -581,9 +582,12 @@ class _IncomeFormScreenState extends ConsumerState<IncomeFormScreen> {
                     Row(
                       children: [
                         if (_receiptPhoto != null)
-                          ClipRRect(
+                          GestureDetector(
+                            onTap: () => showDishPhoto(context, 'Receipt', FileImage(File(_receiptPhoto!.path))),
+                            child: ClipRRect(
                             borderRadius: BorderRadius.circular(AppTheme.rSmall),
                             child: Image.file(File(_receiptPhoto!.path), width: 56, height: 56, fit: BoxFit.cover),
+                          ),
                           )
                         else if (_isEdit && widget.income!.hasReceiptDocument)
                           Container(

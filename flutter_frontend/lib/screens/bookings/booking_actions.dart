@@ -50,7 +50,8 @@ class BookingActions {
       case 'CANCELLED':
         return 'Cancelled';
       default:
-        return 'Booked';
+        // Matches the web's STAY_STATUS_CHIP_LABEL: not arrived yet = reserved.
+        return 'Reserved';
     }
   }
 

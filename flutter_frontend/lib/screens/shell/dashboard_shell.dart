@@ -8,6 +8,7 @@ import '../../core/constant.dart';
 import '../../core/offline/offline_controllers.dart';
 import '../../core/offline/outbox_status.dart';
 import '../../domain/models/me.dart';
+import '../../core/push/push_service.dart';
 import '../../presentation/providers/network_provider.dart';
 import '../../presentation/providers/usecase_provider.dart';
 import '../../presentation/providers/view_model_provider.dart';
@@ -36,6 +37,7 @@ import '../income/income_screen.dart';
 import '../laundry/laundry_screen.dart';
 import '../placeholder_screen.dart';
 import '../profile/profile_screen.dart';
+import '../profile/whatsapp_settings_screen.dart';
 import '../reports/report_links.dart';
 import '../reports/reports_screen.dart';
 import '../rooms/rooms_rates_screen.dart';
@@ -117,8 +119,16 @@ class _DashboardShellState extends ConsumerState<DashboardShell> {
   // housekeeping badge's timer above is, right after `me` first loads.
   bool _staffAlertsStarted = false;
 
+  void _openPushed() {
+    final route = PushService.opened.value;
+    if (route == null) return;
+    PushService.opened.value = null;
+    _select(route);
+  }
+
   @override
   void dispose() {
+    PushService.opened.removeListener(_openPushed);
     _headerActions.dispose();
     _issueCountTimer?.cancel();
     _onlineTimer?.cancel();
@@ -128,6 +138,8 @@ class _DashboardShellState extends ConsumerState<DashboardShell> {
   @override
   void initState() {
     super.initState();
+    PushService.opened.addListener(_openPushed);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _openPushed());
     // Never synchronously in initState — the provider is not ready to be
     // written to during the first build.
     Future.microtask(() => ref.read(authViewModelProvider.notifier).loadMe());
@@ -680,6 +692,8 @@ class _DashboardShellState extends ConsumerState<DashboardShell> {
         return const StaffRolesScreen();
       case 'billNumbering':
         return const NumberingScreen();
+      case 'whatsappSettings':
+        return const WhatsAppSettingsScreen();
       default:
         // Every other section is deliberately still a stub — see the file.
         return PlaceholderScreen(feature: active);

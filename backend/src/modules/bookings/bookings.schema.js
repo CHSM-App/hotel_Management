@@ -82,6 +82,9 @@ const bookingGuestSchema = z.object({
   idProofType: z.enum(ID_PROOF_TYPES).optional(),
   idProofNumber: idProofNumberField(),
   isChild: z.boolean().optional().default(false),
+  // A returning guest picked from the suggestions: the stay to copy their ID
+  // document from when no new one is uploaded (resolveIdProofs).
+  idProofFromBookingId: z.coerce.number().int().positive().optional(),
 });
 
 // An extra the guest took, and how many of it: the lodge prices one extra bed

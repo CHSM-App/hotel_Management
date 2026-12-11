@@ -62,6 +62,10 @@ class GuestDraft {
   /// A document is already stored against this row (set when editing).
   bool hasDocument;
 
+  /// A returning guest picked off the suggestions: the past stay the server
+  /// copies their ID document from on save, unless a new photo is attached.
+  int? fromBookingId;
+
   GuestDraft({
     this.id,
     this.name = '',
@@ -71,6 +75,7 @@ class GuestDraft {
     this.isChild = false,
     this.idProofFile,
     this.hasDocument = false,
+    this.fromBookingId,
   });
 
   bool get isEmpty => name.trim().isEmpty;
@@ -86,6 +91,8 @@ class GuestDraft {
     if (idProofType != null) 'idProofType': idProofType,
     if (idProofNumber.trim().isNotEmpty) 'idProofNumber': idProofNumber.trim(),
     'isChild': isChild,
+    if (idProofFile == null && fromBookingId != null)
+      'idProofFromBookingId': fromBookingId,
   };
 }
 

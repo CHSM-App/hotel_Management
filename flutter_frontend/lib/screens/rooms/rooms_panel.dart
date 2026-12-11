@@ -74,9 +74,22 @@ class _RoomsPanelState extends ConsumerState<RoomsPanel> {
                   if (noCategories)
                     Padding(
                       padding: const EdgeInsets.only(bottom: AppTheme.s12),
-                      child: Text(
-                        'Set up the price chart before adding rooms.',
-                        style: Theme.of(context).textTheme.bodySmall,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AppTheme.s16,
+                          vertical: AppTheme.s12,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppTheme.warningWash,
+                          borderRadius: BorderRadius.circular(AppTheme.rSmall),
+                          border: Border.all(
+                            color: AppTheme.warningInk.withValues(alpha: 0.25),
+                          ),
+                        ),
+                        child: const Text(
+                          'Please set up the price chart before adding rooms.',
+                          style: TextStyle(color: AppTheme.heading, fontSize: 14),
+                        ),
                       ),
                     ),
                   Container(

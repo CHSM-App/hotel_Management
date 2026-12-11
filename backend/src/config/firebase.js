@@ -12,10 +12,9 @@ function getMessaging() {
   const raw = process.env.FIREBASE_SERVICE_ACCOUNT?.trim();
   if (!raw) return messaging;
   try {
-    const admin = require('firebase-admin');
+    const { initializeApp, cert } = require('firebase-admin/app');
     const json = raw.startsWith('{') ? raw : fs.readFileSync(raw, 'utf8');
-    admin.initializeApp({ credential: admin.credential.cert(JSON.parse(json)) });
-    messaging = admin.messaging();
+    messaging = require('firebase-admin/messaging').getMessaging(initializeApp({ credential: cert(JSON.parse(json)) }));
   } catch (err) {
     logger.error({ err }, 'firebase init failed — push notifications disabled');
   }

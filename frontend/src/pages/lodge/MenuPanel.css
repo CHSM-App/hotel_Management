@@ -1603,3 +1603,24 @@ option.menu-section-add {
   color: var(--brand);
   font-weight: 700;
 }
+
+/* Menu sections: always one row, scrolled sideways (the shared strip wraps on
+   desktop). Thin visible scrollbar so mouse users can see there's more. */
+.menu-panel__sticky .tabstrip {
+  position: relative; /* offsetLeft for the keep-active-tab-in-view scroll */
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  scrollbar-width: thin;
+}
+.menu-panel__sticky .tabstrip::-webkit-scrollbar {
+  display: block;
+  height: 6px;
+}
+.menu-panel__sticky .tabstrip::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 999px;
+}
+.menu-panel__sticky .tabstrip__tab {
+  scroll-snap-align: start;
+}

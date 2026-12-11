@@ -527,12 +527,11 @@
   white-space: nowrap;
 }
 
-/* Capped in height so a category's calendar scrolls in both directions inside
-   its own box: that is what lets its date header stay pinned while a large
-   category is scrolled through a whole month. */
+/* Every room of a category is listed in full — no height cap, so the card
+   never scrolls up and down inside itself; only the dates scroll sideways. */
 .tape-chart-scroll {
-  overflow: auto;
-  max-height: 58vh;
+  overflow-x: auto;
+  overflow-y: hidden;
   /* The scrolling area stops short of the card's edge, so there is always a
      gutter there — not only once the chart has been scrolled to its end. A
      trailing column inside the grid could not do this: it sits at the far end
@@ -1361,9 +1360,6 @@
     font-size: 11.5px;
   }
 
-  .tape-chart-scroll {
-    max-height: 62vh;
-  }
 }
 
 /* ---------------------------------------------------------------------------

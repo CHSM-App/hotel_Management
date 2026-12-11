@@ -1799,6 +1799,7 @@ class BookingViewModel extends StateNotifier<BookingState> {
     String? idProofType,
     String? idProofNumber,
     XFile? idProofFile,
+    int? idProofFromBookingId,
     List<GuestDraft> guests = const [],
     List<VehicleDraft> vehicles = const [],
     List<PaymentDraft> advanceLines = const [],
@@ -1855,6 +1856,10 @@ class BookingViewModel extends StateNotifier<BookingState> {
         if (idProofType != null) 'idProofType': idProofType,
         if (idProofNumber != null && idProofNumber.trim().isNotEmpty)
           'idProofNumber': idProofNumber.trim(),
+        // A returning guest with no new photo: the server copies their ID
+        // document from this past stay, same as the web form.
+        if (idProofFile == null && idProofFromBookingId != null)
+          'idProofFromBookingId': '$idProofFromBookingId',
         // The array parts of this multipart body ride as JSON strings, which is
         // how the controller parses them.
         'guests': _jsonList(guests.map((g) => g.toJson())),

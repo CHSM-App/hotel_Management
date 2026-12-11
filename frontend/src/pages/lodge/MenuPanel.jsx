@@ -9,6 +9,7 @@ import {
   useTransform,
 } from 'framer-motion';
 import PageLoader from '../../components/PageLoader';
+import EmptyState from '../../components/EmptyState';
 import {
   apiGet,
   apiPost,
@@ -1165,13 +1166,22 @@ export default function MenuPanel() {
 
       {!error && sections && sections.length === 0 && (
         <div className="dash-card">
-          <div className="dash-state">
-            No menu yet. Add a section like “Thali” or “Tandoor” — or go straight to
-            <button type="button" className="menu-linkbtn" onClick={() => openItemForm(null)}>
-              adding a dish
-            </button>
-            and pick the section it belongs to there.
-          </div>
+          <EmptyState
+            icon="🍽️"
+            title="No menu yet"
+            actions={
+              <>
+                <button type="button" className="btn-secondary" onClick={() => openSectionForm(null)}>
+                  + Section
+                </button>
+                <button type="button" className="btn-accent" onClick={() => openItemForm(null)}>
+                  + Add item
+                </button>
+              </>
+            }
+          >
+            Start with a section like “Thali” or “Tandoor”, or import your whole menu from Excel.
+          </EmptyState>
         </div>
       )}
 

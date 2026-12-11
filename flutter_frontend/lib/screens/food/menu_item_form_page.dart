@@ -12,7 +12,7 @@ import '../../widgets/neu.dart';
 import '../../widgets/photo_source_sheet.dart';
 import '../rooms/room_form_pieces.dart';
 import '../theme.dart';
-import 'menu_panel.dart' show showDishPhoto, showSectionForm;
+import 'menu_panel.dart' show showSectionForm;
 
 // The section dropdown's last row — not a section id, opens the New section dialog.
 const _kAddSection = 'add-section';
@@ -378,26 +378,16 @@ class _MenuItemFormPageState extends ConsumerState<MenuItemFormPage> {
       runSpacing: AppTheme.s8,
       children: [
         if (preview != null)
-          // Tap to view large; the thumb's own × still removes it.
-          MouseRegion(
-            cursor: SystemMouseCursors.zoomIn,
-            child: GestureDetector(
-              onTap: () => showDishPhoto(
-                context,
-                _name.text.trim().isEmpty ? 'Dish photo' : _name.text.trim(),
-                preview!,
-              ),
-              child: PhotoThumb(
-                imageProvider: preview,
-                onRemove: () => setState(() {
-                  if (_newPhoto != null) {
-                    _newPhoto = null;
-                  } else {
-                    _removeImage = true;
-                  }
-                }),
-              ),
-            ),
+          PhotoThumb(
+            imageProvider: preview,
+            title: _name.text.trim().isEmpty ? 'Dish photo' : _name.text.trim(),
+            onRemove: () => setState(() {
+              if (_newPhoto != null) {
+                _newPhoto = null;
+              } else {
+                _removeImage = true;
+              }
+            }),
           )
         else
           AddPhotoTile(onTap: _pickPhoto),

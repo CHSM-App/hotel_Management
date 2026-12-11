@@ -1,4 +1,5 @@
 import 'dart:io';
+import '../food/menu_panel.dart' show showDishPhoto;
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart' as dio;
@@ -718,9 +719,12 @@ class _ReceiptPicker extends StatelessWidget {
         child: Row(
           children: [
             if (billPhoto != null)
-              ClipRRect(
+              GestureDetector(
+                onTap: () => showDishPhoto(context, 'Bill', FileImage(File(billPhoto!.path))),
+                child: ClipRRect(
                 borderRadius: BorderRadius.circular(AppTheme.rSmall),
                 child: Image.file(File(billPhoto!.path), width: 44, height: 44, fit: BoxFit.cover),
+              ),
               )
             else
               Container(

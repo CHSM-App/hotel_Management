@@ -10,6 +10,7 @@ import './forms.css';
 import './InventoryPanel.css';
 import PageLoader from '../../components/PageLoader';
 import ItemStockPanel from './ItemStockPanel';
+import EmptyState from '../../components/EmptyState';
 
 // OTHER rather than a guess. A material filed under the wrong heading is worse
 // than one visibly waiting to be filed — the second sorts to the bottom where
@@ -454,11 +455,24 @@ function RawMaterialsPanel() {
       )}
 
       {visible.length === 0 ? (
-        <p className="inv-panel__hint">
-          {materials.length === 0
-            ? 'Nothing in the store cupboard yet. Add the things you buy — rice, oil, paneer — then set what each dish takes out of them on the Recipes tab.'
-            : 'No material matches that.'}
-        </p>
+        materials.length === 0 ? (
+          <div className="dash-card">
+            <EmptyState
+              icon="📦"
+              title="Nothing in the store cupboard yet"
+              actions={
+                <button type="button" className="btn-accent" onClick={() => openForm(null)}>
+                  + Add material
+                </button>
+              }
+            >
+              Add the things you buy — rice, oil, paneer — then set what each dish takes out of them on
+              the Recipes tab.
+            </EmptyState>
+          </div>
+        ) : (
+          <p className="inv-panel__hint">No material matches that.</p>
+        )
       ) : (
         groups.map((group) => (
         <div key={group.key} className="inv-section">

@@ -14,6 +14,7 @@ import { MenuCardPage, Scaled } from './MenuCardPages';
 import { useMenuCardPages } from './useMenuCard';
 import { buildMenuCardPdf, imageToDataUrl, saveBlob } from './menuCardPdf';
 import './MenuCardDesigner.css';
+import EmptyState from '../../../components/EmptyState';
 
 const STORE_KEY = (lodge) => `atithya.menucard.v1.${lodge?.id ?? lodge?.slug ?? 'lodge'}`;
 
@@ -244,9 +245,13 @@ function Customizer({ cfg, setCfg, allCats, hotel, imgs, heroImgs, onGoToMenu })
         <div className="mcd-stage">
           {printable === 0 ? (
             <div className="mcd-empty">
-              <h3>Nothing to print yet</h3>
-              <p>Every dish is hidden or marked out. Turn some back on, or add dishes to the menu.</p>
-              <button type="button" className="mcd-btn mcd-btn--primary" onClick={onGoToMenu}>Open Menu</button>
+              <EmptyState
+                icon="🖨️"
+                title="Nothing to print yet"
+                actions={<button type="button" className="mcd-btn mcd-btn--primary" onClick={onGoToMenu}>Open Menu</button>}
+              >
+                Every dish is hidden or marked out. Turn some back on, or add dishes to the menu.
+              </EmptyState>
             </div>
           ) : !pages ? (
             <div className="mcd-laying"><PageLoader inline label="Laying out your menu card…" /></div>
@@ -368,11 +373,15 @@ export default function MenuCardDesigner({ lodge, onGoToMenu }) {
   if (!hasItems) {
     return (
       <div className="mcd-empty">
-        <h3>Your menu has no dishes yet</h3>
-        <p>Add dishes to your menu, then come back to design and download your menu card.</p>
-        {onGoToMenu && (
-          <button type="button" className="mcd-btn mcd-btn--primary" onClick={onGoToMenu}>Open Menu</button>
-        )}
+        <EmptyState
+          icon="📜"
+          title="Your menu has no dishes yet"
+          actions={onGoToMenu && (
+            <button type="button" className="mcd-btn mcd-btn--primary" onClick={onGoToMenu}>Open Menu</button>
+          )}
+        >
+          Add dishes to your menu, then come back to design and download your menu card.
+        </EmptyState>
       </div>
     );
   }

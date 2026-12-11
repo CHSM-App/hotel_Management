@@ -5,6 +5,7 @@ import '../../domain/models/category.dart';
 import '../../domain/models/room.dart';
 import '../../widgets/format.dart';
 import '../../widgets/neu.dart';
+import '../food/menu_panel.dart' show showDishPhoto;
 import '../theme.dart';
 
 /// Shared building blocks for the two room forms — the edit sheet and the
@@ -19,11 +20,18 @@ const bedSizeLabel = {
   'KING': 'King',
 };
 const bathroomTypes = ['ATTACHED', 'COMMON'];
-const bathroomLabel = {'ATTACHED': 'Attached bathroom', 'COMMON': 'Common bathroom'};
+const bathroomLabel = {
+  'ATTACHED': 'Attached bathroom',
+  'COMMON': 'Common bathroom',
+};
 const maxRoomImages = 6;
 
 const dormitoryGenders = ['MALE', 'FEMALE', 'BOTH'];
-const dormitoryGenderLabel = {'MALE': 'Male', 'FEMALE': 'Female', 'BOTH': 'Both'};
+const dormitoryGenderLabel = {
+  'MALE': 'Male',
+  'FEMALE': 'Female',
+  'BOTH': 'Both',
+};
 const dormitoryAcOptions = ['AC', 'NON_AC'];
 const dormitoryAcLabel = {'AC': 'AC', 'NON_AC': 'Non-AC'};
 
@@ -32,7 +40,7 @@ class BedDraft {
   int count;
   final TextEditingController countController;
   BedDraft({this.size = '', this.count = 1})
-      : countController = TextEditingController(text: '$count');
+    : countController = TextEditingController(text: '$count');
 }
 
 // ── Section framing ─────────────────────────────────────────────────────────
@@ -52,7 +60,13 @@ class SectionLabel extends StatelessWidget {
   /// [icon] is given for this step; [icon] takes the badge over when it is.
   final int? number;
 
-  const SectionLabel(this.title, {super.key, this.trailing, this.icon, this.number});
+  const SectionLabel(
+    this.title, {
+    super.key,
+    this.trailing,
+    this.icon,
+    this.number,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -136,11 +150,17 @@ class RequiredLabel extends StatelessWidget {
     return Text.rich(
       TextSpan(
         text: label,
-        style: Theme.of(context).textTheme.bodySmall?.copyWith(color: AppTheme.heading, fontWeight: FontWeight.w700),
+        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+          color: AppTheme.heading,
+          fontWeight: FontWeight.w700,
+        ),
         children: const [
           TextSpan(
             text: ' *',
-            style: TextStyle(color: AppTheme.danger, fontWeight: FontWeight.w700),
+            style: TextStyle(
+              color: AppTheme.danger,
+              fontWeight: FontWeight.w700,
+            ),
           ),
         ],
       ),
@@ -185,15 +205,22 @@ class ModeToggle extends StatelessWidget {
                 onTap: () => onSelect(entry.key),
                 child: Container(
                   alignment: expanded ? Alignment.center : null,
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
                   decoration: BoxDecoration(
-                    color: entry.key == selected ? AppTheme.accent : Colors.transparent,
+                    color: entry.key == selected
+                        ? AppTheme.accent
+                        : Colors.transparent,
                     borderRadius: BorderRadius.circular(999),
                   ),
                   child: Text(
                     entry.value,
                     style: TextStyle(
-                      color: entry.key == selected ? Colors.white : AppTheme.text,
+                      color: entry.key == selected
+                          ? Colors.white
+                          : AppTheme.text,
                       fontSize: 13,
                       fontWeight: FontWeight.w600,
                     ),
@@ -250,7 +277,10 @@ class OptionDropdown extends StatelessWidget {
       // the same flat grey well as an empty one.
       focused: selected != null,
       radius: AppTheme.rMedium,
-      padding: const EdgeInsets.symmetric(horizontal: AppTheme.s12, vertical: 4),
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppTheme.s12,
+        vertical: 4,
+      ),
       child: Theme(
         // The framework paints the open menu's selected row with
         // Theme.focusColor — an accent tint here instead of Material's
@@ -276,7 +306,10 @@ class OptionDropdown extends StatelessWidget {
             // matches a dense NeuField's height instead of standing taller
             // than the field right beside it.
             itemHeight: null,
-            hint: Text(hint, style: const TextStyle(color: AppTheme.muted, fontSize: 13)),
+            hint: Text(
+              hint,
+              style: const TextStyle(color: AppTheme.muted, fontSize: 13),
+            ),
             // A small tinted circle around the chevron rather than a bare
             // grey arrow — the same touch of colour the date pills and
             // "add another" buttons carry, so a plain picker doesn't read
@@ -286,8 +319,15 @@ class OptionDropdown extends StatelessWidget {
               height: 22,
               margin: const EdgeInsets.only(left: 4),
               alignment: Alignment.center,
-              decoration: BoxDecoration(color: AppTheme.accent.withValues(alpha: 0.12), shape: BoxShape.circle),
-              child: const Icon(Icons.keyboard_arrow_down_rounded, color: AppTheme.accent, size: 16),
+              decoration: BoxDecoration(
+                color: AppTheme.accent.withValues(alpha: 0.12),
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(
+                Icons.keyboard_arrow_down_rounded,
+                color: AppTheme.accent,
+                size: 16,
+              ),
             ),
             // Without this, the framework reuses each `items` entry's own
             // widget for the closed box too — the picked option's purple
@@ -311,7 +351,11 @@ class OptionDropdown extends StatelessWidget {
                           labels[v] ?? v,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(color: AppTheme.heading, fontSize: 14, fontWeight: FontWeight.w700),
+                          style: const TextStyle(
+                            color: AppTheme.heading,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                       ),
                     ],
@@ -330,11 +374,18 @@ class OptionDropdown extends StatelessWidget {
                   child: Container(
                     width: double.infinity,
                     margin: const EdgeInsets.symmetric(vertical: 3),
-                    padding: const EdgeInsets.symmetric(horizontal: AppTheme.s8, vertical: 9),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppTheme.s8,
+                      vertical: 9,
+                    ),
                     decoration: BoxDecoration(
-                      color: v == selected ? AppTheme.sidebarBrandWash : Colors.transparent,
+                      color: v == selected
+                          ? AppTheme.sidebarBrandWash
+                          : Colors.transparent,
                       borderRadius: BorderRadius.circular(AppTheme.rMedium),
-                      border: v == selected ? Border.all(color: AppTheme.sidebarBrandWashEdge) : null,
+                      border: v == selected
+                          ? Border.all(color: AppTheme.sidebarBrandWashEdge)
+                          : null,
                     ),
                     child: Row(
                       children: [
@@ -344,13 +395,17 @@ class OptionDropdown extends StatelessWidget {
                             height: 26,
                             alignment: Alignment.center,
                             decoration: BoxDecoration(
-                              color: v == selected ? AppTheme.sidebarBrandInk : AppTheme.bg,
+                              color: v == selected
+                                  ? AppTheme.sidebarBrandInk
+                                  : AppTheme.bg,
                               shape: BoxShape.circle,
                             ),
                             child: Icon(
                               itemIcon,
                               size: 13,
-                              color: v == selected ? Colors.white : AppTheme.muted,
+                              color: v == selected
+                                  ? Colors.white
+                                  : AppTheme.muted,
                             ),
                           ),
                           const SizedBox(width: AppTheme.s8),
@@ -360,15 +415,24 @@ class OptionDropdown extends StatelessWidget {
                             labels[v] ?? v,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                              color: v == selected ? AppTheme.sidebarBrandInk : AppTheme.text,
-                              fontWeight: v == selected ? FontWeight.w700 : FontWeight.w400,
-                            ),
+                            style: Theme.of(context).textTheme.titleSmall
+                                ?.copyWith(
+                                  color: v == selected
+                                      ? AppTheme.sidebarBrandInk
+                                      : AppTheme.text,
+                                  fontWeight: v == selected
+                                      ? FontWeight.w700
+                                      : FontWeight.w400,
+                                ),
                           ),
                         ),
                         if (v == selected) ...[
                           const SizedBox(width: AppTheme.s4),
-                          const Icon(Icons.check_rounded, color: AppTheme.sidebarBrandInk, size: 17),
+                          const Icon(
+                            Icons.check_rounded,
+                            color: AppTheme.sidebarBrandInk,
+                            size: 17,
+                          ),
                         ],
                       ],
                     ),
@@ -402,7 +466,12 @@ class ToggleGroup extends StatelessWidget {
   final String selected;
   final ValueChanged<String> onSelect;
 
-  const ToggleGroup({super.key, required this.options, required this.selected, required this.onSelect});
+  const ToggleGroup({
+    super.key,
+    required this.options,
+    required this.selected,
+    required this.onSelect,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -416,7 +485,8 @@ class ToggleGroup extends StatelessWidget {
               onTap: () => onSelect(entry.key),
             ),
           ),
-          if (entry.key != options.keys.last) const SizedBox(width: AppTheme.s8),
+          if (entry.key != options.keys.last)
+            const SizedBox(width: AppTheme.s8),
         ],
       ],
     );
@@ -433,7 +503,11 @@ class _ToggleSegment extends StatelessWidget {
   final bool selected;
   final VoidCallback onTap;
 
-  const _ToggleSegment({required this.label, required this.selected, required this.onTap});
+  const _ToggleSegment({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -452,7 +526,9 @@ class _ToggleSegment extends StatelessWidget {
               : null,
           color: selected ? null : AppTheme.bg,
           borderRadius: BorderRadius.circular(AppTheme.rSmall),
-          border: Border.all(color: selected ? Colors.transparent : AppTheme.border),
+          border: Border.all(
+            color: selected ? Colors.transparent : AppTheme.border,
+          ),
           boxShadow: selected
               ? const [
                   BoxShadow(
@@ -503,7 +579,10 @@ class FieldLabel extends StatelessWidget {
         const SizedBox(width: AppTheme.s8),
         Text(
           text,
-          style: Theme.of(context).textTheme.bodySmall?.copyWith(color: AppTheme.heading, fontWeight: FontWeight.w700),
+          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+            color: AppTheme.heading,
+            fontWeight: FontWeight.w700,
+          ),
         ),
       ],
     );
@@ -518,13 +597,20 @@ class CategoryPicker extends StatelessWidget {
   final int? selectedId;
   final ValueChanged<int> onSelect;
 
-  const CategoryPicker({super.key, required this.categories, required this.selectedId, required this.onSelect});
+  const CategoryPicker({
+    super.key,
+    required this.categories,
+    required this.selectedId,
+    required this.onSelect,
+  });
 
   @override
   Widget build(BuildContext context) {
     return Column(
       children: [
-        for (final c in categories.where((c) => c.isActive || c.id == selectedId))
+        for (final c in categories.where(
+          (c) => c.isActive || c.id == selectedId,
+        ))
           Padding(
             padding: const EdgeInsets.only(bottom: AppTheme.s8),
             child: CategoryCard(
@@ -560,10 +646,15 @@ class CategoryDropdown extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final options = categories.where((c) => c.isActive || c.id == selectedId).toList();
+    final options = categories
+        .where((c) => c.isActive || c.id == selectedId)
+        .toList();
     return NeuPressed(
       hasError: hasError,
-      padding: const EdgeInsets.symmetric(horizontal: AppTheme.s12, vertical: 6),
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppTheme.s12,
+        vertical: 6,
+      ),
       child: Theme(
         data: Theme.of(context).copyWith(
           focusColor: AppTheme.accent.withValues(alpha: 0.1),
@@ -583,7 +674,10 @@ class CategoryDropdown extends StatelessWidget {
               'Choose a category',
               style: TextStyle(color: AppTheme.muted, fontSize: 14),
             ),
-            icon: const Icon(Icons.keyboard_arrow_down_rounded, color: AppTheme.muted),
+            icon: const Icon(
+              Icons.keyboard_arrow_down_rounded,
+              color: AppTheme.muted,
+            ),
             items: [
               for (final c in options)
                 DropdownMenuItem<int>(
@@ -594,14 +688,23 @@ class CategoryDropdown extends StatelessWidget {
                         child: Text(
                           '${c.name} · ${formatPrice(c.basePrice)}/night',
                           overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                            color: c.id == selectedId ? AppTheme.accent : AppTheme.text,
-                            fontWeight: c.id == selectedId ? FontWeight.w700 : FontWeight.w400,
-                          ),
+                          style: Theme.of(context).textTheme.titleSmall
+                              ?.copyWith(
+                                color: c.id == selectedId
+                                    ? AppTheme.accent
+                                    : AppTheme.text,
+                                fontWeight: c.id == selectedId
+                                    ? FontWeight.w700
+                                    : FontWeight.w400,
+                              ),
                         ),
                       ),
                       if (c.id == selectedId)
-                        const Icon(Icons.check_rounded, color: AppTheme.accent, size: 16),
+                        const Icon(
+                          Icons.check_rounded,
+                          color: AppTheme.accent,
+                          size: 16,
+                        ),
                     ],
                   ),
                 ),
@@ -621,7 +724,12 @@ class CategoryCard extends StatelessWidget {
   final bool selected;
   final VoidCallback onTap;
 
-  const CategoryCard({super.key, required this.category, required this.selected, required this.onTap});
+  const CategoryCard({
+    super.key,
+    required this.category,
+    required this.selected,
+    required this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -630,7 +738,10 @@ class CategoryCard extends StatelessWidget {
       child: NeuCard(
         radius: AppTheme.rSmall,
         shadow: selected ? AppTheme.extruded : AppTheme.subtle,
-        padding: const EdgeInsets.symmetric(horizontal: AppTheme.s12, vertical: AppTheme.s12),
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppTheme.s12,
+          vertical: AppTheme.s12,
+        ),
         child: Row(
           children: [
             Container(
@@ -662,7 +773,11 @@ class CategoryCard extends StatelessWidget {
             ),
             if (selected) ...[
               const SizedBox(width: AppTheme.s8),
-              const Icon(Icons.check_circle_rounded, color: AppTheme.accent, size: 18),
+              const Icon(
+                Icons.check_circle_rounded,
+                color: AppTheme.accent,
+                size: 18,
+              ),
             ],
           ],
         ),
@@ -676,7 +791,12 @@ class RoomChoiceChip extends StatelessWidget {
   final bool selected;
   final VoidCallback onTap;
 
-  const RoomChoiceChip({super.key, required this.label, required this.selected, required this.onTap});
+  const RoomChoiceChip({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -693,13 +813,19 @@ class RoomChoiceChip extends StatelessWidget {
       child: selected
           ? NeuPressed(
               radius: 999,
-              padding: const EdgeInsets.symmetric(horizontal: AppTheme.s16, vertical: AppTheme.s8),
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppTheme.s16,
+                vertical: AppTheme.s8,
+              ),
               child: text,
             )
           : NeuCard(
               radius: 999,
               shadow: AppTheme.subtle,
-              padding: const EdgeInsets.symmetric(horizontal: AppTheme.s16, vertical: AppTheme.s8),
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppTheme.s16,
+                vertical: AppTheme.s8,
+              ),
               child: text,
             ),
     );
@@ -726,7 +852,11 @@ class AddPhotoTile extends StatelessWidget {
           borderRadius: BorderRadius.circular(AppTheme.rSmall),
           border: Border.all(color: AppTheme.accent.withValues(alpha: 0.4)),
         ),
-        child: const Icon(Icons.add_a_photo_outlined, color: AppTheme.accent, size: 22),
+        child: const Icon(
+          Icons.add_a_photo_outlined,
+          color: AppTheme.accent,
+          size: 22,
+        ),
       ),
     );
   }
@@ -735,27 +865,40 @@ class AddPhotoTile extends StatelessWidget {
 class PhotoThumb extends StatelessWidget {
   final ImageProvider imageProvider;
   final VoidCallback onRemove;
+  final String title;
 
-  const PhotoThumb({super.key, required this.imageProvider, required this.onRemove});
+  const PhotoThumb({
+    super.key,
+    required this.imageProvider,
+    required this.onRemove,
+    this.title = 'Photo',
+  });
 
   @override
   Widget build(BuildContext context) {
     return Stack(
       children: [
-        ClipRRect(
-          borderRadius: BorderRadius.circular(AppTheme.rSmall),
-          child: Image(
-            image: imageProvider,
-            width: 72,
-            height: 72,
-            fit: BoxFit.cover,
-            // A missing or unreachable file (e.g. a 404) otherwise paints its
-            // raw exception text, which overflows the tile.
-            errorBuilder: (_, _, _) => Container(
+        GestureDetector(
+          onTap: () => showDishPhoto(context, title, imageProvider),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(AppTheme.rSmall),
+            child: Image(
+              image: imageProvider,
               width: 72,
               height: 72,
-              color: AppTheme.bg,
-              child: const Icon(Icons.broken_image_outlined, color: AppTheme.muted, size: 22),
+              fit: BoxFit.cover,
+              // A missing or unreachable file (e.g. a 404) otherwise paints its
+              // raw exception text, which overflows the tile.
+              errorBuilder: (_, _, _) => Container(
+                width: 72,
+                height: 72,
+                color: AppTheme.bg,
+                child: const Icon(
+                  Icons.broken_image_outlined,
+                  color: AppTheme.muted,
+                  size: 22,
+                ),
+              ),
             ),
           ),
         ),
@@ -766,8 +909,15 @@ class PhotoThumb extends StatelessWidget {
             onTap: onRemove,
             child: Container(
               padding: const EdgeInsets.all(2),
-              decoration: const BoxDecoration(color: AppTheme.danger, shape: BoxShape.circle),
-              child: const Icon(Icons.close_rounded, size: 14, color: Colors.white),
+              decoration: const BoxDecoration(
+                color: AppTheme.danger,
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(
+                Icons.close_rounded,
+                size: 14,
+                color: Colors.white,
+              ),
             ),
           ),
         ),
@@ -777,7 +927,9 @@ class PhotoThumb extends StatelessWidget {
 }
 
 String jsonEncodeBeds(List<Map<String, dynamic>> beds) {
-  final parts = beds.map((b) => '{"size":"${b['size']}","count":${b['count']}}');
+  final parts = beds.map(
+    (b) => '{"size":"${b['size']}","count":${b['count']}}',
+  );
   return '[${parts.join(',')}]';
 }
 
@@ -814,10 +966,17 @@ class DormitoryBedCountField extends StatelessWidget {
             children: [
               for (final bed in beds)
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: AppTheme.s8, vertical: 4),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppTheme.s8,
+                    vertical: 4,
+                  ),
                   decoration: BoxDecoration(
-                    color: bed.isActive ? AppTheme.accent.withValues(alpha: 0.08) : AppTheme.bg,
-                    border: bed.isActive ? null : Border.all(color: AppTheme.border),
+                    color: bed.isActive
+                        ? AppTheme.accent.withValues(alpha: 0.08)
+                        : AppTheme.bg,
+                    border: bed.isActive
+                        ? null
+                        : Border.all(color: AppTheme.border),
                     borderRadius: BorderRadius.circular(999),
                   ),
                   child: Text(

@@ -77,8 +77,8 @@
 .mcd-sheet figcaption { text-align: center; font-size: 12px; color: var(--text-muted); margin-top: 8px; }
 .mcd-laying { background: #fff; border-radius: 18px; border: 1px solid var(--border); min-height: 240px; }
 .mcd-empty { text-align: center; padding: 48px 20px; background: #fff; border: 1px dashed var(--field-border); border-radius: 16px; }
-.mcd-empty h3 { margin: 0 0 6px; color: var(--brand-ink); }
-.mcd-empty p { margin: 0 0 16px; color: var(--text-muted); font-size: 14px; }
+.mcd-empty h3 { color: var(--brand-ink); }
+.mcd-empty .empty-state { padding: 0; }
 
 @media (max-width: 1000px) {
   .mcd-cust__grid { grid-template-columns: 1fr; }

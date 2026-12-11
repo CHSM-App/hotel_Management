@@ -1378,6 +1378,7 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
         idProofType: _idProofType,
         idProofNumber: _idProofNumber.text,
         idProofFile: _idProofFile,
+        idProofFromBookingId: _storedIdBookingId,
         guests: saveGuests,
         vehicles: _vehicles,
         advanceLines: paid,
@@ -2787,6 +2788,16 @@ const _kSectionIcons = <int, IconData>{
   5: Icons.public_rounded,
 };
 
+/// Each step's badge colour — Stay blue, Guests teal, Payment green,
+/// Vehicles orange, Foreign guest gold — so the sections tell apart at a glance.
+const _kSectionColors = <int, Color>{
+  1: AppTheme.accent,
+  2: AppTheme.edit,
+  3: AppTheme.vacant,
+  4: AppTheme.checkout,
+  5: AppTheme.gold,
+};
+
 class _SectionLabel extends StatelessWidget {
   final String title;
   final String? trailing;
@@ -2818,7 +2829,7 @@ class _SectionLabel extends StatelessWidget {
             height: 32,
             alignment: Alignment.center,
             decoration: BoxDecoration(
-              color: AppTheme.navbar,
+              color: _kSectionColors[number] ?? AppTheme.navbar,
               borderRadius: BorderRadius.circular(9),
             ),
             child: Icon(
@@ -2833,7 +2844,7 @@ class _SectionLabel extends StatelessWidget {
           child: Text(
             title.toUpperCase(),
             style: TextStyle(
-              color: number != null ? AppTheme.navbar : AppTheme.text,
+              color: number != null ? AppTheme.heading : AppTheme.text,
               fontSize: RoomyForm.fs(context, number != null ? 14.5 : 12),
               fontWeight: FontWeight.w700,
               letterSpacing: 0.4,
@@ -2988,12 +2999,16 @@ class _PrimaryCtaState extends State<_PrimaryCta> {
           constraints: const BoxConstraints(minHeight: 46),
           padding: const EdgeInsets.symmetric(horizontal: AppTheme.s12),
           decoration: BoxDecoration(
-            color: AppTheme.navbar,
+            gradient: const LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [AppTheme.ctaFrom, AppTheme.cta],
+            ),
             borderRadius: BorderRadius.circular(AppTheme.rMedium),
             boxShadow: enabled
                 ? const [
                     BoxShadow(
-                      color: Color(0x3A1457AD),
+                      color: Color(0x40FFC107),
                       offset: Offset(0, 6),
                       blurRadius: 16,
                     ),
@@ -3007,13 +3022,13 @@ class _PrimaryCtaState extends State<_PrimaryCta> {
                     width: 18,
                     child: CircularProgressIndicator(
                       strokeWidth: 2,
-                      color: Colors.white,
+                      color: AppTheme.ctaInk,
                     ),
                   )
                 : Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(widget.icon, size: 17, color: Colors.white),
+                      Icon(widget.icon, size: 17, color: AppTheme.ctaInk),
                       const SizedBox(width: AppTheme.s8),
                       Flexible(
                         child: Text(
@@ -3022,7 +3037,7 @@ class _PrimaryCtaState extends State<_PrimaryCta> {
                           overflow: TextOverflow.ellipsis,
                           softWrap: false,
                           style: const TextStyle(
-                            color: Colors.white,
+                            color: AppTheme.ctaInk,
                             fontSize: 14,
                             fontWeight: FontWeight.w700,
                           ),
@@ -3309,8 +3324,12 @@ class _DatesRow extends ConsumerWidget {
     // A billed stay can only move inside the days its neighbouring invoices
     // leave it, and can't end in the future.
     final window = state.revising ? state.editWindow : null;
+    // A new booking only reaches into the past on a property that records
+    // past stays; otherwise today is the floor (yesterday before 06:00).
+    final pastOpen = state.editBookingId != null ||
+        (ref.read(authViewModelProvider).me?.lodge.canAddPastBookings ?? false);
     var firstDate = isCheckIn
-        ? today.subtract(const Duration(days: 365))
+        ? (pastOpen ? today.subtract(const Duration(days: 365)) : earliestCheckIn())
         : (state.checkIn ?? today).add(const Duration(days: 1));
     var lastDate = today.add(const Duration(days: 365));
     if (window != null) {
@@ -4365,14 +4384,17 @@ class _ExtraRoomCard extends ConsumerWidget {
         : (draft.checkOut ??
               (draft.checkIn ?? today).add(const Duration(days: 1)));
 
+    final pastOpen =
+        ref.read(authViewModelProvider).me?.lodge.canAddPastBookings ?? false;
+    final firstDate = isCheckIn
+        ? (pastOpen ? today.subtract(const Duration(days: 365)) : earliestCheckIn())
+        : (draft.checkIn ?? today).add(const Duration(days: 1));
     final picked = await showAppDatePicker(
       context: context,
       anchor: anchor,
-      firstDate: isCheckIn
-          ? today.subtract(const Duration(days: 365))
-          : (draft.checkIn ?? today).add(const Duration(days: 1)),
+      firstDate: firstDate,
       lastDate: today.add(const Duration(days: 365)),
-      initialDate: initial,
+      initialDate: initial.isBefore(firstDate) ? firstDate : initial,
       helpText: isCheckIn ? 'Check-in' : 'Check-out',
       builder: (context, child) => Theme(
         data: Theme.of(context).copyWith(
@@ -5699,26 +5721,8 @@ class _QuoteCard extends ConsumerWidget {
                 ],
               ),
             ),
-          ...[
-            const Divider(height: AppTheme.s12),
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    'Discount',
-                    style: Theme.of(context).textTheme.bodyMedium,
-                  ),
-                ),
-                const SizedBox(width: AppTheme.s8),
-                _AmountBox(
-                  value: state.discount,
-                  shown: quote.discountAmount,
-                  onChanged: vm.setDiscount,
-                ),
-              ],
-            ),
-          ],
-          const SizedBox(height: AppTheme.s4),
+          // No discount box: the desk edits the price above directly.
+          const SizedBox(height: AppTheme.s8),
           Container(
             padding: const EdgeInsets.symmetric(
               horizontal: AppTheme.s8,
@@ -5727,13 +5731,13 @@ class _QuoteCard extends ConsumerWidget {
             decoration: BoxDecoration(
               gradient: LinearGradient(
                 colors: [
-                  AppTheme.accent.withValues(alpha: 0.10),
-                  AppTheme.accent.withValues(alpha: 0.04),
+                  AppTheme.vacant.withValues(alpha: 0.12),
+                  AppTheme.vacant.withValues(alpha: 0.04),
                 ],
               ),
               borderRadius: BorderRadius.circular(AppTheme.rSmall),
               border: Border.all(
-                color: AppTheme.accent.withValues(alpha: 0.18),
+                color: AppTheme.vacant.withValues(alpha: 0.25),
               ),
             ),
             child: Row(
@@ -5766,7 +5770,7 @@ class _QuoteCard extends ConsumerWidget {
                 Text(
                   formatPrice(_previewTotal(quote)),
                   style: const TextStyle(
-                    color: AppTheme.accent,
+                    color: AppTheme.vacant,
                     fontSize: 15,
                     fontWeight: FontWeight.w700,
                   ),
@@ -5799,7 +5803,12 @@ class _QuoteCard extends ConsumerWidget {
                     formatPrice(amount),
                     style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                       fontWeight: FontWeight.w700,
-                      color: strong && amount > 0 ? AppTheme.danger : AppTheme.heading,
+                      // Owed → red; advance taken or nothing left → green.
+                      color: strong && amount > 0
+                          ? AppTheme.danger
+                          : amount > 0 || strong
+                              ? AppTheme.vacant
+                              : AppTheme.heading,
                     ),
                   ),
                 ],
@@ -6154,6 +6163,8 @@ class _GuestCardState extends ConsumerState<_GuestCard> {
       widget.guest.idProofType = _number.text.isEmpty
           ? null
           : match.idProofType;
+      widget.guest.fromBookingId =
+          match.hasIdProofDocument ? match.bookingId : null;
     });
     widget.onChanged();
   }
@@ -6201,6 +6212,10 @@ class _GuestCardState extends ConsumerState<_GuestCard> {
                 onTap: reopen,
                 onChanged: (v) {
                   widget.guest.name = v;
+                  // Retyped away from the pick: no longer that guest's ID.
+                  if (widget.guest.fromBookingId != null) {
+                    setState(() => widget.guest.fromBookingId = null);
+                  }
                   search(v);
                 },
                 forceCapitalizeWords: true,
@@ -6256,8 +6271,14 @@ class _GuestCardState extends ConsumerState<_GuestCard> {
               setState(() => widget.guest.idProofFile = f);
               widget.onChanged();
             },
-            onViewStored:
-                (widget.bookingId != null &&
+            onViewStored: widget.guest.fromBookingId != null
+                ? () => openBookingIdProof(
+                    context,
+                    ref,
+                    widget.guest.fromBookingId!,
+                    title: 'ID proof · ${widget.guest.name}',
+                  )
+                : (widget.bookingId != null &&
                     widget.guest.id != null &&
                     widget.guest.hasDocument)
                 ? () => openBookingIdProof(

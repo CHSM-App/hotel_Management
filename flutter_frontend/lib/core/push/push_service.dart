@@ -38,6 +38,14 @@ class PushService {
   static String? _token;
   static StreamSubscription<String>? _refreshSub;
 
+  /// Dashboard section key from a tapped notification (its `data.route`).
+  /// DashboardShell opens it and sets this back to null.
+  static final opened = ValueNotifier<String?>(null);
+
+  static void _open(String? route) {
+    if (route != null && route.isNotEmpty) opened.value = route;
+  }
+
   /// Safe to call repeatedly; does the setup once, then re-registers the
   /// token with the server each time.
   static Future<void> start(Dio dio) async {
@@ -48,6 +56,10 @@ class PushService {
         await Firebase.initializeApp(); // google-services.json / GoogleService-Info.plist
         FirebaseMessaging.onBackgroundMessage(_onBackground);
         await FirebaseMessaging.instance.requestPermission();
+
+        // Tap on a system-drawn notification: app in background, or closed.
+        FirebaseMessaging.onMessageOpenedApp.listen((m) => _open(m.data['route']));
+        _open((await FirebaseMessaging.instance.getInitialMessage())?.data['route']);
 
         if (Platform.isIOS) {
           // iOS draws the banner itself, foreground included.
@@ -62,7 +74,13 @@ class PushService {
             settings: const InitializationSettings(
               android: AndroidInitializationSettings('@mipmap/ic_launcher'),
             ),
+            // Tap on one we drew ourselves (it arrived while the app was open).
+            onDidReceiveNotificationResponse: (r) => _open(r.payload),
           );
+          final launch = await _local.getNotificationAppLaunchDetails();
+          if (launch?.didNotificationLaunchApp ?? false) {
+            _open(launch!.notificationResponse?.payload);
+          }
           await _local
               .resolvePlatformSpecificImplementation<
                 AndroidFlutterLocalNotificationsPlugin
@@ -79,6 +97,7 @@ class PushService {
               id: n.hashCode,
               title: n.title,
               body: n.body,
+              payload: m.data['route'],
               notificationDetails: NotificationDetails(
                 android: AndroidNotificationDetails(
                   _channel.id,

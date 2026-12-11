@@ -1,4 +1,5 @@
 import 'dart:convert';
+import '../food/menu_panel.dart' show showDishPhoto;
 import 'dart:io';
 
 import 'package:dio/dio.dart' as dio;
@@ -604,9 +605,12 @@ class _AssetFormScreenState extends ConsumerState<AssetFormScreen> {
                   Row(
                     children: [
                       if (_billPhoto != null)
-                        ClipRRect(
+                        GestureDetector(
+                          onTap: () => showDishPhoto(context, 'Purchase bill', FileImage(File(_billPhoto!.path))),
+                          child: ClipRRect(
                           borderRadius: BorderRadius.circular(AppTheme.rSmall),
                           child: Image.file(File(_billPhoto!.path), width: 56, height: 56, fit: BoxFit.cover),
+                        ),
                         )
                       else if (_isEdit && widget.asset!.hasBillDocument)
                         Container(

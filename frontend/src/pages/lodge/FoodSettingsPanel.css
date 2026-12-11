@@ -1,0 +1,174 @@
+/* Food ordering settings: a heading, then one row per option — title and a
+   one-line description on the left, a switch on the right. The room and table
+   options sit in a group under the main switch and dim while it is off. */
+.food-prefs {
+  max-width: 760px;
+  padding: 0;
+  overflow: hidden;
+}
+
+.food-prefs__head {
+  padding: 18px 22px 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.food-prefs__head h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.food-prefs__head p {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.food-prefs__body {
+  padding: 8px 22px 18px;
+}
+
+.food-prefs__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 0;
+  cursor: pointer;
+}
+
+.food-prefs__row + .food-prefs__row {
+  border-top: 1px solid var(--border);
+}
+
+.food-prefs__row--disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.food-prefs__title {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.food-prefs__desc {
+  display: block;
+  margin-top: 2px;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+/* The sub-options, tucked under the main switch. */
+.food-prefs__group {
+  margin: 0 0 4px;
+  padding: 0 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--paper);
+}
+
+/* Switch: a styled checkbox, so keyboard and screen readers work unchanged. */
+.food-prefs__switch {
+  appearance: none;
+  -webkit-appearance: none;
+  flex: 0 0 auto;
+  position: relative;
+  width: 42px;
+  height: 24px;
+  margin: 0;
+  border-radius: 999px;
+  background: #cfd5df;
+  cursor: inherit;
+  transition: background 150ms ease;
+}
+
+.food-prefs__switch::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.25);
+  transition: transform 150ms ease;
+}
+
+.food-prefs__switch:checked {
+  background: var(--brand);
+}
+
+.food-prefs__switch:checked::after {
+  transform: translateX(18px);
+}
+
+.food-prefs__switch:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+/* How ordering works, as two short points. */
+.food-prefs__note {
+  display: flex;
+  gap: 10px;
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--brand) 6%, #fff);
+  border: 1px solid color-mix(in srgb, var(--brand) 14%, #fff);
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text);
+}
+
+.food-prefs__note svg {
+  flex: 0 0 auto;
+  margin-top: 2px;
+  color: var(--brand);
+}
+
+.food-prefs__note ul {
+  margin: 0;
+  padding-left: 16px;
+}
+
+.food-prefs__note li + li {
+  margin-top: 4px;
+}
+
+.food-prefs__foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  padding: 12px 22px;
+  border-top: 1px solid var(--border);
+  background: var(--paper);
+}
+
+.food-prefs__saved {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-success, #087a50);
+}
+
+.food-prefs__foot .btn-accent {
+  margin: 0;
+}
+
+@media (max-width: 640px) {
+  .food-prefs__head,
+  .food-prefs__body,
+  .food-prefs__foot {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+
+  .food-prefs__foot .btn-accent {
+    flex: 1;
+  }
+}

@@ -13,6 +13,15 @@ String formatPrice(num? amount) {
   return f.format(value);
 }
 
+/// Earliest check-in an ordinary (not past) booking may take: today, or
+/// yesterday until 06:00 for a late-night arrival. Mirrors the server's
+/// earliestCheckInIST.
+DateTime earliestCheckIn() {
+  final n = DateTime.now();
+  final today = DateTime(n.year, n.month, n.day);
+  return n.hour < 6 ? today.subtract(const Duration(days: 1)) : today;
+}
+
 /// 2026-09-01 → 1 Sept 2026.
 String formatDate(DateTime? d) =>
     d == null ? '' : DateFormat('d MMM yyyy').format(d);

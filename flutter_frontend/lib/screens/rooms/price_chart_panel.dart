@@ -538,7 +538,7 @@ class _CategoriesSectionState extends ConsumerState<_CategoriesSection> {
 
   Widget _form(BuildContext ctx) => _FormFrame(
         title: _editingId != null ? 'Edit category' : 'Add category',
-        subtitle: 'Base price is the cheapest version of that room.',
+        subtitle: 'Base price is the cheapest version of that room, per night.',
         error: _error,
         editing: _editingId != null,
         onSubmit: () => _submit(ctx),
@@ -553,7 +553,12 @@ class _CategoriesSectionState extends ConsumerState<_CategoriesSection> {
           _Pair(
             NeuField(
               controller: _price,
-              label: 'Base price (₹)',
+              label: ref
+                          .read(roomsViewModelProvider)
+                          .categories
+                          .any((c) => c.id == _editingId && c.isDormitory)
+                  ? 'Base price per bed, per night (₹)'
+                  : 'Base price per night (₹)',
               hint: '1500',
               required: true,
               keyboardType: TextInputType.number,

@@ -423,6 +423,7 @@ class IdProofFields extends StatelessWidget {
       if (file != null)
         PhotoThumb(
           imageProvider: FileImage(File(file!.path)),
+          title: 'ID proof',
           onRemove: () => onFile!(null),
         )
       else if (onViewStored != null)

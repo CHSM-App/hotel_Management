@@ -262,7 +262,7 @@ async function createOrder(lodgeId, { source, roomId, bookingId, tableId, guestN
       void require('../notifications/push').notify(lodgeId, {
         title: 'New order',
         body: `Order #${orderNumber} has come in.`,
-        data: { route: 'orders', orderId },
+        data: { route: 'food', orderId },
         roles: ['OWNER', 'KITCHEN'],
       });
     }

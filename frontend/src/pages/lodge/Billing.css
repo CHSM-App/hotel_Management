@@ -3845,3 +3845,158 @@ button.btn-secondary.btn-close-red:hover:not(:disabled) {
 .bill-card__figure--advance strong { color: #087a50; }
 .bill-card__figure--warn strong { color: #8a6710; }
 .bill-card__foot { margin: auto -12px -8px; padding: 8px 12px; background: color-mix(in srgb, var(--tone) 8%, #fff); border-top-color: color-mix(in srgb, var(--tone) 20%, #fff); }
+
+/* --- Bills tab: every filter on ONE row ------------------------------------
+   The two inner rows dissolve (display: contents) so search, type chips, the
+   date range, presets, count and view switch are all items of the toolbar
+   itself, in that order, wrapping only when the width runs out. Every control
+   is the same 40px box: one border colour, one radius, one surface. Search
+   takes whatever width is left, so the row always runs edge to edge. On a
+   phone search and dates each take a full line and the presets scroll. */
+.billing-panel__toolbar {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.billing-panel__toolbar .billing-panel__bill-tools,
+.billing-panel__toolbar .billing-panel__bill-search-row--first {
+  display: contents;
+}
+
+/* Search: fills the row. */
+.billing-panel__toolbar .billing-panel__bill-search {
+  order: 1;
+  flex: 1 1 220px;
+  min-width: 180px;
+  max-width: none;
+  margin: 0;
+}
+
+.billing-panel__toolbar .billing-panel__bill-search.field input {
+  box-sizing: border-box;
+  height: 40px;
+  min-height: 40px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: none;
+}
+
+.billing-panel__toolbar .billing-panel__filters { order: 2; }
+
+/* Dates: one bordered field, the two inputs borderless inside it. */
+.billing-panel__toolbar .billing-panel__bill-range {
+  order: 3;
+  flex: 0 0 auto;
+  box-sizing: border-box;
+  height: 40px;
+  padding: 0 6px;
+  gap: 2px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: none;
+}
+
+.billing-panel__toolbar .billing-panel__bill-range .field {
+  margin: 0;
+}
+
+.billing-panel__toolbar .billing-panel__bill-range .field input[type='date'],
+.billing-panel__toolbar .billing-panel__bill-range .field input[type='date']:hover,
+.billing-panel__toolbar .billing-panel__bill-range .field input[type='date']:focus {
+  box-sizing: border-box;
+  width: 124px;
+  min-width: 0;
+  height: 34px;
+  min-height: 0;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  box-shadow: none;
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.billing-panel__toolbar .billing-panel__bill-range-dash {
+  padding: 0 2px;
+  color: var(--text-muted);
+}
+
+/* Presets: segmented track, same box as everything else. */
+.billing-panel__toolbar .billing-panel__bill-presets {
+  order: 4;
+  flex: 0 0 auto;
+  box-sizing: border-box;
+  height: 40px;
+  padding: 3px;
+  gap: 2px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--paper);
+  box-shadow: none;
+}
+
+.billing-panel__toolbar .billing-panel__bill-preset {
+  height: 32px;
+  padding: 0 11px;
+  border-radius: 7px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.billing-panel__toolbar .billing-panel__bill-tools-right {
+  order: 5;
+  margin-left: 0;
+  padding-left: 0;
+  border-left: 0;
+}
+
+.billing-panel__toolbar .billing-panel__bill-tools-right:empty {
+  display: none;
+}
+
+.billing-panel__toolbar .billing-panel__ready-view {
+  order: 6;
+  margin-left: 0;
+}
+
+.billing-panel__toolbar .billing-panel__bill-note {
+  order: 7;
+  flex-basis: 100%;
+  margin: 0;
+}
+
+@media (max-width: 640px) {
+  .billing-panel__toolbar .billing-panel__bill-search,
+  .billing-panel__toolbar .billing-panel__bill-range,
+  .billing-panel__toolbar .billing-panel__bill-presets {
+    flex: 1 1 100%;
+  }
+
+  .billing-panel__toolbar .billing-panel__bill-range .field {
+    flex: 1;
+  }
+
+  .billing-panel__toolbar .billing-panel__bill-range .field input[type='date'] {
+    width: 100%;
+  }
+
+  .billing-panel__toolbar .billing-panel__bill-presets {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .billing-panel__toolbar .billing-panel__bill-preset {
+    flex: 1 0 auto;
+  }
+
+  /* Count and view switch share the last line, switch on the right. */
+  .billing-panel__toolbar .billing-panel__ready-view {
+    margin-left: auto;
+  }
+}

@@ -286,13 +286,51 @@ function attachGuestFiles(guests, files) {
   }));
 }
 
+// The one rule for ID documents on a new stay, primary and additional guests
+// alike: a file uploaded now wins (reception attaching one is them saying this
+// card is the one to keep); otherwise a returning guest's document is copied
+// from the stay their suggestion was read off; otherwise none. Every copy is
+// pushed onto `carried` so a failed save can delete it — multer never saw
+// those, so they are not in req.files.
+async function resolveIdProofs(lodgeId, data, files, carried) {
+  const primaryFile = files.find((file) => file.fieldname === 'idProofDocument');
+  let primary = primaryFile ? primaryFile.filename : null;
+  if (!primary && data.idProofFromBookingId) {
+    primary = await bookingsService.copyIdProofFromBooking(lodgeId, data.idProofFromBookingId);
+    // The carry-over was asked for and couldn't be honoured: the stay's
+    // document has gone from disk since the suggestion was drawn. Said as its
+    // own error, because "upload the ID proof" in answer to a form that just
+    // showed one on file reads as the form having lost track of itself.
+    if (!primary) {
+      throw new ApiError('That guest’s ID proof is no longer on file — please upload it again.', 400);
+    }
+    carried.push(primary);
+  }
+
+  const guests = attachGuestFiles(data.guests, files);
+  for (let i = 0; i < guests.length; i++) {
+    const from = data.guests[i].idProofFromBookingId;
+    if (guests[i].idProofDocument || !from) continue;
+    // An additional guest's ID is optional, so a copy that can't be made just
+    // leaves the row without one rather than failing the booking.
+    const copy = await bookingsService.copyIdProofFromBooking(lodgeId, from);
+    if (copy) {
+      guests[i].idProofDocument = copy;
+      carried.push(copy);
+    }
+  }
+  return { primary, guests };
+}
+
 // A stay that already happened: same fields as a new booking, plus when the guest
 // really arrived and left and how the bill was paid. The stay dates come from the
 // two timestamps, so the form only asks for each once.
 async function createPastBookingHandler(req, res, next) {
   const files = req.files || [];
+  const carried = [];
   const cleanupUploads = () => {
     for (const file of files) fs.unlink(file.path, () => {});
+    for (const name of carried) fs.unlink(path.join(UPLOAD_DIR, name), () => {});
   };
   try {
     const body = { ...req.body };
@@ -316,12 +354,12 @@ async function createPastBookingHandler(req, res, next) {
     });
     if (!parsed.success) throw new ApiError(parsed.error.issues[0].message, 400);
 
-    const primaryFile = files.find((file) => file.fieldname === 'idProofDocument');
+    const ids = await resolveIdProofs(req.user.lodgeId, parsed.data, files, carried);
     const result = await bookingsService.createPastBooking(req.user.lodgeId, req.user.sub, {
       ...parsed.data,
       ...extras.data,
-      idProofDocument: primaryFile ? primaryFile.filename : null,
-      guests: attachGuestFiles(parsed.data.guests, files),
+      idProofDocument: ids.primary,
+      guests: ids.guests,
     });
     res.status(201).json(result);
   } catch (err) {
@@ -333,12 +371,11 @@ async function createPastBookingHandler(req, res, next) {
 async function createBookingHandler(req, res, next) {
   const files = req.files || [];
   // A booking that fails to save leaves nothing behind on disk — including the
-  // copy taken of a returning guest's document, which multer never saw and so
-  // isn't in req.files.
-  let carriedIdProof = null;
+  // copies taken of returning guests' documents (see resolveIdProofs).
+  const carried = [];
   const cleanupUploads = () => {
     for (const file of files) fs.unlink(file.path, () => {});
-    if (carriedIdProof) fs.unlink(path.join(UPLOAD_DIR, carriedIdProof), () => {});
+    for (const name of carried) fs.unlink(path.join(UPLOAD_DIR, name), () => {});
   };
   try {
     const body = { ...req.body };
@@ -358,27 +395,19 @@ async function createBookingHandler(req, res, next) {
       throw new ApiError(parsed.error.issues[0].message, 400);
     }
 
-    // A returning guest's document, carried over from the stay the suggestion
-    // was read off. A freshly uploaded file always wins: reception attaching
-    // one is them saying this card is the one to keep.
-    const primaryFile = files.find((file) => file.fieldname === 'idProofDocument');
-    if (!primaryFile && parsed.data.idProofFromBookingId) {
-      carriedIdProof = await bookingsService.copyIdProofFromBooking(
-        req.user.lodgeId,
-        parsed.data.idProofFromBookingId
-      );
+    // A past night can't be sold as a live booking: that skips the invoice
+    // window the past-booking route (POST /bookings/past) checks. Checked here,
+    // not in createBooking, since that route and the channel manager reuse it
+    // with past dates on purpose. An offline replay records a real arrival.
+    const offlineReplay = req.get('X-Offline-Replay') === '1';
+    const earliest = [parsed.data.checkInDate, ...(parsed.data.rooms || []).map((r) => r.checkInDate)]
+      .filter(Boolean)
+      .sort()[0];
+    if (!offlineReplay && earliest && earliest < bookingsService.earliestCheckInIST()) {
+      throw new ApiError('That date has already passed. Past stays can only be added as a past booking.', 400);
     }
 
-    // The carry-over was asked for and couldn't be honoured: the stay's
-    // document has gone from disk since the suggestion was drawn. Said as its
-    // own error, because "upload the ID proof" in answer to a form that just
-    // showed one on file reads as the form having lost track of itself.
-    if (parsed.data.idProofFromBookingId && !primaryFile && !carriedIdProof) {
-      throw new ApiError(
-        'That guest’s ID proof is no longer on file — please upload it again.',
-        400
-      );
-    }
+    const ids = await resolveIdProofs(req.user.lodgeId, parsed.data, files, carried);
 
     // A walk-in booking claims its ID proof type up front, so proof of it must
     // arrive with it: a document — uploaded now or carried from a previous stay
@@ -386,16 +415,16 @@ async function createBookingHandler(req, res, next) {
     // own does not, because "AADHAAR" with nothing after it records that staff
     // opened the dropdown, not that they saw an ID. A pre-reservation omits
     // idProofType entirely and defers all of it to check-in.
-    if (parsed.data.idProofType && !primaryFile && !carriedIdProof && !parsed.data.idProofNumber) {
+    if (parsed.data.idProofType && !ids.primary && !parsed.data.idProofNumber) {
       throw new ApiError(IDENTIFY_MSG, 400);
     }
 
     const warnings = [];
     const result = await bookingsService.createBooking(req.user.lodgeId, req.user.sub, {
       ...parsed.data,
-      idProofDocument: primaryFile ? primaryFile.filename : carriedIdProof,
-      guests: attachGuestFiles(parsed.data.guests, files),
-      offlineReplay: req.get('X-Offline-Replay') === '1',
+      idProofDocument: ids.primary,
+      guests: ids.guests,
+      offlineReplay,
       warnings,
     });
     res.status(201).json(warnings.length ? { ...result, warnings } : result);

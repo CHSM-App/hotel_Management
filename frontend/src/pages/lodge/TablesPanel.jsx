@@ -11,6 +11,7 @@ import './MenuPanel.css';
 import './RoomsPanel.css';
 import './TablesPanel.css';
 import PageLoader from '../../components/PageLoader';
+import EmptyState from '../../components/EmptyState';
 
 const safeName = (v) => String(v).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'table';
 
@@ -374,9 +375,19 @@ export default function TablesPanel({ area = 'RESTAURANT' }) {
 
       {!error && tables && tables.length === 0 && (
         <div className="dash-card">
-          <div className="dash-state">
-            {isBar ? 'No bar tables yet. Add them here — each gets its own QR code so guests can order drinks and food.' : 'No tables yet. Add them here — each gets its own QR code to print and stick on the table.'}
-          </div>
+          <EmptyState
+            icon={isBar ? '🍸' : '🪑'}
+            title={isBar ? 'No bar tables yet' : 'No tables yet'}
+            actions={
+              <button type="button" className="btn-accent" onClick={() => openForm(null)}>
+                + Add tables
+              </button>
+            }
+          >
+            {isBar
+              ? 'Each table gets its own QR code so guests can order drinks and food.'
+              : 'Each table gets its own QR code to print and stick on the table.'}
+          </EmptyState>
         </div>
       )}
 

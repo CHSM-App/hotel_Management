@@ -28,6 +28,10 @@ import { BedIcon } from '../../components/StaySummaryIcons';
 import './forms.css';
 import './chartSections.css';
 import './stayDetails.css';
+// .history-table / .history-sheet (lavender header, borders, zebra rows) live
+// here; without this the bills table is unstyled unless another page that
+// imports it happened to load first.
+import './OrdersPanel.css';
 import './Billing.css';
 import useMeasuredHeight from './useMeasuredHeight';
 import { BillLangSelect, PaperSelect } from './BillSelects';
