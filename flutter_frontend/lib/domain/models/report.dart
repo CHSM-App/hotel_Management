@@ -1478,14 +1478,18 @@ class FoodOrdersReportSummary {
 class FoodItemSale {
   final String name;
   final String portion;
+  final String category;
+  final int orders;
   final int quantity;
   final double amount;
 
-  const FoodItemSale({required this.name, this.portion = '', required this.quantity, required this.amount});
+  const FoodItemSale({required this.name, this.portion = '', this.category = '', this.orders = 0, required this.quantity, required this.amount});
 
   factory FoodItemSale.fromJson(Map<String, dynamic> json) => FoodItemSale(
     name: json['name']?.toString() ?? '',
     portion: json['portion']?.toString() ?? '',
+    category: json['category']?.toString() ?? '',
+    orders: asInt(json['orders']),
     quantity: asInt(json['quantity']),
     amount: asNum(json['amount']).toDouble(),
   );

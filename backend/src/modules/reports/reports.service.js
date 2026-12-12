@@ -1741,9 +1741,12 @@ async function getFoodOrdersReport(lodgeId, fromDate, toDate) {
     .input('fromDate', sql.Date, fromDate)
     .input('toDate', sql.Date, toDate)
     .query(`
-      SELECT it.item_name, it.portion_label, SUM(it.quantity) AS qty, SUM(it.line_total) AS amount
+      SELECT it.item_name, it.portion_label, SUM(it.quantity) AS qty, SUM(it.line_total) AS amount, COUNT(DISTINCT it.order_id) AS orders,
+             MAX(mc.name) AS category
       FROM dbo.food_order_items it
       JOIN dbo.food_orders o ON o.id = it.order_id
+      LEFT JOIN dbo.menu_items mi ON mi.id = it.menu_item_id
+      LEFT JOIN dbo.menu_categories mc ON mc.id = mi.category_id
       LEFT JOIN dbo.invoices i ON i.id = o.invoice_id
       WHERE o.lodge_id = @lodgeId AND o.order_date BETWEEN @fromDate AND @toDate
         AND o.bar_order_id IS NULL AND o.status <> 'CANCELLED'
@@ -1758,9 +1761,12 @@ async function getFoodOrdersReport(lodgeId, fromDate, toDate) {
     .input('fromDate', sql.Date, fromDate)
     .input('toDate', sql.Date, toDate)
     .query(`
-      SELECT bi.item_name, bi.size_label, SUM(bi.quantity) AS qty, SUM(bi.line_total) AS amount
+      SELECT bi.item_name, bi.size_label, SUM(bi.quantity) AS qty, SUM(bi.line_total) AS amount, COUNT(DISTINCT o.id) AS orders,
+             MAX(bc.name) AS category
       FROM dbo.bar_order_items bi
       JOIN dbo.bar_orders bo ON bo.id = bi.order_id
+      LEFT JOIN dbo.bar_products bp ON bp.id = bi.product_id
+      LEFT JOIN dbo.bar_categories bc ON bc.id = bp.category_id
       JOIN dbo.food_orders o ON o.id = bo.restaurant_order_id
       LEFT JOIN dbo.invoices i ON i.id = o.invoice_id
       WHERE o.lodge_id = @lodgeId AND o.order_date BETWEEN @fromDate AND @toDate
@@ -1869,6 +1875,8 @@ async function getFoodOrdersReport(lodgeId, fromDate, toDate) {
       ...itemsSold.recordset.map((r) => ({
         name: r.item_name,
         portion: r.portion_label || '',
+        category: r.category || '',
+        orders: Number(r.orders),
         quantity: Number(r.qty),
         amount: round2(Number(r.amount)),
         kind: 'FOOD',
@@ -1877,6 +1885,8 @@ async function getFoodOrdersReport(lodgeId, fromDate, toDate) {
       ...drinksSold.recordset.map((r) => ({
         name: r.item_name,
         portion: r.size_label || '',
+        category: r.category || 'Drinks',
+        orders: Number(r.orders),
         quantity: Number(r.qty),
         amount: round2(Number(r.amount)),
         kind: 'DRINK',

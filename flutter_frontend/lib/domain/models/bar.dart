@@ -539,6 +539,7 @@ class BarBillRow {
   final String billNumber;
   final String? billDate;
   final double total;
+  final double discountAmount;
   final double taxAmount;
   final double foodTaxAmount;
   final double foodSubtotal;
@@ -551,6 +552,7 @@ class BarBillRow {
     required this.billNumber,
     this.billDate,
     required this.total,
+    this.discountAmount = 0,
     this.taxAmount = 0,
     this.foodTaxAmount = 0,
     this.foodSubtotal = 0,
@@ -564,6 +566,7 @@ class BarBillRow {
     billNumber: j['billNumber']?.toString() ?? '',
     billDate: asStringOrNull(j['billDate']),
     total: asNum(j['total']).toDouble(),
+    discountAmount: asNum(j['discountAmount']).toDouble(),
     taxAmount: asNum(j['taxAmount']).toDouble(),
     foodTaxAmount: asNum(j['foodTaxAmount']).toDouble(),
     foodSubtotal: asNum(j['foodSubtotal']).toDouble(),
@@ -586,6 +589,8 @@ class BarSalesDay {
 class BarSalesItem {
   final String name;
   final String size;
+  final String category;
+  final int orders;
   final int quantity;
   final int ml;
   final double amount;
@@ -594,6 +599,8 @@ class BarSalesItem {
   const BarSalesItem({
     required this.name,
     this.size = '',
+    this.category = '',
+    this.orders = 0,
     required this.quantity,
     this.ml = 0,
     required this.amount,
@@ -675,6 +682,8 @@ class BarSales {
         (i) => BarSalesItem(
           name: i['name']?.toString() ?? '',
           size: i['size']?.toString() ?? '',
+          category: i['category']?.toString() ?? '',
+          orders: asInt(i['orders']),
           quantity: asInt(i['quantity']),
           ml: asInt(i['ml']),
           amount: asNum(i['amount']).toDouble(),

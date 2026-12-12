@@ -1314,7 +1314,7 @@ class _EventsDiaryPanelState extends ConsumerState<EventsDiaryPanel> {
                                             controller: _hScroll,
                                             scrollDirection: Axis.horizontal,
                                             padding: const EdgeInsets.only(
-                                              bottom: 10,
+                                              bottom: 16,
                                             ),
                                             child: Stack(
                                               children: [

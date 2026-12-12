@@ -12,16 +12,18 @@ class StaffAlert {
   final String message;
   final bool urgent;
 
-  /// A small button on the row that takes staff to the screen where the alert
-  /// is handled (an enquiry's "View"). Null on alerts with nowhere to go.
-  final String? actionLabel;
+  /// Where a tap on the card goes: a booking's detail page when [bookingId]
+  /// is set, otherwise the sidebar section with this key.
+  final String? section;
+  final int? bookingId;
 
   const StaffAlert({
     required this.id,
     required this.category,
     required this.message,
     this.urgent = false,
-    this.actionLabel,
+    this.section,
+    this.bookingId,
   });
 }
 
@@ -29,17 +31,20 @@ class StaffAlert {
 /// stay, overdue or not, before it's folded into a [StaffAlert].
 class CheckAlert {
   final int bookingRoomId;
+  final int? bookingId;
   final String message;
   final bool overdue;
 
   const CheckAlert({
     required this.bookingRoomId,
+    this.bookingId,
     required this.message,
     this.overdue = false,
   });
 
   factory CheckAlert.fromJson(Map<String, dynamic> json) => CheckAlert(
     bookingRoomId: asInt(json['bookingRoomId']),
+    bookingId: json['bookingId'] == null ? null : asInt(json['bookingId']),
     message: asStringOrNull(json['message']) ?? '',
     overdue: asBool(json['overdue']),
   );

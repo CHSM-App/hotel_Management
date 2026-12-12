@@ -24,6 +24,10 @@ import '../../widgets/page_kit.dart';
 /// its list and its stat tiles, laid out as cards rather than a wide table (a
 /// phone has no room for eight columns), with sorting, drafts and the deep
 /// ID-proof viewer left to the web desk that already has them.
+/// A status the tape chart's legend asks the register to open on (and whether
+/// to show today alone, as the web does for Checked in). Read once, then cleared.
+final registerPresetProvider = StateProvider<({String status, bool today})?>((ref) => null);
+
 class RegisterScreen extends ConsumerStatefulWidget {
   const RegisterScreen({super.key});
 
@@ -52,8 +56,15 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
   @override
   void initState() {
     super.initState();
+    final preset = ref.read(registerPresetProvider);
+    if (preset != null) {
+      _statuses.add(preset.status);
+      if (preset.today) _fromDate = _toDate = _today();
+      Future.microtask(() => ref.read(registerPresetProvider.notifier).state = null);
+    }
     _load();
-    _stretchToDateForFutureBookings();
+    // A today-only cut must not be widened to the latest checkout.
+    if (preset?.today != true) _stretchToDateForFutureBookings();
   }
 
   @override

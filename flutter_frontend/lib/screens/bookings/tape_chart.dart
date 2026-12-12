@@ -7,7 +7,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/models/draft.dart';
 import '../../domain/models/tape_chart.dart';
+import '../../core/push/push_service.dart';
 import '../../main.dart';
+import 'register_screen.dart';
 import '../../presentation/providers/usecase_provider.dart';
 import '../../presentation/providers/view_model_provider.dart';
 import '../../presentation/view_models/booking_viewmodel.dart';
@@ -512,6 +514,50 @@ class _TapeChartState extends ConsumerState<TapeChart>
     });
   }
 
+  /// The toolbar arrows: slide one screenful instead of swapping the window.
+  /// Near either end the window is grown first (as a drag would), then the
+  /// slide runs over the new nights.
+  Future<void> _pageChart(int dir) async {
+    var c = _hSync.lead;
+    if (c == null) return;
+    final vp = c.position.viewportDimension;
+    final vm = ref.read(bookingViewModelProvider.notifier);
+    // Grow (up to three pages) until a whole screenful lies ahead, waiting a
+    // frame each time for the new nights to be laid out.
+    for (var i = 0; i < 3; i++) {
+      c = _hSync.lead;
+      if (c == null || !mounted) return;
+      final room = dir > 0 ? c.position.maxScrollExtent - c.offset : c.offset;
+      if (room >= vp + _tile * 3) break;
+      if (dir > 0) {
+        if (_growingFuture) break;
+        _growingFuture = true;
+        vm.growFuture().whenComplete(() => _growingFuture = false);
+        await WidgetsBinding.instance.endOfFrame;
+      } else {
+        if (_growingPast) break;
+        _growingPast = true;
+        final before = ref.read(bookingViewModelProvider).chartFrom;
+        vm.growPast().whenComplete(() => _growingPast = false);
+        final added = before.difference(ref.read(bookingViewModelProvider).chartFrom).inDays;
+        if (added <= 0) break;
+        await WidgetsBinding.instance.endOfFrame;
+        _hSync.shiftAllBy(added * _tile);
+      }
+    }
+    c = _hSync.lead;
+    if (c == null || !mounted) return;
+    // Whole nights: the one at the far edge becomes the first after a forward
+    // click, and the first becomes the last going back.
+    final count = (vp / _tile).floor().clamp(2, 1000);
+    final first = (c.offset / _tile).round();
+    await c.animateTo(
+      ((first + dir * (count - 1)) * _tile).clamp(0.0, c.position.maxScrollExtent),
+      duration: const Duration(milliseconds: 600),
+      curve: Curves.easeInOutCubic,
+    );
+  }
+
   void _handleNearEdge(ScrollMetrics metrics, bool towardEnd) {
     if (_jumpingToToday) return;
     if (towardEnd) {
@@ -832,14 +878,8 @@ class _TapeChartState extends ConsumerState<TapeChart>
           onNewBooking: () => _takeBooking(context),
           onDrafts: _showDrafts,
           onQuotation: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const QuotationScreen())),
-          onPrev: () {
-            _hSync.jumpAllTo(0);
-            ref.read(bookingViewModelProvider.notifier).shiftChart(-1);
-          },
-          onNext: () {
-            _hSync.jumpAllTo(0);
-            ref.read(bookingViewModelProvider.notifier).shiftChart(1);
-          },
+          onPrev: () => _pageChart(-1),
+          onNext: () => _pageChart(1),
           onToday: _scrollToToday,
         ),
         Expanded(child: chart),
@@ -1836,6 +1876,14 @@ class _HorizontalSync {
     _syncing = false;
   }
 
+  /// Any attached strip; the rest follow it through [_onMoved].
+  ScrollController? get lead {
+    for (final c in _controllers) {
+      if (c.hasClients) return c;
+    }
+    return null;
+  }
+
   /// Jump every strip straight to [offset] — used once, right after the
   /// chart opens, to land on today's column instead of the window's own
   /// start. Unlike [shiftAllBy] this is an absolute position, not a delta.
@@ -2333,7 +2381,8 @@ class _DateHeaderState extends State<_DateHeader> {
                       // view — sits pinned at the right for the same reason the
                       // month label is pinned at the left, so it stays reachable
                       // no matter how far the grid itself has scrolled.
-                      if (!todayVisible)
+                      // Desktop has the toolbar's own Today button above.
+                      if (!todayVisible && !widget.desktop)
                         Positioned(
                           right: 0,
                           top: 0,
@@ -2539,19 +2588,6 @@ class _CategoryBand extends StatelessWidget {
     this.visibleRange,
   });
 
-  /// Sold nights over all nights (rooms x loaded dates) of this category.
-  int _soldPercent() {
-    final total = section.rooms.length * dates.length;
-    if (total == 0) return 0;
-    var sold = 0;
-    for (final r in section.rooms) {
-      for (final d in dates) {
-        if (r.stayOn(d) != null) sold++;
-      }
-    }
-    return ((sold * 100) / total).round();
-  }
-
   @override
   Widget build(BuildContext context) {
     return Column(
@@ -2603,9 +2639,6 @@ class _CategoryBand extends StatelessWidget {
                   ),
                 ),
               ),
-              // Desktop: how much of this category's loaded nights are sold,
-              // a thin bar and a percentage at the right of the card header.
-              if (compact) ...[const Spacer(), _SoldMeter(percent: _soldPercent())],
             ],
           ),
         ),
@@ -2664,10 +2697,13 @@ class _CategoryBand extends StatelessWidget {
         // would otherwise sit on top of that row's own tiles instead of in
         // a lane of its own underneath them.
         Padding(
+          // Top gap keeps the thumb clear of the last row's tiles (on iOS it
+          // otherwise sat on them).
           padding: const EdgeInsets.only(
+            top: AppTheme.s8,
             left: AppTheme.s4,
             right: AppTheme.s4,
-            bottom: AppTheme.s4,
+            bottom: AppTheme.s8,
           ),
           child: SizedBox(
             height: 14,
@@ -2699,37 +2735,6 @@ class _CategoryBand extends StatelessWidget {
               ],
             ),
           ),
-        ),
-      ],
-    );
-  }
-}
-
-class _SoldMeter extends StatelessWidget {
-  final int percent;
-  const _SoldMeter({required this.percent});
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        ClipRRect(
-          borderRadius: BorderRadius.circular(999),
-          child: SizedBox(
-            width: 110,
-            height: 6,
-            child: LinearProgressIndicator(
-              value: percent / 100,
-              backgroundColor: AppTheme.border,
-              valueColor: const AlwaysStoppedAnimation(AppTheme.accent),
-            ),
-          ),
-        ),
-        const SizedBox(width: AppTheme.s8),
-        Text(
-          '$percent% sold',
-          style: const TextStyle(color: AppTheme.muted, fontSize: 12, fontWeight: FontWeight.w700),
         ),
       ],
     );
@@ -3533,9 +3538,16 @@ class _ChartToolbar extends StatelessWidget {
     boxShadow: AppTheme.extruded,
   );
 
+  /// The legend following a colour into the Guest Register's cut of it, the
+  /// way the web does: the shell is told through the same hand-off a push uses.
+  static void _openRegister(BuildContext context, String status, {bool today = false}) {
+    ProviderScope.containerOf(context).read(registerPresetProvider.notifier).state = (status: status, today: today);
+    PushService.opened.value = 'register';
+  }
+
   @override
   Widget build(BuildContext context) {
-    var reserved = 0, checkedIn = 0, stayed = 0, drafts = 0, blocked = 0, vacant = 0, total = 0;
+    var reserved = 0, checkedIn = 0, stayed = 0, blocked = 0, vacant = 0, total = 0;
     for (final section in sections) {
       for (final r in section.rooms) {
         total++;
@@ -3550,7 +3562,7 @@ class _ChartToolbar extends StatelessWidget {
               reserved++;
           }
         } else if (r.draftOn(today) != null) {
-          drafts++;
+          // A drafted room is neither vacant nor counted here; the Draft chip counts parked drafts.
         } else if (notReady.containsKey(r.room.id)) {
           blocked++;
         } else {
@@ -3638,23 +3650,6 @@ class _ChartToolbar extends StatelessWidget {
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-              // Drafts: the amber button, with the count when there is one.
-              FilledButton.icon(
-                onPressed: onDrafts,
-                icon: const Icon(Icons.edit_note_rounded, size: 20),
-                label: Text(draftCount > 0 ? '$draftCount Drafts' : 'Drafts'),
-                style: FilledButton.styleFrom(
-                  backgroundColor: AppTheme.draft,
-                  foregroundColor: AppTheme.heading,
-                  minimumSize: const Size(0, 44),
-                  padding: const EdgeInsets.symmetric(horizontal: 20),
-                  textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
-                  shape: navButtonShape,
-                  elevation: 3,
-                  shadowColor: AppTheme.draft.withValues(alpha: 0.5),
-                ),
-              ),
-              const SizedBox(width: AppTheme.s12),
               // Quotation: price a stay for a guest, without leaving the register.
               OutlinedButton.icon(
                 onPressed: onQuotation,
@@ -3706,10 +3701,10 @@ class _ChartToolbar extends StatelessWidget {
                   children: [
                     _LegendItem(color: AppTheme.vacant.withValues(alpha: 0.35), label: 'Vacant', count: vacant, outlined: true),
                     _LegendItem(color: _kTapeNotReadyColor, label: 'Not ready', count: blocked),
-                    _LegendItem(color: AppTheme.reserved, label: 'Reserved', count: reserved),
-                    _LegendItem(color: AppTheme.checkedIn, label: 'Checked in', count: checkedIn),
-                    _LegendItem(color: AppTheme.stayed, label: 'Stayed', count: stayed),
-                    _LegendItem(color: AppTheme.draft, label: 'Draft', count: drafts),
+                    _LegendItem(color: AppTheme.reserved, label: 'Reserved', count: reserved, onTap: () => _openRegister(context, 'BOOKED')),
+                    _LegendItem(color: AppTheme.checkedIn, label: 'Checked in', count: checkedIn, onTap: () => _openRegister(context, 'CHECKED_IN', today: true)),
+                    _LegendItem(color: AppTheme.stayed, label: 'Stayed', count: stayed, onTap: () => _openRegister(context, 'CHECKED_OUT')),
+                    _LegendItem(color: AppTheme.draft, label: 'Draft', count: draftCount, onTap: onDrafts),
                   ],
                 ),
               ),
@@ -3732,17 +3727,19 @@ class _LegendItem extends StatelessWidget {
   final String label;
   final int count;
   final bool outlined;
+  final VoidCallback? onTap;
 
   const _LegendItem({
     required this.color,
     required this.label,
     required this.count,
     this.outlined = false,
+    this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    return Container(
+    final pill = Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
       decoration: _ChartToolbar._pill(),
       child: Row(
@@ -3769,6 +3766,11 @@ class _LegendItem extends StatelessWidget {
           ),
         ],
       ),
+    );
+    if (onTap == null) return pill;
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(onTap: onTap, child: pill),
     );
   }
 }

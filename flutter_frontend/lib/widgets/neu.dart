@@ -1210,24 +1210,80 @@ class NeuNotice extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // First sentence / line is the headline; anything after is the hint.
+    final m = RegExp(r'^(.+?[.!?])(?:\s+|$)([\s\S]*)$').firstMatch(message.trim());
+    final nl = message.indexOf('\n');
+    String title = message.trim(), hint = '';
+    if (nl > 0) {
+      title = message.substring(0, nl).trim();
+      hint = message.substring(nl + 1).trim();
+    } else if (m != null) {
+      title = m.group(1)!;
+      hint = m.group(2)!.trim();
+    }
+    if (title.endsWith('.')) title = title.substring(0, title.length - 1);
     return Center(
-      child: Padding(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 420),
+        child: Padding(
         padding: const EdgeInsets.all(AppTheme.s32),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, color: AppTheme.muted, size: 40),
+            // Soft halo → ring → icon disc.
+            Container(
+              width: 112,
+              height: 112,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: RadialGradient(
+                  colors: [AppTheme.focusWash, AppTheme.focusWash.withValues(alpha: 0)],
+                ),
+              ),
+              child: Container(
+                width: 76,
+                height: 76,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: AppTheme.card,
+                  border: Border.all(color: AppTheme.focusWashEdge, width: 1.5),
+                  boxShadow: [
+                    BoxShadow(
+                      color: AppTheme.link.withValues(alpha: 0.12),
+                      blurRadius: 18,
+                      offset: const Offset(0, 6),
+                    ),
+                  ],
+                ),
+                child: Icon(icon, color: AppTheme.link, size: 34),
+              ),
+            ),
             const SizedBox(height: AppTheme.s16),
             Text(
-              message,
+              title,
               textAlign: TextAlign.center,
-              style: const TextStyle(color: AppTheme.text, fontSize: 14),
+              style: const TextStyle(
+                color: AppTheme.text,
+                fontSize: 17,
+                fontWeight: FontWeight.w700,
+                letterSpacing: -0.2,
+              ),
             ),
+            if (hint.isNotEmpty) ...[
+              const SizedBox(height: AppTheme.s8),
+              Text(
+                hint,
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: AppTheme.muted, fontSize: 13.5, height: 1.45),
+              ),
+            ],
             if (action != null) ...[
               const SizedBox(height: AppTheme.s24),
               action!,
             ],
           ],
+        ),
         ),
       ),
     );

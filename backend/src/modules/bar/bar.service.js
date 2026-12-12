@@ -1340,8 +1340,10 @@ async function salesReport(lodgeId, { from, to }) {
        WHERE b.lodge_id=@lodgeId AND b.voided_at IS NULL AND b.bill_date BETWEEN @f AND @t GROUP BY p.method`
     ),
     rq().query(
-      `SELECT i.item_name, i.size_label, SUM(i.quantity) AS qty, SUM(i.quantity * i.ml_per_unit) AS ml, SUM(i.line_total) AS amount
+      `SELECT i.item_name, i.size_label, SUM(i.quantity) AS qty, SUM(i.quantity * i.ml_per_unit) AS ml, SUM(i.line_total) AS amount,
+              COUNT(DISTINCT i.order_id) AS orders, MAX(ISNULL(c.name, 'Uncategorised')) AS category
        FROM dbo.bar_order_items i JOIN dbo.bar_orders o ON o.id = i.order_id JOIN dbo.bar_bills b ON b.id = o.bill_id
+       JOIN dbo.bar_products p ON p.id = i.product_id LEFT JOIN dbo.bar_categories c ON c.id = p.category_id
        WHERE b.lodge_id=@lodgeId AND b.voided_at IS NULL AND b.bill_date BETWEEN @f AND @t AND i.is_cancelled=0
        GROUP BY i.item_name, i.size_label ORDER BY SUM(i.line_total) DESC`
     ),
@@ -1354,9 +1356,11 @@ async function salesReport(lodgeId, { from, to }) {
     ),
     // Restaurant food ordered on bar orders: counted here, never in the restaurant report.
     rq().query(
-      `SELECT fi.item_name, ISNULL(fi.portion_label, '') AS size_label, SUM(fi.quantity) AS qty, SUM(fi.line_total) AS amount
+      `SELECT fi.item_name, ISNULL(fi.portion_label, '') AS size_label, SUM(fi.quantity) AS qty, SUM(fi.line_total) AS amount,
+              COUNT(DISTINCT fo.id) AS orders, MAX(mc.name) AS category
        FROM dbo.food_order_items fi JOIN dbo.food_orders fo ON fo.id = fi.order_id
        JOIN dbo.bar_orders o ON o.id = fo.bar_order_id JOIN dbo.bar_bills b ON b.id = o.bill_id
+       LEFT JOIN dbo.menu_items mi ON mi.id = fi.menu_item_id LEFT JOIN dbo.menu_categories mc ON mc.id = mi.category_id
        WHERE b.lodge_id=@lodgeId AND fo.lodge_id=@lodgeId AND b.bill_date BETWEEN @f AND @t AND fo.status <> 'CANCELLED'
        GROUP BY fi.item_name, fi.portion_label ORDER BY SUM(fi.line_total) DESC`
     ),
@@ -1373,7 +1377,8 @@ async function salesReport(lodgeId, { from, to }) {
     ),
     rq().query(
       `SELECT i2.item_name, i2.size_label, ISNULL(c.name, 'Uncategorised') AS category,
-              SUM(i2.quantity) AS qty, SUM(i2.quantity * i2.ml_per_unit) AS ml, SUM(i2.line_total) AS amount
+              SUM(i2.quantity) AS qty, SUM(i2.quantity * i2.ml_per_unit) AS ml, SUM(i2.line_total) AS amount,
+              COUNT(DISTINCT o.id) AS orders
        FROM dbo.bar_order_items i2 JOIN dbo.bar_orders o ON o.id = i2.order_id
        JOIN dbo.invoices i ON i.id = o.invoice_id
        JOIN dbo.bar_products p ON p.id = i2.product_id LEFT JOIN dbo.bar_categories c ON c.id = p.category_id
@@ -1383,9 +1388,11 @@ async function salesReport(lodgeId, { from, to }) {
        GROUP BY i2.item_name, i2.size_label, c.name`
     ),
     rq().query(
-      `SELECT fi.item_name, ISNULL(fi.portion_label, '') AS size_label, SUM(fi.quantity) AS qty, SUM(fi.line_total) AS amount
+      `SELECT fi.item_name, ISNULL(fi.portion_label, '') AS size_label, SUM(fi.quantity) AS qty, SUM(fi.line_total) AS amount,
+              COUNT(DISTINCT fo.id) AS orders, MAX(mc.name) AS category
        FROM dbo.food_order_items fi JOIN dbo.food_orders fo ON fo.id = fi.order_id
        JOIN dbo.bar_orders o ON o.id = fo.bar_order_id JOIN dbo.invoices i ON i.id = o.invoice_id
+       LEFT JOIN dbo.menu_items mi ON mi.id = fi.menu_item_id LEFT JOIN dbo.menu_categories mc ON mc.id = mi.category_id
        WHERE o.lodge_id=@lodgeId AND fo.lodge_id=@lodgeId AND i.lodge_id=@lodgeId AND o.on_room_bill=1 AND i.status='ISSUED'
          AND fo.status <> 'CANCELLED' AND CAST(SWITCHOFFSET(i.created_at, '+05:30') AS date) BETWEEN @f AND @t
        GROUP BY fi.item_name, fi.portion_label`
@@ -1452,10 +1459,10 @@ async function salesReport(lodgeId, { from, to }) {
       byMethod: recovered.recordset.map((r) => ({ method: r.method, amount: round2(Number(r.amount)) })),
     },
     byItem: [
-      ...byItem.recordset.map((i) => ({ name: i.item_name, size: i.size_label, quantity: i.qty, ml: i.ml, amount: Number(i.amount), kind: 'DRINK' })),
-      ...byFood.recordset.map((i) => ({ name: i.item_name, size: i.size_label, quantity: i.qty, ml: 0, amount: Number(i.amount), kind: 'FOOD' })),
-      ...roomDrinks.recordset.map((i) => ({ name: i.item_name, size: i.size_label, quantity: i.qty, ml: i.ml, amount: Number(i.amount), kind: 'DRINK' })),
-      ...roomDishes.recordset.map((i) => ({ name: i.item_name, size: i.size_label, quantity: i.qty, ml: 0, amount: Number(i.amount), kind: 'FOOD' })),
+      ...byItem.recordset.map((i) => ({ name: i.item_name, size: i.size_label, category: i.category, orders: i.orders, quantity: i.qty, ml: i.ml, amount: Number(i.amount), kind: 'DRINK' })),
+      ...byFood.recordset.map((i) => ({ name: i.item_name, size: i.size_label, category: i.category || '', orders: i.orders, quantity: i.qty, ml: 0, amount: Number(i.amount), kind: 'FOOD' })),
+      ...roomDrinks.recordset.map((i) => ({ name: i.item_name, size: i.size_label, category: i.category, orders: i.orders, quantity: i.qty, ml: i.ml, amount: Number(i.amount), kind: 'DRINK' })),
+      ...roomDishes.recordset.map((i) => ({ name: i.item_name, size: i.size_label, category: i.category || '', orders: i.orders, quantity: i.qty, ml: 0, amount: Number(i.amount), kind: 'FOOD' })),
     ].sort((a, b) => b.amount - a.amount),
     byCategory: mergeCategories([
       ...byCat.recordset.map((c) => ({ category: c.category, ml: c.ml, amount: Number(c.amount) })),

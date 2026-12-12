@@ -85,7 +85,7 @@ class _Loaded extends StatelessWidget {
             ),
         ]),
         ReportFindings(laundryInsights(report)),
-        const RegisterLinks(['laundry']),
+        const RegisterLinks(['laundry-orders', 'laundry-items', 'laundry']),
       ],
     );
   }

@@ -131,7 +131,7 @@ class StaffAlertsViewModel extends StateNotifier<StaffAlertsState> {
                 category: 'enquiry',
                 message:
                     'New ${i.kind.toLowerCase()} enquiry from ${i.name} — ${i.referenceCode}.',
-                actionLabel: 'View',
+                section: 'enquiries',
               ),
             )
             .toList(),
@@ -159,7 +159,7 @@ class StaffAlertsViewModel extends StateNotifier<StaffAlertsState> {
       _overdueCheckin = nowOverdue;
       _merge(
         'checkin',
-        list.map((a) => StaffAlert(id: 'checkin-${a.bookingRoomId}', category: 'checkin', message: a.message, urgent: a.overdue)).toList(),
+        list.map((a) => StaffAlert(id: 'checkin-${a.bookingRoomId}', category: 'checkin', message: a.message, urgent: a.overdue, bookingId: a.bookingId, section: 'bookings')).toList(),
       );
     } catch (_) {
       _merge('checkin', const []);
@@ -182,7 +182,7 @@ class StaffAlertsViewModel extends StateNotifier<StaffAlertsState> {
       _overdueCheckout = nowOverdue;
       _merge(
         'checkout',
-        list.map((a) => StaffAlert(id: 'checkout-${a.bookingRoomId}', category: 'checkout', message: a.message, urgent: a.overdue)).toList(),
+        list.map((a) => StaffAlert(id: 'checkout-${a.bookingRoomId}', category: 'checkout', message: a.message, urgent: a.overdue, bookingId: a.bookingId, section: 'bookings')).toList(),
       );
     } catch (_) {
       _merge('checkout', const []);
@@ -224,6 +224,7 @@ class StaffAlertsViewModel extends StateNotifier<StaffAlertsState> {
                   id: 'workorder-${w.id}',
                   category: 'workOrder',
                   message: 'New work order — ${w.assetName}: ${_issueTypeLabel[w.issueType] ?? w.issueType} (opened ${_relativeTime(w.openedAt)}).',
+                  section: 'assets',
                 ))
             .toList(),
       );
@@ -262,6 +263,7 @@ class StaffAlertsViewModel extends StateNotifier<StaffAlertsState> {
             message: days < 0
                 ? '${a.name} — ${entry.value} coverage expired on ${_dateLabel(iso)}.'
                 : '${a.name} — ${entry.value} coverage expires on ${_dateLabel(iso)}.',
+            section: 'assets',
           ));
         }
       }
@@ -303,6 +305,7 @@ class StaffAlertsViewModel extends StateNotifier<StaffAlertsState> {
             category: 'order',
             message: 'Table ${o.tableLabel ?? '—'} · Order #${o.orderNumber} — still waiting $waited min for the kitchen to accept it.',
             urgent: true,
+            section: 'food',
           );
         }).toList(),
       );
@@ -338,6 +341,7 @@ class StaffAlertsViewModel extends StateNotifier<StaffAlertsState> {
                   id: 'housekeeping-${i.logId}-${i.kind}',
                   category: 'housekeeping',
                   message: '${i.spaceLabel}: ${i.kind == 'FOUND' ? 'Item found' : 'Problem reported'} — ${i.text}',
+                  section: 'housekeeping',
                 ))
             .toList(),
       );
@@ -376,6 +380,7 @@ class StaffAlertsViewModel extends StateNotifier<StaffAlertsState> {
                 id: 'reports-reminder',
                 category: 'reports',
                 message: 'Monthly reports for ${_monthNames[targetMonth - 1]} $targetYear are ready for your review.',
+                section: 'report-overview',
               ),
             ]
           : const [],

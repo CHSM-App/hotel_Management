@@ -110,7 +110,7 @@ class _Loaded extends StatelessWidget {
             BarsCard(title: 'Occupancy by room category', rows: categoryRows, max: 100, format: (v) => '${v.round()}%', color: AppTheme.edit),
         ]),
         ReportFindings(bookingInsights(report, occupancy)),
-        const RegisterLinks(['register', 'billing']),
+        const RegisterLinks(['bookings-orders', 'bookings-items', 'register', 'billing']),
       ],
     );
   }

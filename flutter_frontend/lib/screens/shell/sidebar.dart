@@ -244,7 +244,7 @@ class _SidebarNavState extends State<_SidebarNav> {
 
   @override
   Widget build(BuildContext context) {
-    final features = widget.features;
+    final features = widget.features.where((f) => !f.hidden).toList();
     final collapsed = widget.collapsed;
 
     String? activeGroup;

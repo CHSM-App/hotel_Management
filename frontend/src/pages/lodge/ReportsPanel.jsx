@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { apiGet, ApiError } from '../../lib/api';
 import { useUrlState } from '../../lib/urlState';
+import { handedRange } from '../../lib/accountsApi';
 import { REPORT_SECTIONS } from '../../lib/reportSections';
 import { BillsReport } from './Billing';
 import { getSession } from '../../lib/auth';
@@ -10,9 +11,6 @@ import BarReports from './BarReports';
 import ReportDownloadMenu from '../../components/ReportDownloadMenu';
 import ReportPreviewModal from '../../components/ReportPreviewModal';
 import {
-  BOOKING_STATUS_LABEL,
-  DOCUMENT_TYPE_LABEL,
-  tendersLabel,
   downloadBookingReportExcel,
   buildBookingReportPdf,
   downloadBookingReportPdf,
@@ -99,37 +97,6 @@ const ALL_TABS = [
   { key: 'assets', label: 'Assets', capability: 'hasAssets' },
 ];
 
-const EVENT_TYPE_LABEL = {
-  BIRTHDAY: 'Birthday',
-  WEDDING: 'Wedding',
-  RECEPTION: 'Reception',
-  ENGAGEMENT: 'Engagement',
-  CORPORATE: 'Corporate',
-  OTHER: 'Other',
-};
-
-const EVENT_STATUS_LABEL = {
-  DRAFT: 'Draft',
-  CONFIRMED: 'Confirmed',
-  SETTLED: 'Settled',
-  CANCELLED: 'Cancelled',
-};
-
-const ORDER_STATUS_LABEL = {
-  PENDING: 'Pending',
-  QUEUED: 'Queued',
-  PREPARING: 'Preparing',
-  READY: 'Ready',
-  DELIVERED: 'Delivered',
-  CANCELLED: 'Cancelled',
-};
-
-const ORDER_SOURCE_LABEL = {
-  ROOM: 'Room',
-  TABLE: 'Table',
-  COUNTER: 'Counter',
-};
-
 function todayIso() {
   return new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
 }
@@ -149,18 +116,6 @@ function lastDayOfMonth(year, month) {
 function formatDateOnly(dateStr) {
   const d = new Date(`${dateStr}T00:00:00Z`);
   return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
-}
-
-// Actual arrival/departure clock time. The row already carries the date the
-// stay was booked for, so only the time is shown; a stamp that fell on some
-// other date (a checkout past midnight) carries its date too, or it would read
-// as an impossibly early departure.
-function formatClockTime(value, plannedDateIso) {
-  const d = new Date(value);
-  const time = d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true });
-  const onDate = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-  if (onDate === plannedDateIso) return time;
-  return `${formatDateOnly(onDate)}, ${time}`;
 }
 
 // For real timestamps (an invoice's issued-at) — has its own timezone
@@ -279,9 +234,18 @@ export default function ReportsPanel({ lodge, permissions = [], only = null, onO
   const activeTab = TABS.some((t) => t.key === tab) ? tab : TABS[0]?.key;
   const [barViewHost, setBarViewHost] = useState(null);
   const [barActionsHost, setBarActionsHost] = useState(null);
-  const [fromDate, setFromDate] = useState(startOfMonthIso());
-  const [toDate, setToDate] = useState(todayIso());
+  // Coming back from a full register (rfrom/rto in the URL) keeps the dates it was showing.
+  const [fromDate, setFromDate] = useState(() => handedRange()?.from ?? startOfMonthIso());
+  const [toDate, setToDate] = useState(() => handedRange()?.to ?? todayIso());
   const validRange = Boolean(fromDate && toDate && toDate >= fromDate);
+
+  // The two full sheets a Sales-report tab links to, opened for the dates on screen.
+  const registerLinks = (tab, all, byItem) => (
+    <div className="reports-panel__links">
+      <button type="button" className="reports-panel__link" onClick={() => onOpenSection?.(`${tab}-orders`, { from: fromDate, to: toDate })}>{all} →</button>
+      <button type="button" className="reports-panel__link" onClick={() => onOpenSection?.(`${tab}-items`, { from: fromDate, to: toDate })}>{byItem} →</button>
+    </div>
+  );
 
   // Overview's trend chart comparison — on by default (it's the more useful
   // reading), against the previous period unless the owner asks for the same
@@ -293,7 +257,6 @@ export default function ReportsPanel({ lodge, permissions = [], only = null, onO
   const [bookingsError, setBookingsError] = useState('');
   // The Bookings tab is the detailed register — every column shown by
   // default; the toggle exists to hide the tax detail, not reveal it.
-  const [showTaxCols, setShowTaxCols] = useState(true);
   // Drives the fetch, not just the download — an owner should see on screen
   // exactly the rows the file will contain.
   const [downloadBusy, setDownloadBusy] = useState('');
@@ -750,30 +713,6 @@ export default function ReportsPanel({ lodge, permissions = [], only = null, onO
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fromDate, toDate, activeTab, compareMode]);
 
-  const bookingSortAccessors = useMemo(
-    () => ({
-      invoiceNumber: (b) => b.invoiceNumber,
-      guestName: (b) => b.guestName,
-      roomNumber: (b) => b.roomNumber,
-      checkInDate: (b) => b.checkInDate,
-      checkOutDate: (b) => b.checkOutDate,
-      nights: (b) => b.nights,
-      status: (b) => b.status,
-      advanceAmount: (b) => b.advanceAmount,
-      discountAmount: (b) => b.discountAmount,
-      taxableValue: (b) => b.taxableValue,
-      cgstAmount: (b) => b.cgstAmount,
-      sgstAmount: (b) => b.sgstAmount,
-      roundOff: (b) => b.roundOff,
-      billedAmount: (b) => b.billedAmount,
-      balanceCollected: (b) => b.balanceCollected,
-    }),
-    []
-  );
-  const [sortedBookings, bookingSort, toggleBookingSort] = useSortedRows(
-    bookings?.bookings,
-    bookingSortAccessors
-  );
 
   const occupancySortAccessors = useMemo(
     () => ({
@@ -831,71 +770,15 @@ export default function ReportsPanel({ lodge, permissions = [], only = null, onO
     gstInvoiceSortAccessors
   );
 
-  const eventSortAccessors = useMemo(
-    () => ({
-      invoiceNumber: (ev) => ev.invoiceNumber,
-      title: (ev) => ev.title,
-      organiserName: (ev) => ev.organiserName,
-      venueName: (ev) => ev.venueName,
-      startAt: (ev) => ev.startAt,
-      pax: (ev) => ev.finalPax ?? ev.guaranteedPax ?? ev.expectedPax,
-      status: (ev) => ev.status,
-      advanceAmount: (ev) => ev.advanceAmount,
-      totalAmount: (ev) => ev.totalAmount,
-      balanceDue: (ev) => ev.balanceDue,
-      creditAmount: (ev) => ev.creditAmount || 0,
-    }),
+  const foodItemSortAccessors = useMemo(
+    () => ({ name: (i) => i.name, portion: (i) => i.portion, orders: (i) => i.orders, quantity: (i) => i.quantity, amount: (i) => i.amount }),
     []
   );
-  const [sortedEvents, eventSort, toggleEventSort] = useSortedRows(events?.events, eventSortAccessors);
+  // Top 10 by sale amount (the API sends them ranked); the share below is of the whole period.
+  const topFoodItems = useMemo(() => (foodOrders?.byItem || []).slice(0, 10), [foodOrders]);
+  const [sortedFoodItems, foodItemSort, toggleFoodItemSort] = useSortedRows(topFoodItems, foodItemSortAccessors);
 
-  const foodOrderSortAccessors = useMemo(
-    () => ({
-      orderNumber: (o) => o.orderNumber,
-      placedAt: (o) => o.placedAt,
-      source: (o) => o.source,
-      guestName: (o) => o.guestName,
-      itemCount: (o) => o.itemCount,
-      status: (o) => o.status,
-      invoiceNumber: (o) => o.invoiceNumber,
-      subtotal: (o) => o.subtotal,
-    }),
-    []
-  );
-  const [sortedFoodOrders, foodOrderSort, toggleFoodOrderSort] = useSortedRows(
-    foodOrders?.orders,
-    foodOrderSortAccessors
-  );
-
-  const serviceSortAccessors = useMemo(
-    () => ({
-      serviceName: (s) => s.serviceName,
-      uses: (s) => s.uses,
-      quantity: (s) => s.quantity,
-      value: (s) => s.value,
-    }),
-    []
-  );
-  const [sortedServices, serviceSort, toggleServiceSort] = useSortedRows(
-    servicesReport?.byService,
-    serviceSortAccessors
-  );
-
-  const serviceUsageSortAccessors = useMemo(
-    () => ({
-      startedAt: (u) => u.startedAt,
-      serviceName: (u) => u.serviceName,
-      guestName: (u) => u.guestName,
-      status: (u) => (u.voided ? 'Voided' : u.status),
-      invoiceNumber: (u) => u.invoiceNumber || (u.onRoomBill ? 'Room bill' : ''),
-      lineTotal: (u) => u.lineTotal,
-    }),
-    []
-  );
-  const [sortedServiceUsages, serviceUsageSort, toggleServiceUsageSort] = useSortedRows(
-    servicesReport?.usages,
-    serviceUsageSortAccessors
-  );
+  const foodItemsTotal = (foodOrders?.byItem || []).reduce((t, i) => t + i.amount, 0);
 
   const linenItemSortAccessors = useMemo(
     () => ({
@@ -1260,153 +1143,9 @@ export default function ReportsPanel({ lodge, permissions = [], only = null, onO
                   onClose={() => setPreviewOpen(false)}
                 />
               )}
-
-              <div className="reports-panel__table-bar">
-                <p className="reports-panel__section-label">Booking register</p>
-                <label className="reports-panel__tax-toggle">
-                  <input
-                    type="checkbox"
-                    checked={showTaxCols}
-                    onChange={(e) => setShowTaxCols(e.target.checked)}
-                  />
-                  Tax columns
-                </label>
-              </div>
-
-              {bookings.bookings.length === 0 ? (
-                <div className="dash-card">
-                  <div className="dash-state">
-                    No bookings arrived in this period.
-                  </div>
-                </div>
-              ) : (
-                <div className="dash-card">
-                  <div className="dash-table-scroll">
-                    <table className="dash-table">
-                      <thead>
-                        <tr>
-                          <SortTh label="Bill no." sortKey="invoiceNumber" sort={bookingSort} onSort={toggleBookingSort} />
-                          <SortTh label="Guest" sortKey="guestName" sort={bookingSort} onSort={toggleBookingSort} />
-                          <SortTh label="Room" sortKey="roomNumber" sort={bookingSort} onSort={toggleBookingSort} />
-                          <SortTh label="Check-in" sortKey="checkInDate" sort={bookingSort} onSort={toggleBookingSort} />
-                          <SortTh label="Check-out" sortKey="checkOutDate" sort={bookingSort} onSort={toggleBookingSort} />
-                          <SortTh label="Nights" sortKey="nights" sort={bookingSort} onSort={toggleBookingSort} />
-                          <SortTh label="Status" sortKey="status" sort={bookingSort} onSort={toggleBookingSort} />
-                          <SortTh label="Advance" sortKey="advanceAmount" sort={bookingSort} onSort={toggleBookingSort} />
-                          {showTaxCols && (
-                            <>
-                              <SortTh label="Discount" sortKey="discountAmount" sort={bookingSort} onSort={toggleBookingSort} />
-                              <SortTh label="Taxable value" sortKey="taxableValue" sort={bookingSort} onSort={toggleBookingSort} />
-                              <SortTh label="CGST" sortKey="cgstAmount" sort={bookingSort} onSort={toggleBookingSort} />
-                              <SortTh label="SGST" sortKey="sgstAmount" sort={bookingSort} onSort={toggleBookingSort} />
-                              <SortTh label="Round off" sortKey="roundOff" sort={bookingSort} onSort={toggleBookingSort} />
-                            </>
-                          )}
-                          <SortTh label="Room billed" sortKey="billedAmount" sort={bookingSort} onSort={toggleBookingSort} />
-                          <SortTh label="Balance" sortKey="balanceCollected" sort={bookingSort} onSort={toggleBookingSort} />
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {sortedBookings.map((b) => (
-                          <tr key={b.id}>
-                            <td>{b.invoiceNumber || '—'}</td>
-                            <td>
-                              {b.guestName}
-                              <br />
-                              <span className="reports-panel__muted">{b.guestPhone}</span>
-                            </td>
-                            <td>
-                              {b.roomNumber}
-                              <br />
-                              <span className="reports-panel__muted">{b.categoryName}</span>
-                            </td>
-                            <td>
-                              {formatDateOnly(b.checkInDate)}
-                              <br />
-                              <span className="reports-panel__muted">
-                                {b.actualCheckInAt
-                                  ? `In ${formatClockTime(b.actualCheckInAt, b.checkInDate)}`
-                                  : 'Not arrived'}
-                              </span>
-                            </td>
-                            <td>
-                              {formatDateOnly(b.checkOutDate)}
-                              <br />
-                              <span className="reports-panel__muted">
-                                {b.actualCheckOutAt
-                                  ? `Out ${formatClockTime(b.actualCheckOutAt, b.checkOutDate)}`
-                                  : 'Not checked out'}
-                              </span>
-                            </td>
-                            <td>{b.nights}</td>
-                            <td>
-                              <span
-                                className={`badge ${b.status === 'CANCELLED' ? 'badge--off' : 'badge--on'}`}
-                              >
-                                {BOOKING_STATUS_LABEL[b.status] || b.status}
-                              </span>
-                            </td>
-                            <td>
-                              {b.advanceAmount ? formatPrice(b.advanceAmount) : '—'}
-                              {Boolean(b.advanceAmount) && b.advanceTenders?.length > 0 && (
-                                <>
-                                  <br />
-                                  <span className="reports-panel__muted">{tendersLabel(b.advanceTenders)}</span>
-                                </>
-                              )}
-                            </td>
-                            {showTaxCols && (
-                              <>
-                                <td>{b.discountAmount != null ? formatPrice(b.discountAmount) : '—'}</td>
-                                <td>{b.taxableValue != null ? formatPrice(b.taxableValue) : '—'}</td>
-                                <td>{b.cgstAmount != null ? formatPrice(b.cgstAmount) : '—'}</td>
-                                <td>{b.sgstAmount != null ? formatPrice(b.sgstAmount) : '—'}</td>
-                                <td>{b.roundOff != null ? formatPrice(b.roundOff) : '—'}</td>
-                              </>
-                            )}
-                            <td>
-                              {b.billedAmount != null ? (
-                                <>
-                                  {formatPrice(b.billedAmount)}
-                                  <br />
-                                  <span className="reports-panel__muted">
-                                    {DOCUMENT_TYPE_LABEL[b.documentType] || b.documentType}
-                                  </span>
-                                </>
-                              ) : b.status === 'CANCELLED' ? (
-                                <>
-                                  —
-                                  <br />
-                                  <span className="reports-panel__muted">Cancelled · not billed</span>
-                                </>
-                              ) : (
-                                <>
-                                  —
-                                  <br />
-                                  <span className="reports-panel__muted">
-                                    Not billed · booked {formatPrice(b.totalPrice)}
-                                  </span>
-                                </>
-                              )}
-                            </td>
-                            <td>
-                              {b.balanceCollected ? formatPrice(b.balanceCollected) : '—'}
-                              {Boolean(b.balanceCollected) && b.balanceTenders?.length > 0 && (
-                                <>
-                                  <br />
-                                  <span className="reports-panel__muted">{tendersLabel(b.balanceTenders)}</span>
-                                </>
-                              )}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              )}
             </>
           )}
+          {registerLinks('bookings', 'View all bookings', 'View room wise sale')}
         </>
       )}
 
@@ -1927,79 +1666,9 @@ export default function ReportsPanel({ lodge, permissions = [], only = null, onO
                   onClose={() => setEventsPreviewOpen(false)}
                 />
               )}
-
-              <p className="reports-panel__section-label">Functions &amp; events</p>
-
-              {events.events.length === 0 ? (
-                <div className="dash-card">
-                  <div className="dash-state">No functions in this period.</div>
-                </div>
-              ) : (
-                <div className="dash-card">
-                  <div className="dash-table-scroll">
-                    <table className="dash-table">
-                      <thead>
-                        <tr>
-                          <SortTh label="Bill no." sortKey="invoiceNumber" sort={eventSort} onSort={toggleEventSort} />
-                          <SortTh label="Function" sortKey="title" sort={eventSort} onSort={toggleEventSort} />
-                          <SortTh label="Organiser" sortKey="organiserName" sort={eventSort} onSort={toggleEventSort} />
-                          <SortTh label="Venue" sortKey="venueName" sort={eventSort} onSort={toggleEventSort} />
-                          <SortTh label="Date" sortKey="startAt" sort={eventSort} onSort={toggleEventSort} />
-                          <SortTh label="Pax" sortKey="pax" sort={eventSort} onSort={toggleEventSort} />
-                          <SortTh label="Status" sortKey="status" sort={eventSort} onSort={toggleEventSort} />
-                          <SortTh label="Advance" sortKey="advanceAmount" sort={eventSort} onSort={toggleEventSort} />
-                          <SortTh label="Total" sortKey="totalAmount" sort={eventSort} onSort={toggleEventSort} />
-                          <SortTh label="On credit" sortKey="creditAmount" sort={eventSort} onSort={toggleEventSort} />
-                          <SortTh label="Balance due" sortKey="balanceDue" sort={eventSort} onSort={toggleEventSort} />
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {sortedEvents.map((ev) => (
-                          <tr key={ev.id}>
-                            <td>{ev.invoiceNumber || '—'}</td>
-                            <td>
-                              {ev.title}
-                              <br />
-                              <span className="reports-panel__muted">
-                                {EVENT_TYPE_LABEL[ev.eventType] || ev.eventType}
-                              </span>
-                            </td>
-                            <td>
-                              {ev.organiserName}
-                              <br />
-                              <span className="reports-panel__muted">{ev.organiserPhone}</span>
-                            </td>
-                            <td>{ev.venueName}</td>
-                            <td>{formatTimestamp(ev.startAt)}</td>
-                            <td>{ev.finalPax ?? ev.guaranteedPax ?? ev.expectedPax}</td>
-                            <td>
-                              <span
-                                className={`badge ${ev.status === 'CANCELLED' ? 'badge--off' : 'badge--on'}`}
-                              >
-                                {EVENT_STATUS_LABEL[ev.status] || ev.status}
-                              </span>
-                            </td>
-                            <td>{ev.advanceAmount ? formatPrice(ev.advanceAmount) : '—'}</td>
-                            <td>{formatPrice(ev.totalAmount)}</td>
-                            <td>
-                              {ev.creditAmount ? formatPrice(ev.creditAmount) : '—'}
-                              {ev.creditParty && (
-                                <>
-                                  <br />
-                                  <span className="reports-panel__muted">{ev.creditParty}</span>
-                                </>
-                              )}
-                            </td>
-                            <td>{ev.balanceDue ? formatPrice(ev.balanceDue) : '—'}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              )}
             </>
           )}
+          {registerLinks('events', 'View all events', 'View event type wise sale')}
         </>
       )}
 
@@ -2047,86 +1716,9 @@ export default function ReportsPanel({ lodge, permissions = [], only = null, onO
                   onClose={() => setServicesPreviewOpen(false)}
                 />
               )}
-
-              <p className="reports-panel__section-label">By service</p>
-              {servicesReport.byService.length === 0 ? (
-                <div className="dash-card">
-                  <div className="dash-state">No services used in this period.</div>
-                </div>
-              ) : (
-                <div className="dash-card">
-                  <div className="dash-table-scroll">
-                    <table className="dash-table">
-                      <thead>
-                        <tr>
-                          <SortTh label="Service" sortKey="serviceName" sort={serviceSort} onSort={toggleServiceSort} />
-                          <SortTh label="Uses" sortKey="uses" sort={serviceSort} onSort={toggleServiceSort} />
-                          <SortTh label="Quantity" sortKey="quantity" sort={serviceSort} onSort={toggleServiceSort} />
-                          <SortTh label="Value" sortKey="value" sort={serviceSort} onSort={toggleServiceSort} />
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {sortedServices.map((s) => (
-                          <tr key={s.serviceName}>
-                            <td>{s.serviceName}</td>
-                            <td>{s.uses}</td>
-                            <td>{s.quantity}</td>
-                            <td>{formatPrice(s.value)}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              )}
-
-              <p className="reports-panel__section-label">Every use</p>
-              {servicesReport.usages.length > 0 && (
-                <div className="dash-card">
-                  <div className="dash-table-scroll">
-                    <table className="dash-table">
-                      <thead>
-                        <tr>
-                          <SortTh label="Started" sortKey="startedAt" sort={serviceUsageSort} onSort={toggleServiceUsageSort} />
-                          <SortTh label="Service" sortKey="serviceName" sort={serviceUsageSort} onSort={toggleServiceUsageSort} />
-                          <SortTh label="Guest" sortKey="guestName" sort={serviceUsageSort} onSort={toggleServiceUsageSort} />
-                          <SortTh label="Status" sortKey="status" sort={serviceUsageSort} onSort={toggleServiceUsageSort} />
-                          <SortTh label="Bill no." sortKey="invoiceNumber" sort={serviceUsageSort} onSort={toggleServiceUsageSort} />
-                          <SortTh label="Amount" sortKey="lineTotal" sort={serviceUsageSort} onSort={toggleServiceUsageSort} />
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {sortedServiceUsages.map((u) => (
-                          <tr key={u.id}>
-                            <td>{formatTimestamp(u.startedAt)}</td>
-                            <td>
-                              {u.serviceName} × {u.quantity}
-                            </td>
-                            <td>
-                              {u.guestName || '—'}
-                              {u.roomNumber && (
-                                <>
-                                  <br />
-                                  <span className="reports-panel__muted">Room {u.roomNumber}</span>
-                                </>
-                              )}
-                            </td>
-                            <td>
-                              <span className={`badge ${u.status === 'CANCELLED' || u.voided ? 'badge--off' : 'badge--on'}`}>
-                                {u.voided ? 'Voided' : u.status === 'IN_USE' ? 'In use' : u.status === 'COMPLETED' ? 'Completed' : 'Cancelled'}
-                              </span>
-                            </td>
-                            <td>{u.invoiceNumber || (u.onRoomBill ? 'Room bill' : '—')}</td>
-                            <td>{formatPrice(u.lineTotal)}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              )}
             </>
           )}
+          {registerLinks('services', 'View all uses', 'View service wise sale')}
         </>
       )}
 
@@ -2332,6 +1924,7 @@ export default function ReportsPanel({ lodge, permissions = [], only = null, onO
               )}
             </>
           )}
+          {registerLinks('laundry', 'View all orders', 'View item wise report')}
         </>
       )}
 
@@ -2398,7 +1991,7 @@ export default function ReportsPanel({ lodge, permissions = [], only = null, onO
         </>
       )}
 
-      {activeTab === 'bar' && validRange && <BarReports from={fromDate} to={toDate} lodgeName={lodge?.name} viewHost={barViewHost} actionsHost={barActionsHost} />}
+      {activeTab === 'bar' && validRange && <BarReports from={fromDate} to={toDate} lodgeName={lodge?.name} viewHost={barViewHost} actionsHost={barActionsHost} onOpenSection={onOpenSection} />}
 
       {activeTab === 'food' && (
         <>
@@ -2463,98 +2056,57 @@ export default function ReportsPanel({ lodge, permissions = [], only = null, onO
                 />
               )}
 
-              <p className="reports-panel__section-label">Items sold</p>
+              <p className="reports-panel__section-label">Top selling items</p>
 
               <div className="dash-card">
                 {(foodOrders.byItem || []).length === 0 ? (
                   <div className="dash-state">No dishes sold in this period.</div>
                 ) : (
                   <div className="dash-table-scroll">
-                    <table className="dash-table">
+                    <table className="dash-table top-items">
                       <thead>
                         <tr>
-                          <th>#</th>
-                          <th>Item</th>
-                          <th>Portion</th>
-                          <th className="dash-table__num">Qty sold</th>
-                          <th className="dash-table__num">Sale amount</th>
+                          <th className="top-items__rank">#</th>
+                          <SortTh label="Item" sortKey="name" sort={foodItemSort} onSort={toggleFoodItemSort} />
+                          <SortTh label="Portion" sortKey="portion" sort={foodItemSort} onSort={toggleFoodItemSort} />
+                          <SortTh label="Total orders" sortKey="orders" className="dash-table__num" sort={foodItemSort} onSort={toggleFoodItemSort} />
+                          <SortTh label="Qty sold" sortKey="quantity" className="dash-table__num" sort={foodItemSort} onSort={toggleFoodItemSort} />
+                          <SortTh label="Sale amount" sortKey="amount" className="dash-table__num" sort={foodItemSort} onSort={toggleFoodItemSort} />
+                          <th className="dash-table__num top-items__share-th">Share of sales</th>
                         </tr>
                       </thead>
                       <tbody>
-                        {foodOrders.byItem.map((i, n) => (
-                          <tr key={`${i.kind}|${i.name}|${i.portion}`}>
-                            <td>{n + 1}</td>
-                            <td>{i.name}{i.kind === 'DRINK' && <small> (drink)</small>}</td>
-                            <td>{i.portion || '—'}</td>
-                            <td className="dash-table__num">{i.quantity}</td>
-                            <td className="dash-table__num">{formatPrice(i.amount)}</td>
-                          </tr>
-                        ))}
-                        <tr>
-                          <td />
-                          <td><b>Total</b></td>
-                          <td />
-                          <td className="dash-table__num"><b>{foodOrders.byItem.reduce((s, i) => s + i.quantity, 0)}</b></td>
-                          <td className="dash-table__num"><b>{formatPrice(foodOrders.byItem.reduce((s, i) => s + i.amount, 0))}</b></td>
-                        </tr>
+                        {sortedFoodItems.map((i, n) => {
+                          const share = foodItemsTotal ? (i.amount / foodItemsTotal) * 100 : 0;
+                          return (
+                            <tr key={`${i.kind}|${i.name}|${i.portion}`}>
+                              <td className="top-items__rank"><span className={`top-items__badge${n < 3 ? ' top-items__badge--top' : ''}`}>{n + 1}</span></td>
+                              <td className="top-items__name">{i.name}{i.kind === 'DRINK' && <small> (drink)</small>}</td>
+                              <td>{i.portion ? <span className="top-items__chip">{i.portion}</span> : <span className="top-items__none">—</span>}</td>
+                              <td className="dash-table__num">{i.orders}</td>
+                              <td className="dash-table__num">{i.quantity}</td>
+                              <td className="dash-table__num top-items__amount">{formatPrice(i.amount)}</td>
+                              <td className="top-items__share">
+                                <span className="top-items__bar" aria-hidden="true"><i style={{ width: `${Math.max(2, Math.round(share))}%` }} /></span>
+                                <b>{Math.round(share)}%</b>
+                              </td>
+                            </tr>
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>
                 )}
               </div>
 
-              <p className="reports-panel__section-label">Food orders</p>
-
-              {foodOrders.orders.length === 0 ? (
-                <div className="dash-card">
-                  <div className="dash-state">No food orders in this period.</div>
-                </div>
-              ) : (
-                <div className="dash-card">
-                  <div className="dash-table-scroll">
-                    <table className="dash-table">
-                      <thead>
-                        <tr>
-                          <SortTh label="Order" sortKey="orderNumber" sort={foodOrderSort} onSort={toggleFoodOrderSort} />
-                          <SortTh label="Placed" sortKey="placedAt" sort={foodOrderSort} onSort={toggleFoodOrderSort} />
-                          <SortTh label="Source" sortKey="source" sort={foodOrderSort} onSort={toggleFoodOrderSort} />
-                          <SortTh label="Guest" sortKey="guestName" sort={foodOrderSort} onSort={toggleFoodOrderSort} />
-                          <SortTh label="Items" sortKey="itemCount" sort={foodOrderSort} onSort={toggleFoodOrderSort} />
-                          <SortTh label="Status" sortKey="status" sort={foodOrderSort} onSort={toggleFoodOrderSort} />
-                          <SortTh label="Bill no." sortKey="invoiceNumber" sort={foodOrderSort} onSort={toggleFoodOrderSort} />
-                          <SortTh label="Amount" sortKey="subtotal" sort={foodOrderSort} onSort={toggleFoodOrderSort} />
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {sortedFoodOrders.map((o) => (
-                          <tr key={o.id}>
-                            <td>#{o.orderNumber}</td>
-                            <td>{formatTimestamp(o.placedAt)}</td>
-                            <td>
-                              {ORDER_SOURCE_LABEL[o.source] || o.source}
-                              <br />
-                              <span className="reports-panel__muted">
-                                {o.roomNumber || o.tableLabel || '—'}
-                              </span>
-                            </td>
-                            <td>{o.guestName || '—'}</td>
-                            <td>{o.itemCount}</td>
-                            <td>
-                              <span
-                                className={`badge ${o.status === 'CANCELLED' || o.voided ? 'badge--off' : 'badge--on'}`}
-                              >
-                                {o.voided ? 'Voided' : ORDER_STATUS_LABEL[o.status] || o.status}
-                              </span>
-                            </td>
-                            <td>{o.invoiceNumber || '—'}</td>
-                            <td>{formatPrice(o.subtotal)}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              )}
+              <div className="reports-panel__links">
+                <button type="button" className="reports-panel__link" onClick={() => onOpenSection?.('food-orders', { from: fromDate, to: toDate })}>
+                  View all orders →
+                </button>
+                <button type="button" className="reports-panel__link" onClick={() => onOpenSection?.('food-items', { from: fromDate, to: toDate })}>
+                  View item wise sale →
+                </button>
+              </div>
             </>
           )}
         </>

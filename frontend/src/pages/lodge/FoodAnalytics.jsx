@@ -1,4 +1,3 @@
-import { RankList } from './AnalyticsCharts';
 import './AnalyticsCharts.css';
 import PageLoader from '../../components/PageLoader';
 
@@ -32,12 +31,6 @@ export default function FoodAnalytics({ analytics, loading, error, foodOrders })
   const plotH = height - padBottom - 10;
   const barGap = 4;
   const barW = plotW / 24 - barGap;
-
-  const topItemRows = analytics.topFoodItems.map((item) => ({
-    label: item.itemName,
-    sub: `${item.quantity} ${item.quantity === 1 ? 'order' : 'orders'}`,
-    value: item.revenue,
-  }));
 
   return (
     <div className="analytics-section">
@@ -86,15 +79,6 @@ export default function FoodAnalytics({ analytics, loading, error, foodOrders })
           </svg>
         </div>
 
-      </div>
-
-      <p className="reports-panel__section-label">What's selling</p>
-      <div className="analytics-card">
-        {topItemRows.length > 0 ? (
-          <RankList rows={topItemRows} />
-        ) : (
-          <p className="analytics-empty">No food orders in this period.</p>
-        )}
       </div>
     </div>
   );

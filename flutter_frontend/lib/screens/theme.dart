@@ -454,6 +454,8 @@ class AppTheme {
       splashFactory: NoSplash.splashFactory,
       highlightColor: Colors.transparent,
       dialogTheme: const DialogThemeData(
+        // Sit in the lower half so a thumb on a tablet reaches the buttons.
+        alignment: Alignment(0, 0.6),
         backgroundColor: card,
         surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(

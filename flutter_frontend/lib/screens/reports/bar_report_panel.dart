@@ -161,7 +161,7 @@ class _BarReportPanelState extends ConsumerState<BarReportPanel> {
           ..._items(d.sales, 'DRINK'),
           ..._items(d.sales, 'FOOD'),
           Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: _stock(d.stock)),
-          const RegisterLinks(['billing', 'barMenu']),
+          const RegisterLinks(['bar-orders', 'bar-items', 'billing', 'barMenu']),
         ],
       ],
     );

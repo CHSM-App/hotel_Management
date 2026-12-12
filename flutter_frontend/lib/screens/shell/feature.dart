@@ -36,6 +36,9 @@ class Feature {
   /// SIDEBAR_GROUP_ORDER). Null for a section that lists on its own.
   final String? group;
 
+  /// A page reached only from a link (a report's full register), never listed in the sidebar.
+  final bool hidden;
+
   const Feature({
     required this.key,
     required this.title,
@@ -45,6 +48,7 @@ class Feature {
     this.capability,
     this.anyCapabilities = const [],
     this.group,
+    this.hidden = false,
   });
 
   bool availableTo(Me me) {
@@ -432,6 +436,117 @@ const kFeatures = <Feature>[
     group: 'Reports & Analytics',
   ),
   // Bills, Expenses and Other Income.
+  // The Restaurant report's full registers; opened from its links, not the sidebar.
+  Feature(
+    key: 'food-orders',
+    title: 'View all orders',
+    icon: Icons.receipt_long_rounded,
+    permission: 'reports.view',
+    capability: 'servesFood',
+    group: 'Reports & Analytics',
+    hidden: true,
+  ),
+  Feature(
+    key: 'food-items',
+    title: 'View item wise sale',
+    icon: Icons.restaurant_menu_rounded,
+    permission: 'reports.view',
+    capability: 'servesFood',
+    group: 'Reports & Analytics',
+    hidden: true,
+  ),
+  Feature(
+    key: 'bar-orders',
+    title: 'View all orders',
+    icon: Icons.receipt_long_rounded,
+    permission: 'bar.report',
+    altPermissions: ['bar.manage'],
+    capability: 'hasBar',
+    group: 'Reports & Analytics',
+    hidden: true,
+  ),
+  Feature(
+    key: 'bar-items',
+    title: 'View item wise sale',
+    icon: Icons.local_bar_rounded,
+    permission: 'bar.report',
+    altPermissions: ['bar.manage'],
+    capability: 'hasBar',
+    group: 'Reports & Analytics',
+    hidden: true,
+  ),
+  Feature(
+    key: 'bookings-orders',
+    title: 'View all bookings',
+    icon: Icons.receipt_long_rounded,
+    permission: 'reports.view',
+    capability: 'hasRooms',
+    group: 'Reports & Analytics',
+    hidden: true,
+  ),
+  Feature(
+    key: 'bookings-items',
+    title: 'View room wise sale',
+    icon: Icons.bar_chart_rounded,
+    permission: 'reports.view',
+    capability: 'hasRooms',
+    group: 'Reports & Analytics',
+    hidden: true,
+  ),
+  Feature(
+    key: 'events-orders',
+    title: 'View all events',
+    icon: Icons.receipt_long_rounded,
+    permission: 'reports.view',
+    capability: 'hasEvents',
+    group: 'Reports & Analytics',
+    hidden: true,
+  ),
+  Feature(
+    key: 'events-items',
+    title: 'View event type wise sale',
+    icon: Icons.bar_chart_rounded,
+    permission: 'reports.view',
+    capability: 'hasEvents',
+    group: 'Reports & Analytics',
+    hidden: true,
+  ),
+  Feature(
+    key: 'services-orders',
+    title: 'View all uses',
+    icon: Icons.receipt_long_rounded,
+    permission: 'reports.view',
+    capability: 'hasOtherServices',
+    group: 'Reports & Analytics',
+    hidden: true,
+  ),
+  Feature(
+    key: 'services-items',
+    title: 'View service wise sale',
+    icon: Icons.bar_chart_rounded,
+    permission: 'reports.view',
+    capability: 'hasOtherServices',
+    group: 'Reports & Analytics',
+    hidden: true,
+  ),
+  Feature(
+    key: 'laundry-orders',
+    title: 'View all orders',
+    icon: Icons.receipt_long_rounded,
+    permission: 'reports.view',
+    capability: 'hasLaundry',
+    group: 'Reports & Analytics',
+    hidden: true,
+  ),
+  Feature(
+    key: 'laundry-items',
+    title: 'View item wise report',
+    icon: Icons.bar_chart_rounded,
+    permission: 'reports.view',
+    capability: 'hasLaundry',
+    group: 'Reports & Analytics',
+    hidden: true,
+  ),
   Feature(
     key: 'report-finance',
     title: 'Finance reports',

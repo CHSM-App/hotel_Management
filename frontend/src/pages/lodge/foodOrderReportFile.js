@@ -193,9 +193,29 @@ function ordersSheet(report) {
   };
 }
 
+function itemsSheet(report) {
+  const items = report.byItem || [];
+  const sum = items.reduce((t, i) => t + Number(i.amount || 0), 0);
+  const share = (i) => (sum ? `${Math.round((i.amount / sum) * 100)}%` : '0%');
+  const rows = [headerRow(['Item', 'Portion', 'Total orders', 'Qty sold', 'Sale amount', 'Share'])];
+  for (const i of items)
+    rows.push([text(i.name), text(i.portion || ''), count(i.orders), count(i.quantity), money(i.amount), { ...text(share(i)), align: 'right' }]);
+  rows.push(
+    totalsRow([
+      bold('Total'),
+      text(''),
+      text(''),
+      count(items.reduce((t, i) => t + i.quantity, 0)),
+      money(sum),
+      text(''),
+    ])
+  );
+  return { data: rows, sheet: 'Items sold', stickyRowsCount: 1, columns: [{ width: 30 }, { width: 14 }, { width: 13 }, { width: 12 }, { width: 14 }, { width: 9 }] };
+}
+
 export async function downloadFoodOrdersReportExcel(report) {
   const { default: writeXlsxFile } = await import('write-excel-file/browser');
-  const workbook = await writeXlsxFile([summarySheet(report), ordersSheet(report)], {
+  const workbook = await writeXlsxFile([summarySheet(report), itemsSheet(report), ordersSheet(report)], {
     fontFamily: 'Calibri',
     fontSize: 11,
   });
@@ -437,6 +457,33 @@ export async function buildFoodOrdersReportPdf(report) {
     fontSize: 8,
     rowHeight: 14,
   });
+
+  const items = report.byItem || [];
+  const itemsTotal = items.reduce((t, i) => t + Number(i.amount || 0), 0);
+  if (items.length > 0) {
+    layout.subheading(`Items sold — ${items.length}`);
+    layout.table({
+      columns: [
+        { label: 'Item', width: CONTENT_WIDTH - 310 },
+        { label: 'Portion', width: 70 },
+        { label: 'Orders', width: 50, align: 'right' },
+        { label: 'Qty sold', width: 55, align: 'right' },
+        { label: 'Sale amount', width: 85, align: 'right' },
+        { label: 'Share', width: 50, align: 'right' },
+      ],
+      rows: items.map((i) => [
+        i.name,
+        i.portion || '—',
+        String(i.orders ?? ''),
+        String(i.quantity),
+        formatAmount(i.amount),
+        `${itemsTotal ? Math.round((i.amount / itemsTotal) * 100) : 0}%`,
+      ]),
+      totals: ['Total', '', '', String(items.reduce((t, i) => t + i.quantity, 0)), formatAmount(itemsTotal), ''],
+      fontSize: 8,
+      rowHeight: 14,
+    });
+  }
 
   layout.newPage();
   layout.heading(`Register — ${plural(report.orders.length, 'order')} placed ${period}`, {

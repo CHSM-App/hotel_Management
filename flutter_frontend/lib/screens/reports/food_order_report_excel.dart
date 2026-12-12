@@ -32,10 +32,12 @@ class FoodOrderReportExcel {
     _summarySheet(excel, report);
     _ordersSheet(excel, report);
     final items = excel['Items sold'];
-    items.appendRow([for (final h in ['Item', 'Portion', 'Quantity', 'Amount']) xl.TextCellValue(h)]);
+    items.appendRow([for (final h in ['Item', 'Portion', 'Total orders', 'Qty sold', 'Sale amount', 'Share %']) xl.TextCellValue(h)]);
+    final total = report.byItem.fold<double>(0, (t, i) => t + i.amount);
     for (final i in report.byItem) {
       items.appendRow([
-        xl.TextCellValue(i.name), xl.TextCellValue(i.portion), xl.IntCellValue(i.quantity), xl.DoubleCellValue(i.amount),
+        xl.TextCellValue(i.name), xl.TextCellValue(i.portion), xl.IntCellValue(i.orders), xl.IntCellValue(i.quantity),
+        xl.DoubleCellValue(i.amount), xl.IntCellValue(total > 0 ? (i.amount / total * 100).round() : 0),
       ]);
     }
 

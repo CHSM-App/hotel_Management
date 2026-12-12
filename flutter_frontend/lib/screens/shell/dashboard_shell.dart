@@ -19,6 +19,7 @@ import '../billing/billing_screen.dart';
 import '../billing/event_billing_screen.dart';
 import '../billing/numbering_screen.dart';
 import '../bookings/bookings_screen.dart';
+import '../bookings/booking_detail_screen.dart';
 import '../bookings/register_screen.dart';
 import '../credit/credit_screen.dart';
 import '../customers/customers_screen.dart';
@@ -38,7 +39,10 @@ import '../laundry/laundry_screen.dart';
 import '../placeholder_screen.dart';
 import '../profile/profile_screen.dart';
 import '../profile/whatsapp_settings_screen.dart';
+import '../reports/bar_register_page.dart';
+import '../reports/food_register_page.dart';
 import '../reports/report_links.dart';
+import '../reports/report_register_page.dart';
 import '../reports/reports_screen.dart';
 import '../rooms/rooms_rates_screen.dart';
 import '../services/services_screen.dart';
@@ -279,7 +283,6 @@ class _DashboardShellState extends ConsumerState<DashboardShell> {
                     : _toggleRail,
                 onToggleFocus: compact ? null : _toggleFocus,
                 lodgeName: me?.lodge.name,
-                aiCredit: (me != null && me.lodge.aiIdScan) ? me.lodge.aiScanRemaining : null,
                 userName: me?.user.name,
                 userRole: me?.user.roleName,
                 onProfileTap: me == null
@@ -291,10 +294,16 @@ class _DashboardShellState extends ConsumerState<DashboardShell> {
                 bell: (me != null && _canSeeStaffAlerts(me))
                     ? StaffAlertsBell(
                         alerts: staffAlerts,
-                        // The bell's "View" on an enquiry alert: straight to
-                        // the Enquiries section.
+                        // A tapped card: a booking's own page, or the section
+                        // that handles it (when this login can see it).
                         onAction: (a) {
-                          if (a.category == 'enquiry') _select('enquiries');
+                          if (a.bookingId != null) {
+                            Navigator.of(context).push(
+                              MaterialPageRoute(builder: (_) => BookingDetailScreen(bookingId: a.bookingId!)),
+                            );
+                          } else if (a.section != null && _features(me).any((f) => f.key == a.section)) {
+                            _select(a.section!);
+                          }
                         },
                       )
                     : null,
@@ -682,6 +691,30 @@ class _DashboardShellState extends ConsumerState<DashboardShell> {
         return ReportsScreen(key: const ValueKey('acc-pnl'), only: 'profitLoss', headerActions: _headerActions);
       case 'report-overview':
         return ReportsScreen(key: const ValueKey('report-overview'), only: 'overview', headerActions: _headerActions, onOpenSection: _select);
+      case 'bookings-orders':
+        return ReportRegisterPage(key: const ValueKey('bookings-orders'), tab: 'bookings', kind: 'orders', onBack: () => _select('report-sales'));
+      case 'bookings-items':
+        return ReportRegisterPage(key: const ValueKey('bookings-items'), tab: 'bookings', kind: 'items', onBack: () => _select('report-sales'));
+      case 'events-orders':
+        return ReportRegisterPage(key: const ValueKey('events-orders'), tab: 'events', kind: 'orders', onBack: () => _select('report-sales'));
+      case 'events-items':
+        return ReportRegisterPage(key: const ValueKey('events-items'), tab: 'events', kind: 'items', onBack: () => _select('report-sales'));
+      case 'services-orders':
+        return ReportRegisterPage(key: const ValueKey('services-orders'), tab: 'services', kind: 'orders', onBack: () => _select('report-sales'));
+      case 'services-items':
+        return ReportRegisterPage(key: const ValueKey('services-items'), tab: 'services', kind: 'items', onBack: () => _select('report-sales'));
+      case 'laundry-orders':
+        return ReportRegisterPage(key: const ValueKey('laundry-orders'), tab: 'laundry', kind: 'orders', onBack: () => _select('report-sales'));
+      case 'laundry-items':
+        return ReportRegisterPage(key: const ValueKey('laundry-items'), tab: 'laundry', kind: 'items', onBack: () => _select('report-sales'));
+      case 'bar-orders':
+        return BarRegisterPage(key: const ValueKey('bar-orders'), kind: 'orders', onBack: () => _select('report-sales'));
+      case 'bar-items':
+        return BarRegisterPage(key: const ValueKey('bar-items'), kind: 'items', onBack: () => _select('report-sales'));
+      case 'food-orders':
+        return FoodRegisterPage(key: const ValueKey('food-orders'), kind: 'orders', onBack: () => _select('report-sales'));
+      case 'food-items':
+        return FoodRegisterPage(key: const ValueKey('food-items'), kind: 'items', onBack: () => _select('report-sales'));
       case 'report-sales':
         return ReportsScreen(key: const ValueKey('report-sales'), only: 'sales', headerActions: _headerActions, onOpenSection: _select);
       case 'report-finance':
@@ -917,8 +950,6 @@ class _TopBar extends StatelessWidget {
   /// and no longer says whose property this is.
   final String? lodgeName;
 
-  /// AI ID scan credit left (Claude tokens); null when the scan is off.
-  final int? aiCredit;
   final String? userName;
   final String? userRole;
   final VoidCallback? onProfileTap;
@@ -930,7 +961,6 @@ class _TopBar extends StatelessWidget {
     this.bell,
     this.onToggleFocus,
     this.lodgeName,
-    this.aiCredit,
     this.userName,
     this.userRole,
     this.onProfileTap,
@@ -993,22 +1023,6 @@ class _TopBar extends StatelessWidget {
                 tooltip: 'Maximize view (F11)',
                 icon: const Icon(Icons.fullscreen_rounded, color: Colors.white, size: 24),
                 onPressed: onToggleFocus,
-              ),
-            if (aiCredit != null && AppTheme.atLeast(context, Tier.laptop))
-              Tooltip(
-                message: 'AI ID scan credit left (Claude tokens)',
-                child: Container(
-                  margin: const EdgeInsets.only(left: AppTheme.s8),
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: aiCredit! > 0 ? 0.12 : 0.28),
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                  child: Text(
-                    'AI scan credit: $aiCredit',
-                    style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
-                  ),
-                ),
               ),
             if (bell != null) bell!,
             if (AppTheme.atLeast(context, Tier.laptop) && userName != null)

@@ -83,7 +83,7 @@ class _HScrollTableState extends State<HScrollTable> {
                   // back.
                   return MediaQuery(
                     data: media.copyWith(
-                      padding: EdgeInsets.only(top: headerHeight, bottom: 10),
+                      padding: EdgeInsets.only(top: headerHeight, bottom: 16),
                     ),
                     child: Scrollbar(
                       controller: _rowsController,
@@ -98,7 +98,7 @@ class _HScrollTableState extends State<HScrollTable> {
                       child: MediaQuery(
                         data: media,
                         child: Padding(
-                          padding: const EdgeInsets.only(right: 10),
+                          padding: const EdgeInsets.only(right: 16),
                           child: child,
                         ),
                       ),
@@ -120,7 +120,7 @@ class _HScrollTableState extends State<HScrollTable> {
       controller: _controller,
       scrollDirection: Axis.horizontal,
       // Room under the last row so the bar never covers it.
-      padding: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.only(bottom: 16),
       child: widget.child,
     ),
   );

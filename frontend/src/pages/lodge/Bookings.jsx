@@ -1038,10 +1038,43 @@ export default function Bookings({
     setWindowDays(WINDOW_DAYS);
   };
 
-  // A whole page at a time — WINDOW_DAYS, not the current (possibly grown)
-  // windowDays, since goToMonth always resets the landing view back to a
-  // page. Stepping by the grown size would skip the days in between.
-  const stepWindow = (n) => goToMonth(addDays(month, n * WINDOW_DAYS));
+  // The arrows slide the chart one screenful instead of swapping the window.
+  // Scrolling any card moves the rest (onChartScroll), and running into either
+  // end grows the window, so this is only a smooth scroll.
+  const pageChart = (dir) => {
+    const el = [...scrollers.current][0];
+    const day = el?.querySelector('.tape-month__date');
+    const corner = el?.querySelector('.tape-month__corner');
+    if (!day?.offsetWidth) return;
+    const w = day.offsetWidth;
+    // Whole columns on screen. The one at the far edge becomes the first one
+    // after a forward click (and the first becomes the last going back), so
+    // the date the desk was looking at the end of stays in view.
+    const count = Math.max(2, Math.floor((el.clientWidth - (corner?.offsetWidth || 0)) / w));
+    const step = (count - 1) * w;
+    const targetFor = () => Math.round(el.scrollLeft / w) * w + dir * step;
+    // Own eased animation, not behavior:'smooth' — that is skipped entirely
+    // when the OS has animations off, and its length can't be set.
+    const slide = () => {
+      const from = el.scrollLeft;
+      const to = Math.max(0, Math.min(targetFor(), el.scrollWidth - el.clientWidth));
+      const t0 = performance.now();
+      const DURATION = 600;
+      const tick = (now) => {
+        const t = Math.min(1, (now - t0) / DURATION);
+        el.scrollLeft = from + (to - from) * (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
+        if (t < 1) requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    };
+    // Less than a page of earlier nights left: prepend some first, then slide.
+    if (dir < 0 && targetFor() < GROW_WITHIN_PX && windowDays < MAX_WINDOW_DAYS) {
+      growPast(el);
+      setTimeout(slide, 80);
+    } else {
+      slide();
+    }
+  };
 
   // Rooms are shown category by category rather than in one long list, so the
   // desk can see at a glance which grade of room is still sellable. Insertion
@@ -1288,25 +1321,6 @@ export default function Bookings({
     }
     return stats;
   }, [categorySections, occupancy, dates.length]);
-
-  // The whole-property figure the legend row shows, rolled up across every
-  // room rather than the window categoryStats covers. A percentage of the
-  // next thirty days read as near-zero no matter how full the house is
-  // tonight — one occupied night out of thirty looks the same on that scale
-  // as the property standing empty. Today is the one night the desk is
-  // actually asking about when it glances at this row.
-  const todayStats = useMemo(() => {
-    if (categorySections.length === 0) return null;
-    let sold = 0;
-    let capacity = 0;
-    for (const section of categorySections) {
-      for (const room of section.rooms) {
-        capacity += 1;
-        if (occupancy.get(String(room.id))?.has(today)) sold += 1;
-      }
-    }
-    return { sold, capacity, percent: capacity ? Math.round((sold / capacity) * 100) : 0 };
-  }, [categorySections, occupancy, today]);
 
   // Each category card, by name, so the chips above can reach the one they
   // stand for. A map rather than an array because the sections come and go as
@@ -4275,7 +4289,7 @@ export default function Bookings({
               type="button"
               className="tape-nav__arrow"
               aria-label="Previous 30 days"
-              onClick={() => stepWindow(-1)}
+              onClick={() => pageChart(-1)}
             >
               ‹
             </button>
@@ -4287,7 +4301,7 @@ export default function Bookings({
               type="button"
               className="tape-nav__arrow"
               aria-label="Next 30 days"
-              onClick={() => stepWindow(1)}
+              onClick={() => pageChart(1)}
             >
               ›
             </button>
@@ -4539,12 +4553,6 @@ export default function Bookings({
               </div>
             </>
           )}
-
-          {todayStats && (
-            <span className="tape-legend__sold" title="Rooms occupied tonight, across every category">
-              {todayStats.percent}% sold today
-            </span>
-          )}
         </div>
       )}
 
@@ -4581,7 +4589,6 @@ export default function Bookings({
       {!tapeError && tapeData && tapeData.rooms.length > 0 && (
         <div className="tape-months">
           {categorySections.map((section) => {
-            const stats = categoryStats.get(section.categoryName);
             return (
               <section
                 key={section.categoryName}
@@ -4600,15 +4607,6 @@ export default function Bookings({
                     <span>
                       {section.rooms.length} room{section.rooms.length === 1 ? '' : 's'}
                     </span>
-                  </div>
-                  <div
-                    className="tape-month-card__meter"
-                    title={`${stats.sold} of ${stats.capacity} room-nights sold this month`}
-                  >
-                    <span className="tape-month-card__meter-track">
-                      <span className="tape-month-card__meter-fill" style={{ width: `${stats.percent}%` }} />
-                    </span>
-                    <span className="tape-month-card__meter-value">{stats.percent}% sold</span>
                   </div>
                 </div>
                 <div

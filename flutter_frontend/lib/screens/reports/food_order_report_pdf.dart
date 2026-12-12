@@ -61,6 +61,7 @@ class FoodOrderReportPdf {
 
     return ReportPdfStyle.save(() {
       final doc = pw.Document();
+      final itemsTotal = report.byItem.fold<double>(0, (t, i) => t + i.amount);
       doc.addPage(
         pw.MultiPage(
           maxPages: 2000,
@@ -157,18 +158,23 @@ class FoodOrderReportPdf {
               ReportPdfStyle.heading('Items sold - ${report.byItem.length}'),
               ReportPdfStyle.table(
                 columns: const [
-                  ReportPdfColumn('Item', flex: 140),
-                  ReportPdfColumn('Portion', flex: 60),
-                  ReportPdfColumn('Quantity', flex: 40, align: pw.TextAlign.right),
-                  ReportPdfColumn('Amount', flex: 60, align: pw.TextAlign.right),
+                  ReportPdfColumn('Item', flex: 120),
+                  ReportPdfColumn('Portion', flex: 50),
+                  ReportPdfColumn('Orders', flex: 35, align: pw.TextAlign.right),
+                  ReportPdfColumn('Qty sold', flex: 40, align: pw.TextAlign.right),
+                  ReportPdfColumn('Sale amount', flex: 60, align: pw.TextAlign.right),
+                  ReportPdfColumn('Share', flex: 35, align: pw.TextAlign.right),
                 ],
                 rows: [
                   for (final i in report.byItem)
-                    [ReportPdfStyle.ascii(i.name), i.portion, '${i.quantity}', ReportPdfStyle.amount(i.amount)],
+                    [
+                      ReportPdfStyle.ascii(i.name), i.portion, '${i.orders}', '${i.quantity}', ReportPdfStyle.amount(i.amount),
+                      '${itemsTotal > 0 ? (i.amount / itemsTotal * 100).round() : 0}%',
+                    ],
                 ],
                 totals: [
-                  'Total', '', '${report.byItem.fold<int>(0, (t, i) => t + i.quantity)}',
-                  ReportPdfStyle.amount(report.byItem.fold<num>(0, (t, i) => t + i.amount)),
+                  'Total', '', '', '${report.byItem.fold<int>(0, (t, i) => t + i.quantity)}',
+                  ReportPdfStyle.amount(itemsTotal), '',
                 ],
               ),
             ],

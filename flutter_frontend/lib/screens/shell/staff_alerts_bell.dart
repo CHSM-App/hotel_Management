@@ -34,8 +34,8 @@ const _categoryOrder = ['enquiry', 'checkin', 'checkout', 'order', 'workOrder', 
 class StaffAlertsBell extends StatefulWidget {
   final List<StaffAlert> alerts;
 
-  /// Runs when staff tap an alert's action button (an enquiry's "View") —
-  /// the shell takes them to the section where it is handled.
+  /// Runs when staff tap a card — the shell takes them to the booking or
+  /// section where it is handled.
   final ValueChanged<StaffAlert>? onAction;
 
   const StaffAlertsBell({super.key, required this.alerts, this.onAction});
@@ -147,21 +147,47 @@ class _StaffAlertsBellState extends State<StaffAlertsBell> with SingleTickerProv
     );
   }
 
+  /// A phone gets the full page (back arrow); anything wider gets a panel that
+  /// slides in over the right half of the screen and slides back out.
   void _open(BuildContext context) {
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => StaffAlertsScreen(alerts: widget.alerts, onAction: widget.onAction),
+    if (AppTheme.isPhone(context)) {
+      Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => StaffAlertsScreen(alerts: widget.alerts, onAction: widget.onAction),
+        ),
+      );
+      return;
+    }
+    showGeneralDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: 'Close notifications',
+      barrierColor: Colors.black.withValues(alpha: 0.32),
+      transitionDuration: const Duration(milliseconds: 320),
+      pageBuilder: (ctx, _, __) => Align(
+        alignment: Alignment.centerRight,
+        child: SizedBox(
+          width: (MediaQuery.sizeOf(ctx).width * 0.5).clamp(380.0, 720.0),
+          child: StaffAlertsScreen(alerts: widget.alerts, onAction: widget.onAction, asPanel: true),
+        ),
+      ),
+      transitionBuilder: (ctx, anim, _, child) => SlideTransition(
+        position: Tween(begin: const Offset(1, 0), end: Offset.zero)
+            .animate(CurvedAnimation(parent: anim, curve: Curves.easeOutCubic, reverseCurve: Curves.easeInCubic)),
+        child: child,
       ),
     );
   }
 }
 
-/// Full-page staff alerts screen, reached by tapping the bell.
+/// Staff alerts: a full page on a phone, the body of the right-hand panel
+/// elsewhere ([asPanel]).
 class StaffAlertsScreen extends StatelessWidget {
   final List<StaffAlert> alerts;
   final ValueChanged<StaffAlert>? onAction;
+  final bool asPanel;
 
-  const StaffAlertsScreen({super.key, required this.alerts, this.onAction});
+  const StaffAlertsScreen({super.key, required this.alerts, this.onAction, this.asPanel = false});
 
   @override
   Widget build(BuildContext context) {
@@ -173,40 +199,76 @@ class StaffAlertsScreen extends StatelessWidget {
     final total = alerts.length;
     final urgentCount = alerts.where((a) => a.urgent).length;
 
-    return Scaffold(
-      backgroundColor: AppTheme.bg,
-      appBar: AppBar(
-        title: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text('Notifications'),
-            if (total > 0) ...[
-              const SizedBox(width: AppTheme.s8),
-              _CountBadge(count: total),
+    final title = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const Text('Notifications'),
+        if (total > 0) ...[
+          const SizedBox(width: AppTheme.s8),
+          _CountBadge(count: total),
+        ],
+      ],
+    );
+
+    final body = sections.isEmpty
+        ? const _EmptyState()
+        : ListView(
+            padding: const EdgeInsets.fromLTRB(AppTheme.s16, AppTheme.s8, AppTheme.s16, AppTheme.s24),
+            children: [
+              if (urgentCount > 0) _UrgentBanner(count: urgentCount),
+              for (final section in sections)
+                _Section(
+                  category: section.category,
+                  items: section.items,
+                  // Close first, then go: the panel or page must not be left
+                  // sitting on top of where the card leads.
+                  onOpen: (a) {
+                    Navigator.of(context).pop();
+                    onAction?.call(a);
+                  },
+                ),
             ],
-          ],
-        ),
-      ),
-      body: SafeArea(
-        child: sections.isEmpty
-            ? const _EmptyState()
-            : ListView(
-                padding: const EdgeInsets.fromLTRB(AppTheme.s16, AppTheme.s8, AppTheme.s16, AppTheme.s24),
+          );
+
+    if (!asPanel) {
+      return Scaffold(
+        backgroundColor: AppTheme.bg,
+        appBar: AppBar(title: title),
+        body: SafeArea(child: body),
+      );
+    }
+
+    return Material(
+      color: AppTheme.bg,
+      elevation: 16,
+      child: SafeArea(
+        child: Column(
+          children: [
+            Container(
+              height: 64,
+              padding: const EdgeInsets.symmetric(horizontal: AppTheme.s8),
+              decoration: const BoxDecoration(
+                color: AppTheme.card,
+                border: Border(bottom: BorderSide(color: AppTheme.border)),
+              ),
+              child: Row(
                 children: [
-                  if (urgentCount > 0) _UrgentBanner(count: urgentCount),
-                  for (final section in sections)
-                    _Section(
-                      category: section.category,
-                      items: section.items,
-                      onAction: onAction == null
-                          ? null
-                          : (a) {
-                              Navigator.of(context).pop();
-                              onAction!(a);
-                            },
-                    ),
+                  DefaultTextStyle(
+                    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: AppTheme.heading),
+                    child: Padding(padding: const EdgeInsets.only(left: AppTheme.s8), child: title),
+                  ),
+                  const Spacer(),
+                  IconButton(
+                    tooltip: 'Close',
+                    icon: const Icon(Icons.keyboard_double_arrow_right_rounded, color: AppTheme.muted),
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
                 ],
               ),
+            ),
+            Expanded(child: body),
+          ],
+        ),
       ),
     );
   }
@@ -284,22 +346,22 @@ class _UrgentBanner extends StatelessWidget {
 class _Section extends StatelessWidget {
   final String category;
   final List<StaffAlert> items;
-  final ValueChanged<StaffAlert>? onAction;
+  final ValueChanged<StaffAlert> onOpen;
 
-  const _Section({required this.category, required this.items, this.onAction});
+  const _Section({required this.category, required this.items, required this.onOpen});
 
   @override
   Widget build(BuildContext context) {
     final meta = _categoryMeta[category]!;
     return Padding(
-      padding: const EdgeInsets.only(bottom: AppTheme.s16 + AppTheme.s4),
+      padding: const EdgeInsets.only(bottom: AppTheme.s16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
             padding: const EdgeInsets.only(bottom: AppTheme.s8, left: AppTheme.s4),
             child: Text(
-              meta.label.toUpperCase(),
+              '${meta.label.toUpperCase()}  ·  ${items.length}',
               style: const TextStyle(
                 fontSize: 11,
                 fontWeight: FontWeight.w700,
@@ -308,79 +370,97 @@ class _Section extends StatelessWidget {
               ),
             ),
           ),
-          for (final a in items) _AlertRow(alert: a, meta: meta, onAction: onAction),
+          for (final a in items) _AlertCard(alert: a, meta: meta, onTap: () => onOpen(a)),
         ],
       ),
     );
   }
 }
 
-class _AlertRow extends StatelessWidget {
+/// One notification: icon tile, what it is, the message, and a chevron — the
+/// whole card is the tap target and leads to where it is handled.
+class _AlertCard extends StatelessWidget {
   final StaffAlert alert;
   final _CategoryMeta meta;
-  final ValueChanged<StaffAlert>? onAction;
+  final VoidCallback onTap;
 
-  const _AlertRow({required this.alert, required this.meta, this.onAction});
+  const _AlertCard({required this.alert, required this.meta, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
-    final urgent = alert.urgent;
-    final accentColor = urgent ? AppTheme.danger : meta.color;
+    final color = alert.urgent ? AppTheme.danger : meta.color;
+    final radius = BorderRadius.circular(AppTheme.rMedium);
 
-    return Container(
-      margin: const EdgeInsets.only(bottom: AppTheme.s12),
-      decoration: BoxDecoration(
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppTheme.s8),
+      child: Material(
         color: AppTheme.card,
-        borderRadius: BorderRadius.circular(AppTheme.rMedium),
-        boxShadow: AppTheme.subtle,
-        border: Border(left: BorderSide(color: accentColor, width: 3)),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(AppTheme.s12),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Container(
-              width: 38,
-              height: 38,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: accentColor.withValues(alpha: 0.12),
-                shape: BoxShape.circle,
-              ),
-              child: Icon(meta.icon, size: 18, color: accentColor),
+        borderRadius: radius,
+        elevation: 0,
+        child: InkWell(
+          borderRadius: radius,
+          onTap: onTap,
+          child: Container(
+            padding: const EdgeInsets.all(AppTheme.s12),
+            decoration: BoxDecoration(
+              borderRadius: radius,
+              border: Border.all(color: alert.urgent ? color.withValues(alpha: 0.35) : AppTheme.border),
             ),
-            const SizedBox(width: AppTheme.s12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    meta.label,
-                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppTheme.heading),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: 40,
+                  height: 40,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: color.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(AppTheme.rSmall + 2),
                   ),
-                  const SizedBox(height: AppTheme.s4),
-                  Text(
-                    alert.message,
-                    style: const TextStyle(fontSize: 13, height: 1.35, color: AppTheme.text),
-                  ),
-                  if (alert.actionLabel != null && onAction != null) ...[
-                    const SizedBox(height: AppTheme.s8),
-                    OutlinedButton(
-                      onPressed: () => onAction!(alert),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: accentColor,
-                        side: BorderSide(color: accentColor),
-                        visualDensity: VisualDensity.compact,
-                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                  child: Icon(meta.icon, size: 20, color: color),
+                ),
+                const SizedBox(width: AppTheme.s12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Text(
+                            meta.label,
+                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: color, letterSpacing: 0.2),
+                          ),
+                          if (alert.urgent) ...[
+                            const SizedBox(width: AppTheme.s8),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                              decoration: BoxDecoration(
+                                color: AppTheme.danger.withValues(alpha: 0.1),
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: const Text(
+                                'Urgent',
+                                style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: AppTheme.danger),
+                              ),
+                            ),
+                          ],
+                        ],
                       ),
-                      child: Text(alert.actionLabel!),
-                    ),
-                  ],
-                ],
-              ),
+                      const SizedBox(height: 3),
+                      Text(
+                        alert.message,
+                        style: const TextStyle(fontSize: 13.5, height: 1.4, color: AppTheme.heading),
+                      ),
+                    ],
+                  ),
+                ),
+                const Padding(
+                  padding: EdgeInsets.only(left: AppTheme.s8, top: 10),
+                  child: Icon(Icons.chevron_right_rounded, size: 20, color: AppTheme.muted),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );

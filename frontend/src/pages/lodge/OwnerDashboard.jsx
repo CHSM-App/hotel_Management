@@ -32,6 +32,10 @@ const CreditPage = lazy(() => import('./CreditPage'));
 const Enquiries = lazy(() => import('./Enquiries'));
 import { useEnquiryAlerts } from './useEnquiryAlerts';
 const ReportsPanel = lazy(() => import('./ReportsPanel'));
+const FoodRegisterPage = lazy(() => import('./FoodRegisterPage'));
+const BarRegisterPage = lazy(() => import('./BarRegisterPage'));
+const ReportRegisterPage = lazy(() => import('./ReportRegisterPage'));
+import ErrorBoundary from '../../components/ErrorBoundary';
 import { REPORT_SIDEBAR_SECTIONS, sectionKeyOfTab } from '../../lib/reportSections';
 const StaffAndRoles = lazy(() => import('./StaffAndRoles'));
 const FoodSetup = lazy(() => import('./FoodSetup'));
@@ -350,8 +354,13 @@ export default function OwnerDashboard() {
   const [rawPage] = useUrlState('page');
   // The old Restaurant billing link now lands on the Billing tab of the merged section.
   // Old links to the single Reports section land on the matching report.
+  // The Restaurant report's two full registers open as pages of their own, under Sales reports.
+  const foodRegister = { 'food-orders': 'orders', 'food-items': 'items' }[rawSection];
+  const barRegister = { 'bar-orders': 'orders', 'bar-items': 'items' }[rawSection];
+  // Room bookings, events, other services and laundry share one generic sheet page.
+  const otherRegister = /^(bookings|events|services|laundry)-(orders|items)$/.exec(rawSection || '');
   const activeSection =
-    rawSection === 'restaurantBilling' || rawSection === 'bar' ? 'food' : rawSection === 'reports'
+    foodRegister || barRegister || otherRegister ? 'report-sales' : rawSection === 'restaurantBilling' || rawSection === 'bar' ? 'food' : rawSection === 'reports'
         ? sectionKeyOfTab(rawTab || 'overview')
         : /^report-/.test(rawSection || '') && !REPORT_SIDEBAR_SECTIONS.includes(rawSection.slice(7))
           ? sectionKeyOfTab(rawSection.slice(7))
@@ -871,13 +880,6 @@ export default function OwnerDashboard() {
               {linkCopied === 'copied' ? 'Copied!' : linkCopied === 'failed' ? 'Press Ctrl+C' : 'Copy public link'}
             </button>
           ) : null}
-          {me?.lodge?.settings?.aiIdScan && (
-            <span className="dash-topbar__link-copy" title="AI ID scan credit left (Claude tokens)">
-              <span className="ai-credit__long">AI scan credit: </span>
-              <span className="ai-credit__short">AI </span>
-              {Number(me.lodge.settings.aiScanRemaining || 0).toLocaleString()}
-            </span>
-          )}
           {canSeeStaffAlerts && <StaffAlertsBell alerts={staffAlerts} />}
           {me?.user ? (
             <ProfileMenu
@@ -1207,7 +1209,13 @@ export default function OwnerDashboard() {
                 />
               )}
 
-              {activeFeature && activeFeature.key.startsWith('report-') && (
+              {activeFeature && foodRegister && <ErrorBoundary key={foodRegister}><FoodRegisterPage kind={foodRegister} lodge={me?.lodge} /></ErrorBoundary>}
+
+              {activeFeature && barRegister && <ErrorBoundary key={`bar-${barRegister}`}><BarRegisterPage kind={barRegister} lodge={me?.lodge} /></ErrorBoundary>}
+
+              {activeFeature && otherRegister && <ErrorBoundary key={rawSection}><ReportRegisterPage tab={otherRegister[1]} kind={otherRegister[2]} lodge={me?.lodge} /></ErrorBoundary>}
+
+              {activeFeature && !foodRegister && !barRegister && !otherRegister && activeFeature.key.startsWith('report-') && (
                 <ReportsPanel
                   key={activeFeature.key}
                   lodge={me?.lodge}

@@ -81,7 +81,7 @@ class _Loaded extends StatelessWidget {
             ),
         ]),
         ReportFindings(eventInsights(report)),
-        const RegisterLinks(['eventRegister', 'eventBilling']),
+        const RegisterLinks(['events-orders', 'events-items', 'eventRegister', 'eventBilling']),
       ],
     );
   }

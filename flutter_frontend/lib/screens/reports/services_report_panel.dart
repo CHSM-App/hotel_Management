@@ -55,7 +55,7 @@ class _Loaded extends StatelessWidget {
             BarsCard(title: 'Value and uses', rows: [for (final s in report.byService.take(8)) ('${s.serviceName} · ${s.uses} uses', s.value)]),
         ]),
         ReportFindings(serviceInsights(report)),
-        const RegisterLinks(['otherServices']),
+        const RegisterLinks(['services-orders', 'services-items', 'otherServices']),
       ],
     );
   }

@@ -20,7 +20,7 @@ const dayLabel = (d) => new Date(`${String(d).slice(0, 10)}T00:00:00`).toLocaleD
 // the controls here only show when it is used on its own.
 // viewHost / actionsHost: when the Reports page gives two slots in its top card, the Sales | Stock |
 // Bills switch and the Download menu are drawn there instead of in a row of their own.
-export default function BarReports({ from = null, to = null, lodgeName = '', viewHost = null, actionsHost = null }) {
+export default function BarReports({ from = null, to = null, lodgeName = '', viewHost = null, actionsHost = null, onOpenSection = null }) {
   const token = barToken();
   const [own, setOwn] = useState({ from: firstOfMonthIso(), to: todayIso() });
   const range = from && to ? { from, to } : own;
@@ -101,6 +101,12 @@ export default function BarReports({ from = null, to = null, lodgeName = '', vie
       {data && view === 'restaurant' && <Items d={data} kind="FOOD" />}
       {data && view === 'stock' && <Stock d={data} />}
       {data && view === 'bills' && <Bills d={data} />}
+      {onOpenSection && (
+        <div className="reports-panel__links">
+          <button type="button" className="reports-panel__link" onClick={() => onOpenSection('bar-orders', range)}>View all orders →</button>
+          <button type="button" className="reports-panel__link" onClick={() => onOpenSection('bar-items', range)}>View item wise sale →</button>
+        </div>
+      )}
     </div>
   );
 }
