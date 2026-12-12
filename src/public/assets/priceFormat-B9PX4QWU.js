@@ -1,0 +1,1 @@
+function e(e){let t=Number(e);return`${t<0?`-`:``}₹${Math.abs(t).toLocaleString(`en-IN`,{minimumFractionDigits:0})}`}export{e as t};
