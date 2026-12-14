@@ -29,10 +29,9 @@ class Sidebar extends StatelessWidget {
   final String? activeKey;
   final ValueChanged<String> onSelect;
 
-  /// Per-group open/closed overrides. A group not present here falls back to
-  /// "open iff it holds the active section" — the same default the web
-  /// sidebar's `groupOpen` uses.
-  final Map<String, bool> groupToggle;
+  /// The one open dropdown (a group name or 'Settings'), so opening one closes
+  /// the rest. Null follows the active section's group; '' is all closed.
+  final String? openGroup;
   final ValueChanged<String> onToggleGroup;
 
   /// Open housekeeping issue count — the same number the web rail's red
@@ -65,7 +64,7 @@ class Sidebar extends StatelessWidget {
     required this.features,
     required this.activeKey,
     required this.onSelect,
-    required this.groupToggle,
+    required this.openGroup,
     required this.onToggleGroup,
     this.issueCount = 0,
     required this.me,
@@ -105,7 +104,7 @@ class Sidebar extends StatelessWidget {
               features: features,
               activeKey: activeKey,
               onSelect: onSelect,
-              groupToggle: groupToggle,
+              openGroup: openGroup,
               onToggleGroup: onToggleGroup,
               collapsed: collapsed,
               issueCount: issueCount,
@@ -139,7 +138,7 @@ class _SidebarNav extends StatefulWidget {
   final List<Feature> features;
   final String? activeKey;
   final ValueChanged<String> onSelect;
-  final Map<String, bool> groupToggle;
+  final String? openGroup;
   final ValueChanged<String> onToggleGroup;
   final bool collapsed;
   final int issueCount;
@@ -159,7 +158,7 @@ class _SidebarNav extends StatefulWidget {
     required this.features,
     required this.activeKey,
     required this.onSelect,
-    required this.groupToggle,
+    required this.openGroup,
     required this.onToggleGroup,
     required this.collapsed,
     this.issueCount = 0,
@@ -202,7 +201,8 @@ class _SidebarNavState extends State<_SidebarNav> {
   void didUpdateWidget(covariant _SidebarNav oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.activeKey != widget.activeKey) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToActive());
+      // After the dropdowns have settled, so the row's position is final.
+      Future.delayed(_dropdownDuration, _scrollToActive);
     }
   }
 
@@ -220,7 +220,7 @@ class _SidebarNavState extends State<_SidebarNav> {
   }
 
   bool _groupOpen(String group, String? activeGroup) =>
-      widget.groupToggle[group] ?? (group == activeGroup);
+      (widget.openGroup ?? activeGroup) == group;
 
   Widget _item(Feature f) => KeyedSubtree(
     key: _keyFor(f.key),
@@ -314,11 +314,15 @@ class _SidebarNavState extends State<_SidebarNav> {
                           ? widget.issueCount
                           : 0,
                     ),
-                    if (_groupOpen(groups[i], activeGroup))
-                      for (final f in features.where(
-                        (f) => f.group == groups[i],
-                      ))
-                        _item(f),
+                    _Dropdown(
+                      open: _groupOpen(groups[i], activeGroup),
+                      children: [
+                        for (final f in features.where(
+                          (f) => f.group == groups[i],
+                        ))
+                          _item(f),
+                      ],
+                    ),
                   ],
                 ],
               ),
@@ -335,7 +339,12 @@ class _SidebarNavState extends State<_SidebarNav> {
               color: collapsed ? _railLine : AppTheme.sidebarBorder,
             ),
           ),
-          _SettingsNavRow(collapsed: collapsed, onTap: widget.onProfileTap),
+          _SettingsNavRow(
+            collapsed: collapsed,
+            open: _groupOpen('Settings', activeGroup),
+            onToggle: () => widget.onToggleGroup('Settings'),
+            onTap: widget.onProfileTap,
+          ),
         ],
       ),
     );
@@ -726,29 +735,115 @@ class _SidebarItem extends StatelessWidget {
   }
 }
 
+const _dropdownDuration = Duration(milliseconds: 360);
+
+/// The rows under a dropdown header: the box grows while the rows slide in one
+/// after another, and leave in the reverse order.
+class _Dropdown extends StatefulWidget {
+  final bool open;
+  final List<Widget> children;
+
+  const _Dropdown({required this.open, required this.children});
+
+  @override
+  State<_Dropdown> createState() => _DropdownState();
+}
+
+class _DropdownState extends State<_Dropdown>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: _dropdownDuration,
+    value: widget.open ? 1 : 0,
+  );
+
+  // Flipped on the way back, so a group closing gives up height exactly as fast
+  // as the one opening takes it and the headers in between glide, not bounce.
+  late final CurvedAnimation _size = CurvedAnimation(
+    parent: _controller,
+    curve: Curves.easeInOutCubicEmphasized,
+    reverseCurve: Curves.easeInOutCubicEmphasized.flipped,
+  );
+
+  @override
+  void didUpdateWidget(covariant _Dropdown oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.open != widget.open) {
+      widget.open ? _controller.forward() : _controller.reverse();
+    }
+  }
+
+  @override
+  void dispose() {
+    _size.dispose();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Widget _staggered(int i) {
+    // Each row starts a little after the one above it; all finish together
+    // within the last 60% of the run.
+    final start = 0.4 * i / widget.children.length;
+    final t = _controller.drive(
+      CurveTween(curve: Interval(start, start + 0.6, curve: Curves.easeOutCubic)),
+    );
+    return FadeTransition(
+      opacity: t,
+      child: SlideTransition(
+        position: t.drive(
+          Tween(begin: const Offset(-0.08, 0), end: Offset.zero),
+        ),
+        child: widget.children[i],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _controller,
+      // Fully closed rows are not built, so they take no focus or clicks.
+      builder: (context, _) => _controller.isDismissed
+          ? const SizedBox(width: double.infinity)
+          : IgnorePointer(
+              ignoring: !widget.open,
+              child: SizeTransition(
+                sizeFactor: _size,
+                alignment: Alignment.topCenter,
+                child: Column(
+                  children: [
+                    for (var i = 0; i < widget.children.length; i++)
+                      _staggered(i),
+                  ],
+                ),
+              ),
+            ),
+    );
+  }
+}
+
 /// The nav list's own last row — Settings, opening the profile screen.
 /// Styled the same as [_GroupHeader] above it (same uppercase label, same
 /// type) so it reads as one more section of the rail rather than a
 /// leftover item tacked on below the real groups — the one difference is
 /// the trailing icon: a plain chevron rather than the rotating one, since
 /// tapping this pushes a new screen instead of expanding rows in place.
-class _SettingsNavRow extends StatefulWidget {
+class _SettingsNavRow extends StatelessWidget {
   final bool collapsed;
+  final bool open;
+  final VoidCallback onToggle;
   final VoidCallback onTap;
 
-  const _SettingsNavRow({required this.collapsed, required this.onTap});
-
-  @override
-  State<_SettingsNavRow> createState() => _SettingsNavRowState();
-}
-
-class _SettingsNavRowState extends State<_SettingsNavRow> {
-  bool _open = false;
+  const _SettingsNavRow({
+    required this.collapsed,
+    required this.open,
+    required this.onToggle,
+    required this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
-    final onTap = widget.onTap;
-    if (widget.collapsed) {
+    if (collapsed) {
       final button = Material(
         color: Colors.transparent,
         borderRadius: BorderRadius.circular(AppTheme.rLarge - 6),
@@ -782,7 +877,7 @@ class _SettingsNavRowState extends State<_SettingsNavRow> {
           child: InkWell(
             borderRadius: BorderRadius.circular(AppTheme.rSmall),
             hoverColor: AppTheme.bg,
-            onTap: () => setState(() => _open = !_open),
+            onTap: onToggle,
             child: Padding(
               padding: const EdgeInsets.fromLTRB(
                 AppTheme.s12,
@@ -804,8 +899,8 @@ class _SettingsNavRowState extends State<_SettingsNavRow> {
                     ),
                   ),
                   AnimatedRotation(
-                    turns: _open ? 0.25 : 0,
-                    duration: const Duration(milliseconds: 150),
+                    turns: open ? 0.25 : 0,
+                    duration: _dropdownDuration,
                     child: const Icon(
                       Icons.chevron_right_rounded,
                       size: 16,
@@ -817,44 +912,48 @@ class _SettingsNavRowState extends State<_SettingsNavRow> {
             ),
           ),
         ),
-        if (_open)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 2),
-            child: Material(
-              color: Colors.transparent,
-              borderRadius: BorderRadius.circular(AppTheme.rLarge - 6),
-              child: InkWell(
+        _Dropdown(
+          open: open,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(bottom: 2),
+              child: Material(
+                color: Colors.transparent,
                 borderRadius: BorderRadius.circular(AppTheme.rLarge - 6),
-                hoverColor: AppTheme.bg,
-                onTap: onTap,
-                child: const Padding(
-                  padding: EdgeInsets.symmetric(
-                    horizontal: AppTheme.s12,
-                    vertical: AppTheme.s8 + 1,
-                  ),
-                  child: Row(
-                    children: [
-                      SizedBox(width: AppTheme.s8 + 3),
-                      Icon(
-                        Icons.person_outline_rounded,
-                        size: 18,
-                        color: AppTheme.sidebarTextMuted,
-                      ),
-                      SizedBox(width: AppTheme.s12 - 2),
-                      Text(
-                        'Profile',
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w400,
-                          color: AppTheme.sidebarText,
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(AppTheme.rLarge - 6),
+                  hoverColor: AppTheme.bg,
+                  onTap: onTap,
+                  child: const Padding(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: AppTheme.s12,
+                      vertical: AppTheme.s8 + 1,
+                    ),
+                    child: Row(
+                      children: [
+                        SizedBox(width: AppTheme.s8 + 3),
+                        Icon(
+                          Icons.person_outline_rounded,
+                          size: 18,
+                          color: AppTheme.sidebarTextMuted,
                         ),
-                      ),
-                    ],
+                        SizedBox(width: AppTheme.s12 - 2),
+                        Text(
+                          'Profile',
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w400,
+                            color: AppTheme.sidebarText,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
             ),
-          ),
+          ],
+        ),
       ],
     );
   }
@@ -913,7 +1012,7 @@ class _GroupHeader extends StatelessWidget {
                 const SizedBox(width: AppTheme.s8),
               ],
               AnimatedRotation(
-                duration: const Duration(milliseconds: 150),
+                duration: _dropdownDuration,
                 turns: expanded ? 0.5 : 0,
                 child: const Icon(
                   Icons.keyboard_arrow_down_rounded,

@@ -886,6 +886,7 @@ class BookingViewModel extends StateNotifier<BookingState> {
     String? idProofType,
     String? idProofNumber,
     XFile? idProofFile,
+    String? guestAddress,
     List<PaymentDraft> advanceLines = const [],
     List<GuestDraft> guests = const [],
     List<VehicleDraft> vehicles = const [],
@@ -897,6 +898,8 @@ class BookingViewModel extends StateNotifier<BookingState> {
       final advance = sumPayments(paid);
 
       final form = FormData.fromMap({
+        if (guestAddress != null && guestAddress.trim().isNotEmpty)
+          'guestAddress': guestAddress.trim(),
         if (idProofType != null) 'idProofType': idProofType,
         if (idProofNumber != null && idProofNumber.trim().isNotEmpty)
           'idProofNumber': idProofNumber.trim(),
@@ -1794,6 +1797,8 @@ class BookingViewModel extends StateNotifier<BookingState> {
   Future<Booking?> submit({
     required String guestName,
     required String guestPhone,
+    // Null leaves it unsent; on an edit, blank clears it.
+    String? guestAddress,
     required int numGuests,
     int? numChildren,
     String? idProofType,
@@ -1806,6 +1811,8 @@ class BookingViewModel extends StateNotifier<BookingState> {
     bool sendWhatsApp = false,
     int? enquiryId,
     PastStay? past,
+    // A platform booking (OtaDraft.toJson): its amount is the price.
+    Map<String, dynamic>? ota,
   }) async {
     if (state.submitting) return null;
     final room = state.room;
@@ -1815,16 +1822,23 @@ class BookingViewModel extends StateNotifier<BookingState> {
     try {
       final paid = advanceLines.where((l) => l.value > 0).toList();
       final advance = sumPayments(paid);
-      final rate = perNight(state.roomTotal, state.nights);
-      final discount = wholeAmount(state.discount);
+      final rate = ota == null ? perNight(state.roomTotal, state.nights) : null;
+      final discount = ota == null ? wholeAmount(state.discount) : null;
       final multiRoom = state.isMultiRoom;
       final window = multiRoom ? MultiRoomLogic.bookingWindow(state) : null;
       final tripCheckIn = window?.$1 ?? state.checkIn!;
       final tripCheckOut = multiRoom ? window?.$2 : state.checkOut;
 
       final formMap = <String, dynamic>{
+        if (ota != null) 'ota': jsonEncode(ota),
         if (multiRoom)
-          'rooms': _jsonList(MultiRoomLogic.roomsPayload(state))
+          'rooms': _jsonList(MultiRoomLogic.roomsPayload(state).map(
+            (r) => ota == null
+                ? r
+                : (Map.of(r)
+                    ..remove('basePriceOverride')
+                    ..remove('switchableCharges')),
+          ))
         else ...{
           'roomId': '${room.id}',
           // A dormitory always sends this — an empty list means buyout — the
@@ -1832,7 +1846,7 @@ class BookingViewModel extends StateNotifier<BookingState> {
           // ordinary room. A list of plain numbers, so no escaping is needed.
           if (room.isDormitory) 'bedIds': '[${state.bedIds.join(',')}]',
           if (rate != null) 'basePriceOverride': '$rate',
-          'switchableCharges': _extrasJson(),
+          if (ota == null) 'switchableCharges': _extrasJson(),
         },
         'checkInDate': iso(tripCheckIn),
         if (tripCheckOut != null) 'checkOutDate': iso(tripCheckOut),
@@ -1840,6 +1854,7 @@ class BookingViewModel extends StateNotifier<BookingState> {
         if (numChildren != null) 'numChildren': '$numChildren',
         'guestName': guestName.trim(),
         'guestPhone': guestPhone.trim(),
+        if (guestAddress != null) 'guestAddress': guestAddress.trim(),
         // Saving never sends the guest's WhatsApp confirmation by itself; the
         // "Booking saved" card has its own button for that.
         'sendWhatsApp': '$sendWhatsApp',
@@ -1962,6 +1977,8 @@ class BookingViewModel extends StateNotifier<BookingState> {
     required int bookingId,
     required String guestName,
     required String guestPhone,
+    // Null leaves it unsent; on an edit, blank clears it.
+    String? guestAddress,
     required int numGuests,
     int? numChildren,
     String? idProofType,
@@ -1974,6 +1991,8 @@ class BookingViewModel extends StateNotifier<BookingState> {
     // ISO date. A guest already checked in is moved to a different room from
     // this night; the nights before it stay priced in the old room.
     String? moveDate,
+    // A platform booking's details, only when the desk changed them.
+    Map<String, dynamic>? ota,
   }) async {
     if (state.submitting) return null;
     final room = state.room;
@@ -2008,7 +2027,10 @@ class BookingViewModel extends StateNotifier<BookingState> {
         'numGuests': '$numGuests',
         if (numChildren != null) 'numChildren': '$numChildren',
         'guestName': guestName.trim(),
-        'guestPhone': guestPhone.trim(),
+        // Blank only on a platform booking, which may have none: left as it is.
+        if (guestPhone.trim().isNotEmpty) 'guestPhone': guestPhone.trim(),
+        if (ota != null) 'ota': jsonEncode(ota),
+        if (guestAddress != null) 'guestAddress': guestAddress.trim(),
         // Set either way, never omitted — blank is how a concession already
         // agreed gets taken back, and that has to reach the server as an
         // explicit 0 rather than being read as "leave it alone".

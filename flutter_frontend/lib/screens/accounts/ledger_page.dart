@@ -18,11 +18,11 @@ import '../reports/report_links.dart';
 import '../theme.dart';
 import 'accounts_export.dart';
 import 'accounts_kit.dart';
+import 'entry_detail_dialog.dart';
 import 'voucher_form_screen.dart';
 
 const _weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const _monthShort = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const _presets = ['Today', 'Yesterday', 'Last 7 days', 'This month', 'Last month'];
 
 String _iso(DateTime d) =>
     '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
@@ -93,22 +93,9 @@ class _LedgerPageState extends ConsumerState<LedgerPage> {
   static DateTime _day(DateTime d) => DateTime(d.year, d.month, d.day);
 
   void _apply(String preset) {
-    final today = _day(DateTime.now());
-    switch (preset) {
-      case 'Today':
-        _from = _to = today;
-      case 'Yesterday':
-        _from = _to = today.subtract(const Duration(days: 1));
-      case 'Last 7 days':
-        _from = today.subtract(const Duration(days: 6));
-        _to = today;
-      case 'This month':
-        _from = DateTime(today.year, today.month, 1);
-        _to = today;
-      case 'Last month':
-        _from = DateTime(today.year, today.month - 1, 1);
-        _to = DateTime(today.year, today.month, 0);
-    }
+    final (from, to) = accPresetRange(preset);
+    _from = from;
+    _to = to;
     _preset = preset;
   }
 
@@ -168,9 +155,12 @@ class _LedgerPageState extends ConsumerState<LedgerPage> {
     );
   }
 
+  // In Income & Expense an expense row's id is the payment's, not the expense's,
+  // so expenses are only edited from the expense book.
   bool _canOpen(LedgerEntry e) =>
       !e.cancelled &&
-      ((e.isManual && e.voucherId != null) || (e.sourceType == 'EXPENSE' && e.sourceId != null));
+      ((e.isManual && e.voucherId != null) ||
+          (widget.kind == 'expenses' && e.sourceType == 'EXPENSE' && e.sourceId != null));
 
   /// Manual rows open the voucher form; expense rows open the Expenses tab's
   /// own form, so an expense is only ever edited in one place.
@@ -199,6 +189,58 @@ class _LedgerPageState extends ConsumerState<LedgerPage> {
     }
   }
 
+  /// The row's pop-up: what the ledger knows, what is behind it, and the way on
+  /// to the full record or the voucher / expense form.
+  Future<void> _showDetail(LedgerEntry e) async {
+    final billRow = (e.sourceType == 'INVOICE' || e.sourceType == 'BAR_BILL') && e.sourceId != null;
+    String rupees(num? v) => v == null || v == 0 ? '' : formatPrice(v);
+    final date = DateTime.tryParse(e.date);
+    final paidBy = _paidBy(e);
+    final rows = <(String, String)>[
+      ('Details', e.description ?? ''),
+      ('Paid by', paidBy.isNotEmpty ? paidBy : (e.mode == null ? '' : kPaymentMethodLabel[e.mode] ?? e.mode!)),
+      ('Reference', e.reference ?? ''),
+      ('Taxable value', rupees(e.taxable)),
+      ('CGST', rupees(e.cgst)),
+      ('SGST', rupees(e.sgst)),
+      // A manual sale carries its GST as one figure.
+      ('GST', e.cgst == 0 && e.sgst == 0 ? rupees(e.tax) : ''),
+      ('Non-GST', rupees(e.nonGst)),
+      ('Round off', rupees(e.roundOff)),
+      ('Paid', rupees(e.paid)),
+      ('Due', widget.kind == 'expenses' ? rupees(e.amount - (e.paid ?? 0)) : ''),
+    ];
+    final isIn = e.direction == 'IN', isOut = e.direction == 'OUT';
+    final head = EntryHead(
+      title: (e.party != null && e.party!.isNotEmpty) ? e.party! : (e.description ?? _chipLabel(e.category)),
+      subtitle: [
+        if ((e.docNo ?? '').isNotEmpty) e.docNo!,
+        date == null ? e.date : '${_weekdays[date.weekday - 1]}, ${formatDate(date)}',
+      ].join(' · '),
+      amount: '${isIn ? '+ ' : (isOut ? '- ' : '')}${formatPrice(e.amount)}',
+      pills: [
+        if (e.category.isNotEmpty) (_chipLabel(e.category), AccTone.info),
+        if (isIn) ('Money in', AccTone.good),
+        if (isOut) ('Money out', AccTone.bad),
+        if (_statusLabel(e.paymentStatus).isNotEmpty) (_statusLabel(e.paymentStatus), _statusTone(e.paymentStatus)),
+        (_origin(e), e.cancelled ? AccTone.bad : AccTone.neutral),
+      ],
+      rows: [for (final r in rows) if (r.$2.isNotEmpty) r],
+    );
+
+    var opened = false;
+    final go = await showEntryDetail(
+      context,
+      entry: e,
+      head: head,
+      action: !_canOpen(e) ? null : (e.isManual ? 'Edit voucher' : 'Edit expense'),
+      billRow: billRow,
+      onOpened: () => opened = true,
+    );
+    if (!mounted) return;
+    if (opened) _refresh();
+    if (go == true) await _editManual(e);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -352,9 +394,8 @@ class _LedgerPageState extends ConsumerState<LedgerPage> {
   Widget _datePill() => AccDatePill(
     label: _preset,
     dates: _rangeText,
-    onTap: () async {
-      final choice = await showAppDialog<String>(context, builder: (_) => _DatePresets(current: _preset));
-      if (choice == null || !mounted) return;
+    options: const [...accRangePresets, 'Custom'],
+    onSelected: (choice) async {
       if (choice == 'Custom') {
         await _pickCustom();
       } else {
@@ -635,13 +676,13 @@ class _LedgerPageState extends ConsumerState<LedgerPage> {
     }
     if (c.right) return accAmount(value, color: dim);
     if (_primaryCols.contains(c.label)) return accPrimary(value, color: dim);
-    return e.cancelled ? DeskText(value, size: 13, weight: FontWeight.w400, color: AppTheme.muted) : accSecondary(value);
+    return e.cancelled ? DeskText(value, size: 13, weight: FontWeight.w400, color: AppTheme.muted, wrap: true) : accSecondary(value);
   }
 
   DeskTable _table(LedgerResponse r) {
     final cols = _columns;
     Widget total(_Col c, int i, Map<String, num> t, String first, {Widget? second, double size = 13}) {
-      if (i == 0) return DeskText(first, size: size, weight: FontWeight.w700);
+      if (i == 0) return DeskText(first, size: size, weight: FontWeight.w700, wrap: true);
       if (i == 1 && second != null) return second;
       final s = c.total?.call(t);
       return s == null ? const SizedBox.shrink() : accAmount(s, strong: true, size: size);
@@ -669,7 +710,7 @@ class _LedgerPageState extends ConsumerState<LedgerPage> {
       for (final e in d.entries) {
         rows.add(
           DeskRow(
-            onTap: _canOpen(e) ? () => _editManual(e) : null,
+            onTap: () => _showDetail(e),
             cells: [for (final c in cols) _cell(c, e)],
           ),
         );
@@ -754,7 +795,7 @@ class _LedgerPageState extends ConsumerState<LedgerPage> {
         radius: AppTheme.rMedium,
         shadow: AppTheme.subtle,
         padding: const EdgeInsets.all(AppTheme.s12),
-        onTap: _canOpen(e) ? () => _editManual(e) : null,
+        onTap: () => _showDetail(e),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -766,8 +807,6 @@ class _LedgerPageState extends ConsumerState<LedgerPage> {
                 children: [
                   Text(
                     title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       color: e.cancelled ? AppTheme.muted : AppTheme.heading,
                       fontSize: 15,
@@ -801,7 +840,7 @@ class _LedgerPageState extends ConsumerState<LedgerPage> {
   }
 }
 
-/// "What kind of voucher?" for Money In & Out: money received or money paid.
+/// "What kind of voucher?" for Income & Expense: money received or money paid.
 class _ChooseKind extends StatelessWidget {
   const _ChooseKind();
 
@@ -841,57 +880,6 @@ class _ChooseKind extends StatelessWidget {
           const SizedBox(height: AppTheme.s12),
           option('RECEIPT', Icons.south_west_rounded, accIn, 'Money received', 'Cash or a payment not on a bill'),
           option('PAYMENT', Icons.north_east_rounded, accOut, 'Money paid', 'Cash or a payment you made'),
-        ],
-      ),
-    );
-  }
-}
-
-/// The date choices: the quick ranges, or pick your own.
-class _DatePresets extends StatelessWidget {
-  final String current;
-
-  const _DatePresets({required this.current});
-
-  @override
-  Widget build(BuildContext context) {
-    Widget row(String label, {IconData icon = Icons.event_rounded}) {
-      final on = label == current;
-      return InkWell(
-        borderRadius: BorderRadius.circular(AppTheme.rSmall),
-        onTap: () => Navigator.pop(context, label),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: AppTheme.s12, vertical: 12),
-          child: Row(
-            children: [
-              Icon(icon, size: 18, color: on ? AppTheme.accent : AppTheme.muted),
-              const SizedBox(width: AppTheme.s12),
-              Expanded(
-                child: Text(
-                  label,
-                  style: TextStyle(color: AppTheme.heading, fontSize: 15, fontWeight: on ? FontWeight.w700 : FontWeight.w400),
-                ),
-              ),
-              if (on) const Icon(Icons.check_rounded, size: 20, color: AppTheme.accent),
-            ],
-          ),
-        ),
-      );
-    }
-
-    return Padding(
-      padding: const EdgeInsets.all(AppTheme.s16),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const Padding(
-            padding: EdgeInsets.fromLTRB(AppTheme.s12, 0, 0, AppTheme.s8),
-            child: Text('Show entries for', style: TextStyle(color: AppTheme.heading, fontSize: 18, fontWeight: FontWeight.w700)),
-          ),
-          for (final p in _presets) row(p),
-          const Divider(height: 1, color: AppTheme.border),
-          row('Custom', icon: Icons.date_range_rounded),
         ],
       ),
     );

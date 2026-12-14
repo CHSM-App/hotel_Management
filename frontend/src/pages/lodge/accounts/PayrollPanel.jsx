@@ -28,7 +28,7 @@ const statusOf = (r) => STATUS[r.status] || ['Not set', 'off'];
 
 // Staff salaries: who is on payroll, each month's salary sheet and advances.
 // Every payment is booked as a normal expense under "Staff Salaries", so it also
-// shows in Expenses, Money In & Out and Profit & Loss.
+// shows in Expenses, Income & Expense and Profit & Loss.
 export default function PayrollPanel({ lodge, permissions = [], onOpenSection }) {
   const [tab, setTab] = useState('sheet');
   const tabs = [

@@ -42,6 +42,11 @@ async function listCategories(lodgeId, { includeInactive = false } = {}) {
   return result.recordset.map(mapCategory);
 }
 
+// Suggested names that have their own P&L row, tagged as they are created so
+// the owner doesn't have to. Can still be changed on the Categories tab.
+const INTEREST_NAMES = ['bank interest'];
+const TAX_NAMES = ['income tax'];
+
 async function createCategory(lodgeId, input) {
   const pool = await getPool();
 
@@ -54,17 +59,21 @@ async function createCategory(lodgeId, input) {
     throw new ApiError('A category with that name already exists.', 409, 'name');
   }
 
+  const isInterest = INTEREST_NAMES.includes(input.name.toLowerCase());
+  const isTax = TAX_NAMES.includes(input.name.toLowerCase());
   const result = await pool
     .request()
     .input('lodgeId', sql.BigInt, lodgeId)
     .input('name', sql.NVarChar, input.name)
+    .input('isInterest', sql.Bit, isInterest)
+    .input('isTax', sql.Bit, isTax)
     .query(`
-      INSERT INTO dbo.expense_categories (lodge_id, name)
+      INSERT INTO dbo.expense_categories (lodge_id, name, is_interest, is_tax)
       OUTPUT inserted.id
-      VALUES (@lodgeId, @name)
+      VALUES (@lodgeId, @name, @isInterest, @isTax)
     `);
 
-  return { id: result.recordset[0].id, name: input.name, isActive: true, isInterest: false, isTax: false };
+  return { id: result.recordset[0].id, name: input.name, isActive: true, isInterest, isTax };
 }
 
 // Every expense already filed under this category, past and future, counts

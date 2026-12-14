@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import ActionModal from '../../../components/ActionModal';
 import FilterPopover from '../../../components/FilterPopover';
 import MotionButton from '../../../components/MotionButton';
@@ -9,7 +10,10 @@ import { TONE, handedRange, categoryLabel, formatDayLong, formatRange, ledgerPat
 import { formatPrice } from '../priceFormat';
 import { PAYMENT_METHOD_LABEL, PAYMENT_METHOD_OPTIONS } from '../paymentMethods';
 import { Chip, ChipRow, DateRangeBar, ExportButtons, Pill, Stat, StatRow } from './AccountsKit';
+import EntryDetailModal, { FullView } from './EntryDetailModal';
 import VoucherModal from './VoucherModal';
+
+const ExpensesPanel = lazy(() => import('../ExpensesPanel'));
 
 const STATUS_TONE = { PAID: 'good', PARTIAL: 'low', PENDING: 'bad' };
 const statusLabel = (s) => (s ? s[0] + s.slice(1).toLowerCase() : '');
@@ -143,7 +147,7 @@ function usePhone() {
 // One Accounts ledger (sales, money in & out, expenses or GST) read from the
 // server for a date range, shown day by day with filters. App-generated entries
 // are read-only; entries typed in by hand can be edited, received or cancelled.
-export default function LedgerPage({ kind, title, hint, lodge, onOpenSection }) {
+export default function LedgerPage({ kind, title, hint, lodge, onOpenSection, onBillStay, onBillEvent }) {
   const token = getSession()?.token;
   const phone = usePhone();
   const [range, setRange] = useState(() => handedRange() || { preset: 'This month', ...presetRange('This month') });
@@ -161,6 +165,16 @@ export default function LedgerPage({ kind, title, hint, lodge, onOpenSection }) 
   const [voucher, setVoucher] = useState(null); // { type, voucher? }
   const [choosing, setChoosing] = useState(false);
   const [notice, setNotice] = useState('');
+  const [selected, setSelected] = useState(null); // entry shown in the detail pop-up
+  const [expensePopup, setExpensePopup] = useState(null); // { id } of an expense; no id = new one
+  // A full record opened from the pop-up lives in the history entry, so the
+  // browser's Back closes it and the ledger is as it was left.
+  const navigate = useNavigate();
+  const location = useLocation();
+  const view = location.state?.ledgerView;
+  const openView = (next) => navigate({ search: location.search }, { state: { ledgerView: next }, replace: Boolean(view) });
+  const closeView = () => navigate(-1);
+  const closeEntry = useCallback(() => setSelected(null), []);
 
   const columns = useMemo(() => columnsFor(kind), [kind]);
   const canAdd = kind !== 'gst';
@@ -203,6 +217,15 @@ export default function LedgerPage({ kind, title, hint, lodge, onOpenSection }) 
   }, [kind, query, token, reload]);
 
   const refresh = useCallback(() => setReload((x) => x + 1), []);
+  // Whatever was done in the full record may have changed the figures.
+  const wasViewing = useRef(false);
+  useEffect(() => {
+    if (view) wasViewing.current = true;
+    else if (wasViewing.current) {
+      wasViewing.current = false;
+      refresh();
+    }
+  }, [view, refresh]);
   const activeFilters = (direction ? 1 : 0) + (mode ? 1 : 0) + (status ? 1 : 0) + (showCancelled ? 1 : 0);
   const filtered = Boolean(q) || category != null || activeFilters > 0;
   const clearFilters = () => {
@@ -212,13 +235,15 @@ export default function LedgerPage({ kind, title, hint, lodge, onOpenSection }) 
     setShowCancelled(false);
   };
 
-  const canOpen = (e) => !cancelled(e) && ((e.isManual && e.voucherId) || (e.sourceType === 'EXPENSE' && e.sourceId));
-
-  // Manual rows open the voucher form; expense rows go to the Expenses page,
-  // so an expense is only ever edited in one place.
-  const openEntry = async (e) => {
-    if (!canOpen(e)) return;
-    if (!e.isManual) return onOpenSection?.('expenses');
+  // Manual entries open the voucher form; expense rows open the Expenses page's
+  // own form as a pop-up here.
+  const editEntry = async (e) => {
+    if (!e.isManual) {
+      // In Income & Expense the id is the payment's, so that one still goes to the page.
+      if (kind !== 'expenses') return onOpenSection?.('expenses');
+      setSelected(null);
+      return setExpensePopup({ id: e.sourceId });
+    }
     try {
       const res = await apiGet(`/accounts/vouchers/${e.voucherId}`, { token });
       setVoucher({ type: res.voucher.type, voucher: res.voucher });
@@ -227,10 +252,20 @@ export default function LedgerPage({ kind, title, hint, lodge, onOpenSection }) 
     }
   };
 
+  // What the detail pop-up can do with an entry, besides being read and linked from.
+  const actionFor = (e) => {
+    if (cancelled(e)) return null;
+    if (e.isManual && e.voucherId) return { label: 'Edit voucher', run: () => editEntry(e) };
+    // Only in the expense book: in Income & Expense the id is the payment's, not the expense's.
+    if (kind === 'expenses' && e.sourceId) return { label: 'Edit expense', run: () => editEntry(e) };
+    return null;
+  };
+  const action = selected && actionFor(selected);
+
   const add = () => {
     if (kind === 'sales') setVoucher({ type: 'SALE' });
     else if (kind === 'money') setChoosing(true);
-    else onOpenSection?.('expenses');
+    else setExpensePopup({});
   };
 
   const getTable = () => ({
@@ -389,7 +424,7 @@ export default function LedgerPage({ kind, title, hint, lodge, onOpenSection }) 
               </div>
               <ul className="acc-cards">
                 {d.entries.map((e, i) => (
-                  <EntryCard key={i} kind={kind} e={e} onOpen={canOpen(e) ? () => openEntry(e) : null} />
+                  <EntryCard key={i} kind={kind} e={e} onOpen={() => setSelected(e)} />
                 ))}
               </ul>
             </li>
@@ -408,7 +443,7 @@ export default function LedgerPage({ kind, title, hint, lodge, onOpenSection }) 
             </thead>
             <tbody>
               {days.map((d) => (
-                <DayRows key={d.date} day={d} columns={columns} cell={cell} canOpen={canOpen} openEntry={openEntry} />
+                <DayRows key={d.date} day={d} columns={columns} cell={cell} onSelect={setSelected} />
               ))}
             </tbody>
             <tfoot>
@@ -443,6 +478,32 @@ export default function LedgerPage({ kind, title, hint, lodge, onOpenSection }) 
         </ActionModal>
       )}
 
+      {selected && !view && (
+        <EntryDetailModal
+          key={`${selected.sourceType}-${selected.sourceId}`}
+          entry={selected}
+          head={entryHead(kind, selected)}
+          action={action}
+          onView={openView}
+          onClose={closeEntry}
+        />
+      )}
+
+      {expensePopup && (
+        <Suspense fallback={null}>
+          <ExpensesPanel
+            modalOnly
+            openExpenseId={expensePopup.id}
+            onClose={() => {
+              setExpensePopup(null);
+              refresh();
+            }}
+          />
+        </Suspense>
+      )}
+
+      {view && <FullView view={view} lodge={lodge} onClose={closeView} onView={openView} onBillStay={onBillStay} onBillEvent={onBillEvent} />}
+
       {voucher && (
         <VoucherModal
           key={voucher.voucher?.id ?? voucher.type}
@@ -459,7 +520,41 @@ export default function LedgerPage({ kind, title, hint, lodge, onOpenSection }) 
   );
 }
 
-function DayRows({ day, columns, cell, canOpen, openEntry }) {
+// What the ledger itself knows about a row, laid out for the pop-up: the header,
+// then the label/value lines. Empty and zero figures are left out.
+function entryHead(kind, e) {
+  const rupees = (v) => (n(v) !== 0 ? formatPrice(n(v)) : '');
+  const isIn = e.direction === 'IN';
+  const isOut = e.direction === 'OUT';
+  const rows = [
+    ['Details', e.description],
+    ['Paid by', paidBy(e) || modeOf(e)],
+    ['Reference', e.reference],
+    ['Taxable value', rupees(e.taxable)],
+    ['CGST', rupees(e.cgst)],
+    ['SGST', rupees(e.sgst)],
+    // A manual sale carries its GST as one figure.
+    ['GST', !n(e.cgst) && !n(e.sgst) ? rupees(e.tax) : ''],
+    ['Non-GST', rupees(e.nonGst)],
+    ['Round off', rupees(e.roundOff)],
+    ['Paid', rupees(e.paid)],
+    ['Due', kind === 'expenses' ? rupees(n(e.amount) - n(e.paid)) : ''],
+  ].filter(([, value]) => value);
+  const pills = [
+    ['info', categoryLabel(e.category)],
+    [isIn ? 'good' : 'bad', isIn ? 'Money in' : isOut ? 'Money out' : ''],
+    [STATUS_TONE[e.paymentStatus] || 'off', statusLabel(e.paymentStatus)],
+    [cancelled(e) ? 'bad' : 'off', originOf(e)],
+  ].filter(([, label]) => label);
+  return {
+    title: e.party || e.description || categoryLabel(e.category),
+    amount: `${isIn ? '+ ' : isOut ? '- ' : ''}${formatPrice(n(e.amount))}`,
+    pills,
+    rows,
+  };
+}
+
+function DayRows({ day, columns, cell, onSelect }) {
   const count = day.entries.length;
   return (
     <>
@@ -473,8 +568,10 @@ function DayRows({ day, columns, cell, canOpen, openEntry }) {
       {day.entries.map((e, i) => (
         <tr
           key={i}
-          className={`${canOpen(e) ? 'acc-row--click' : ''}${cancelled(e) ? ' acc-row--cancelled' : ''}`}
-          onClick={canOpen(e) ? () => openEntry(e) : undefined}
+          className={`acc-row--click${cancelled(e) ? ' acc-row--cancelled' : ''}`}
+          tabIndex={0}
+          onClick={() => onSelect(e)}
+          onKeyDown={(ev) => ev.key === 'Enter' && onSelect(e)}
         >
           {columns.map((c) => (
             <td key={c.label} className={`${c.money ? 'is-right' : ''}${!cancelled(e) ? (c.cls ? ` ${c.cls}` : c.primary || c.money ? ' acc-strong' : '') : ''}`}>
@@ -503,7 +600,7 @@ function EntryCard({ kind, e, onOpen }) {
           : '';
   const amountClass = cancelled(e) ? '' : isIn ? 'acc-in' : isOut ? 'acc-out' : '';
   return (
-    <li className={`acc-card${onOpen ? ' acc-card--click' : ''}`} onClick={onOpen || undefined}>
+    <li className="acc-card acc-card--click" tabIndex={0} onClick={onOpen} onKeyDown={(ev) => ev.key === 'Enter' && onOpen()}>
       <div>
         <div className="acc-card__title" style={cancelled(e) ? { textDecoration: 'line-through', color: 'var(--text-muted)' } : undefined}>{title}</div>
         {bits.length > 0 && <div className="acc-card__sub">{bits.join(' · ')}</div>}

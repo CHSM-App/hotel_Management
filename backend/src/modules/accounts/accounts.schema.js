@@ -86,6 +86,22 @@ const guestPaymentSchema = z.object({
   note: z.string().trim().max(200).optional().default(''),
 });
 
+// What a platform paid the property, for one or many of its bookings at once.
+const otaPayoutSchema = z.object({
+  date: pastDay,
+  paymentMethod: z.enum(MODES, { errorMap: () => ({ message: 'Choose how it was paid.' }) }),
+  referenceNumber: z.string().trim().max(80).optional().default(''),
+  items: z
+    .array(
+      z.object({
+        bookingId: z.coerce.number().int().positive(),
+        amount: z.coerce.number().positive('Enter an amount above zero.').max(99999999),
+      })
+    )
+    .min(1, 'Choose a booking.')
+    .max(200, 'Record at most 200 bookings at a time.'),
+});
+
 const lockSchema = z.object({ lockedUntil: pastDay.nullable() });
 
-module.exports = { guestPaymentSchema, lockSchema, rangeQuery, createVoucherSchema, updateVoucherSchema, cancelVoucherSchema, receiveVoucherSchema, todayIst };
+module.exports = { otaPayoutSchema, guestPaymentSchema, lockSchema, rangeQuery, createVoucherSchema, updateVoucherSchema, cancelVoucherSchema, receiveVoucherSchema, todayIst };

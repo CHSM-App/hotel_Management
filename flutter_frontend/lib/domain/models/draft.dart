@@ -6,6 +6,7 @@ library;
 import 'package:image_picker/image_picker.dart';
 
 import 'json.dart';
+import 'ota_channel.dart';
 
 // ── Constants the server enforces ───────────────────────────────────────────
 
@@ -66,6 +67,10 @@ class GuestDraft {
   /// copies their ID document from on save, unless a new photo is attached.
   int? fromBookingId;
 
+  /// Only the primary guest's is saved; a row keeps it so swapping who is
+  /// primary doesn't lose it. Not part of [toJson].
+  String address;
+
   GuestDraft({
     this.id,
     this.name = '',
@@ -76,6 +81,7 @@ class GuestDraft {
     this.idProofFile,
     this.hasDocument = false,
     this.fromBookingId,
+    this.address = '',
   });
 
   bool get isEmpty => name.trim().isEmpty;
@@ -182,6 +188,67 @@ class VehicleDraft {
   Map<String, dynamic> toJson() => {'number': number.trim(), 'type': type};
 }
 
+// ── A booking a platform sold, typed in at the desk ─────────────────────────
+
+/// What the desk copies off the platform's voucher. Mirrors otaSchema in
+/// bookings.schema.js.
+class OtaDraft {
+  /// A key of [kOtaPlatforms], 'other', or null for a direct booking.
+  String? platform;
+  String otherName;
+  String bookingId;
+  String amount;
+  String commission;
+  bool payAtHotel;
+  String? mealPlan;
+
+  OtaDraft({
+    this.platform,
+    this.otherName = '',
+    this.bookingId = '',
+    this.amount = '',
+    this.commission = '',
+    this.payAtHotel = false,
+    this.mealPlan,
+  });
+
+  String get channel => platform == 'other' ? otherName.trim().toLowerCase() : platform ?? '';
+
+  num get value => num.tryParse(amount.trim()) ?? 0;
+
+  /// The first thing still missing, or null.
+  String? get problem {
+    if (channel.isEmpty) return platform == 'other' ? 'Enter the platform name.' : 'Choose the platform.';
+    if (bookingId.trim().isEmpty) return 'Enter the platform booking ID.';
+    if (value <= 0) return 'Enter the amount the platform sold the stay for.';
+    return null;
+  }
+
+  Map<String, dynamic> toJson() => {
+    'channel': channel,
+    'externalBookingId': bookingId.trim(),
+    'amount': value,
+    'pah': payAtHotel,
+    if (num.tryParse(commission.trim()) != null) 'commission': num.parse(commission.trim()),
+    if (mealPlan != null) 'mealPlan': mealPlan,
+  };
+
+  factory OtaDraft.fromJson(Map<String, dynamic> json) {
+    final channel = asStringOrNull(json['channel']) ?? '';
+    final known = kOtaPlatforms.contains(channel);
+    String text(Object? v) => v == null || v == 0 ? '' : '$v';
+    return OtaDraft(
+      platform: channel.isEmpty ? null : (known ? channel : 'other'),
+      otherName: known ? '' : channel,
+      bookingId: json['externalBookingId']?.toString() ?? '',
+      amount: text(json['amount']),
+      commission: json['commission']?.toString() ?? '',
+      payAtHotel: json['pah'] == true,
+      mealPlan: asStringOrNull(json['mealPlan']),
+    );
+  }
+}
+
 // ── A parked booking form ───────────────────────────────────────────────────
 
 /// GET /bookings/drafts's own row — everything the tape chart and the drafts
@@ -242,6 +309,7 @@ class DraftForm {
   DateTime? checkOutDate;
   String guestName;
   String guestPhone;
+  String guestAddress;
   String? idProofType;
   String idProofNumber;
 
@@ -253,6 +321,9 @@ class DraftForm {
   List<PaymentDraft> advanceLines;
   String roomTotal;
   String discount;
+
+  /// [OtaDraft.toJson] for a platform booking, null for a direct one.
+  Map<String, dynamic>? ota;
 
   /// The party as two head counts — adults (the primary guest included) and
   /// children — which can sit above the named rows in [guests]. Null on a
@@ -270,6 +341,7 @@ class DraftForm {
     this.checkOutDate,
     this.guestName = '',
     this.guestPhone = '',
+    this.guestAddress = '',
     this.idProofType,
     this.idProofNumber = '',
     this.guests = const [],
@@ -280,6 +352,7 @@ class DraftForm {
     this.adultCount,
     this.childCount,
     this.extras = const {},
+    this.ota,
   });
 
   factory DraftForm.fromJson(Map<String, dynamic> json) {
@@ -292,6 +365,7 @@ class DraftForm {
     GuestDraft guestFrom(Map<String, dynamic> g, bool isChild) => GuestDraft(
       name: g['name']?.toString() ?? '',
       phone: g['phone']?.toString() ?? '',
+      address: g['address']?.toString() ?? '',
       idProofType: asStringOrNull(g['idProofType']),
       idProofNumber: g['idProofNumber']?.toString() ?? '',
       isChild: isChild,
@@ -336,6 +410,7 @@ class DraftForm {
       checkOutDate: DateTime.tryParse(json['checkOutDate']?.toString() ?? ''),
       guestName: primary?['name']?.toString() ?? '',
       guestPhone: primary?['phone']?.toString() ?? '',
+      guestAddress: primary?['address']?.toString() ?? '',
       idProofType: asStringOrNull(primary?['idProofType']),
       idProofNumber: primary?['idProofNumber']?.toString() ?? '',
       guests: guests,
@@ -350,6 +425,7 @@ class DraftForm {
           (adults.length + (asIntOrNull(json['extraGuests']) ?? 0)),
       childCount: asIntOrNull(json['childCount']) ?? children.length,
       extras: extras,
+      ota: (json['ota'] as Map?)?.cast<String, dynamic>(),
     );
   }
 
@@ -368,6 +444,7 @@ class DraftForm {
     Map<String, dynamic> guestJson(GuestDraft g) => {
       'name': g.name.trim(),
       if (g.phone.trim().isNotEmpty) 'phone': g.phone.trim(),
+      if (g.address.trim().isNotEmpty) 'address': g.address.trim(),
       if (g.idProofType != null) 'idProofType': g.idProofType,
       if (g.idProofNumber.trim().isNotEmpty)
         'idProofNumber': g.idProofNumber.trim(),
@@ -382,6 +459,7 @@ class DraftForm {
         {
           'name': guestName.trim(),
           if (guestPhone.trim().isNotEmpty) 'phone': guestPhone.trim(),
+          if (guestAddress.trim().isNotEmpty) 'address': guestAddress.trim(),
           if (idProofType != null) 'idProofType': idProofType,
           if (idProofNumber.trim().isNotEmpty)
             'idProofNumber': idProofNumber.trim(),
@@ -400,6 +478,7 @@ class DraftForm {
           .toList(),
       if (roomTotal.trim().isNotEmpty) 'roomTotal': roomTotal.trim(),
       if (discount.trim().isNotEmpty) 'discount': discount.trim(),
+      if (ota != null) 'ota': ota,
       // Strings, the way the web form keeps them, so either app reopens it.
       if (adultCount != null) 'adultCount': '$adultCount',
       if (childCount != null) 'childCount': '$childCount',

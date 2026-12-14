@@ -4,12 +4,7 @@ import { formatPrice } from './priceFormat';
 import { isHiddenExtra, selectionOf, toggleSelection, withQuantity } from './chargeSelections';
 import PageLoader from '../../components/PageLoader';
 import QtyStepper from '../../components/QtyStepper';
-
-const addDays = (iso, days) => {
-  const d = new Date(`${iso}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + days);
-  return d.toISOString().slice(0, 10);
-};
+import StayDates from './StayDates';
 
 // One further room of a multi-room booking: which room, its beds if it is a
 // dormitory, its extras, an optional agreed rate, and — when the booking's rooms
@@ -23,6 +18,7 @@ export default function ExtraRoomCard({
   dates,
   sameDates,
   pastMode = false,
+  hideExtras = false,
   editingBookingId,
   takenRoomIds,
   // The message the last failed save left against one of this card's controls
@@ -159,39 +155,15 @@ export default function ExtraRoomCard({
       </div>
 
       {!sameDates && (
-        <div className="field-row">
-          <div className="field">
-            <label htmlFor={`extraIn-${room.key}`}>Check-in</label>
-            <input
-              id={`extraIn-${room.key}`}
-              type="date"
-              value={room.checkInDate}
-              disabled={settled || arrived}
-              onChange={(e) => {
-                const value = e.target.value;
-                onChange({
-                  checkInDate: value,
-                  // Keeps the stay at least one night when the arrival moves past the departure.
-                  ...(room.checkOutDate <= value ? { checkOutDate: addDays(value, 1) } : {}),
-                });
-              }}
-            />
-          </div>
-          <div className="field">
-            <label htmlFor={`extraOut-${room.key}`}>Check-out</label>
-            <input
-              id={`extraOut-${room.key}`}
-              type="date"
-              value={room.checkOutDate}
-              min={room.checkInDate ? addDays(room.checkInDate, 1) : undefined}
-              disabled={settled}
-              onChange={(e) => onChange({ checkOutDate: e.target.value })}
-            />
-            {errorFor?.(`extraOut-${room.key}`) && (
-              <p className="field__error">{errorFor(`extraOut-${room.key}`)}</p>
-            )}
-          </div>
-        </div>
+        <StayDates
+          ids={[`extraIn-${room.key}`, `extraOut-${room.key}`]}
+          checkIn={room.checkInDate}
+          checkOut={room.checkOutDate}
+          lockIn={arrived}
+          disabled={settled}
+          outError={errorFor?.(`extraOut-${room.key}`) && <p className="field__error">{errorFor(`extraOut-${room.key}`)}</p>}
+          onChange={(checkInDate, checkOutDate) => onChange({ checkInDate, checkOutDate })}
+        />
       )}
 
       {pastMode && (
@@ -301,7 +273,7 @@ export default function ExtraRoomCard({
         </div>
       )}
 
-      {selected && !selected.isDormitory && selected.switchableCharges.length > 0 && (
+      {!hideExtras && selected && !selected.isDormitory && selected.switchableCharges.length > 0 && (
         <div className="field">
           <label>Extras</label>
           <div className="checkbox-grid checkbox-grid--fit">

@@ -12,8 +12,11 @@ const {
   receiveVoucherHandler,
   duesHandler,
   guestPaymentHandler,
+  otaPayoutHandler,
+  undoOtaPayoutHandler,
   getLockHandler,
   setLockHandler,
+  entryHandler,
 } = require('./accounts.controller');
 const { noDoubleSubmit } = require('../../middleware/noDoubleSubmit');
 const payroll = require('./payroll.controller');
@@ -29,6 +32,8 @@ router.get('/sales', authenticate, canAccess, salesHandler);
 router.get('/gst', authenticate, canAccess, gstHandler);
 router.get('/expenses', authenticate, canAccess, expensesHandler);
 router.get('/money', authenticate, canAccess, moneyHandler);
+// What is behind one ledger row.
+router.get('/entry', authenticate, canAccess, entryHandler);
 
 router.post('/vouchers', authenticate, canAccess, noDoubleSubmit, createVoucherHandler);
 router.get('/vouchers/:id', authenticate, canAccess, getVoucherHandler);
@@ -37,6 +42,8 @@ router.post('/vouchers/:id/cancel', authenticate, canAccess, cancelVoucherHandle
 router.post('/vouchers/:id/receive', authenticate, canAccess, receiveVoucherHandler);
 router.get('/dues', authenticate, canAccess, duesHandler);
 router.post('/guest-payments', authenticate, canAccess, noDoubleSubmit, guestPaymentHandler);
+router.post('/ota-payouts', authenticate, canAccess, noDoubleSubmit, otaPayoutHandler);
+router.delete('/ota-payouts/:bookingId', authenticate, canAccess, undoOtaPayoutHandler);
 // Closing or reopening a month, and writing off staff money, are for whoever
 // answers for the profit figure, not everyone who keeps the books.
 const approver = requirePermission('profitLoss.view');

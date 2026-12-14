@@ -13,7 +13,7 @@ import '../../presentation/providers/view_model_provider.dart';
 import '../../presentation/view_models/reports_viewmodel.dart';
 import '../../widgets/format.dart';
 import '../../widgets/neu.dart';
-import '../accounts/accounts_kit.dart' show AccChip;
+import '../accounts/accounts_kit.dart' show AccChip, AccDatePill;
 import '../bookings/receipt_download.dart';
 import '../../widgets/pill_tabs.dart';
 import '../theme.dart';
@@ -437,7 +437,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                 ],
                 Padding(
                   padding: EdgeInsets.symmetric(horizontal: gutter),
-                  child: _RangeBar(state: state),
+                  child: _RangeBar(state: state, dropdown: _tab == 'gst'),
                 ),
               ],
             ),
@@ -648,7 +648,10 @@ String _isoDay(DateTime d) => d.toIso8601String().substring(0, 10);
 class _RangeBar extends ConsumerWidget {
   final ReportsState state;
 
-  const _RangeBar({required this.state});
+  /// The GST ledger picks from the same dropdown as the other ledgers.
+  final bool dropdown;
+
+  const _RangeBar({required this.state, required this.dropdown});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -677,6 +680,28 @@ class _RangeBar extends ConsumerWidget {
         ),
       );
       if (r != null) vm.setRange(_isoDay(r.start), _isoDay(r.end));
+    }
+
+    if (dropdown) {
+      final dates = state.fromDate == state.toDate
+          ? formatIsoDate(state.fromDate)
+          : '${formatIsoDate(state.fromDate)} – ${formatIsoDate(state.toDate)}';
+      return Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: AccDatePill(
+          label: on ?? 'Custom',
+          dates: dates,
+          options: [for (final p in presets) p.$1, 'Custom'],
+          onSelected: (choice) {
+            if (choice == 'Custom') {
+              custom();
+              return;
+            }
+            final p = presets.firstWhere((p) => p.$1 == choice);
+            vm.setRange(_isoDay(p.$2), _isoDay(p.$3));
+          },
+        ),
+      );
     }
 
     return SingleChildScrollView(

@@ -339,6 +339,7 @@ module.exports = {
   SALE_CATEGORIES,
   round2,
   toIsoDate,
+  istDay,
   normalizeMode,
   streamEntries,
   barBillEntry,

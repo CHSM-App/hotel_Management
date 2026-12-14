@@ -71,9 +71,9 @@ class OverviewReportPanel extends ConsumerWidget {
     // The same ledgers the Accounts pages show, so a figure and the page it opens agree.
     final salesBook = books ? ref.watch(accountsLedgerProvider(LedgerQuery(kind: 'sales', from: from, to: to))).valueOrNull : null;
     final moneyBook = books ? ref.watch(accountsLedgerProvider(LedgerQuery(kind: 'money', from: from, to: to))).valueOrNull : null;
-    final bills = (lodge?.channelManager ?? false) ? ref.watch(billRegisterProvider((from, to))).valueOrNull : null;
+    final bills = books ? ref.watch(billRegisterProvider((from, to))).valueOrNull : null;
     final platforms = bills == null ? null : indirectSales(bills.invoices);
-    final indirect = platforms?.values.fold<num>(0, (a, b) => a + b);
+    final indirect = platforms == null || platforms.isEmpty ? null : platforms.values.fold<num>(0, (a, b) => a + b);
 
     final billed = analytics.salesByStream.totalBilled;
     final prior = analytics.priorSalesByStream.totalBilled;

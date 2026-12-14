@@ -756,6 +756,8 @@ async function getGstSummary(lodgeId, fromDate, toDate) {
       barSgst: figures.barSgst,
       serviceTaxable: figures.serviceTaxable,
       sections: lines.map((l) => STREAM_LABELS[l.stream]),
+      // Each section's share of the bill, so a section's bill list adds up to its row.
+      sectionAmounts: Object.fromEntries(lines.map((l) => [STREAM_LABELS[l.stream], l.billed])),
     };
   });
 
@@ -785,6 +787,7 @@ async function getGstSummary(lodgeId, fromDate, toDate) {
       barCgst: bar.cgst,
       barSgst: bar.sgst,
       sections: [STREAM_LABELS.BAR],
+      sectionAmounts: { [STREAM_LABELS.BAR]: bar.total },
     };
   });
 
@@ -2538,6 +2541,9 @@ async function getExpensesByCategory(pool, lodgeId, fromDate, toDate) {
         -- P&L as it is cut from pay (below), or if it is written off.
         AND e.salary_advance_id IS NULL
         AND ec.is_interest = 0 AND ec.is_tax = 0
+        -- Sales above are already net of GST, so paying that GST over to the
+        -- government is not a cost a second time.
+        AND ec.name <> 'GST Payment'
       GROUP BY ec.id, ec.name
       ORDER BY total DESC
     `);

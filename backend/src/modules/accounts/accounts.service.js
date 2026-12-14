@@ -292,6 +292,7 @@ async function moneyEntries(pool, lodgeId, range, includeCancelled) {
     settlementLines,
     guestPayments,
     repaidAdvances,
+    otaPayouts,
   ] = await Promise.all([
     q(`SELECT ar.id, ar.receipt_number, ar.created_at, ar.amount_received, ar.payment_method, ar.payment_reference,
               ar.event_booking_id, COALESCE(b.guest_name, eb.organiser_name) AS party
@@ -421,6 +422,11 @@ async function moneyEntries(pool, lodgeId, range, includeCancelled) {
        FROM dbo.acc_salary_advances a
        JOIN dbo.acc_employees e ON e.id = a.employee_id
        WHERE a.lodge_id = @lodgeId AND a.settled_kind = 'REPAID' AND a.settled_date BETWEEN @fromDate AND @toDate`),
+    q(`SELECT b.id, b.guest_name AS party, b.channel, b.external_booking_id, b.ota_payout_amount AS amount,
+              b.ota_payout_method AS method, b.ota_payout_reference AS reference, b.ota_payout_date
+       FROM dbo.bookings b
+       WHERE b.lodge_id = @lodgeId AND b.ota_payout_date BETWEEN @fromDate AND @toDate
+       ORDER BY b.ota_payout_date ASC, b.id ASC`),
   ]);
 
   const entries = [];
@@ -524,13 +530,17 @@ async function moneyEntries(pool, lodgeId, range, includeCancelled) {
     );
   }
 
+  // A payment's row carries the payment's id, a record with none its own: the type says which.
+  const incomePayments = new Set(incomeReceipts.recordset);
+  const outPayments = new Set(expensePayments.recordset);
   for (const r of [...incomeReceipts.recordset, ...incomeNoReceipts.recordset]) {
     if (!(Number(r.amount) > 0)) continue;
     entries.push(
       logic.moneyEntry({
         date: r.received_date, docNo: null, party: r.party, description: r.title,
         category: r.category_name, source: 'OTHER_INCOME', direction: 'IN',
-        amount: r.amount, mode: r.payment_method, reference: r.reference_number, sourceType: 'INCOME', sourceId: r.id,
+        amount: r.amount, mode: r.payment_method, reference: r.reference_number,
+        sourceType: incomePayments.has(r) ? 'INCOME_RECEIPT' : 'INCOME', sourceId: r.id,
       })
     );
   }
@@ -541,7 +551,8 @@ async function moneyEntries(pool, lodgeId, range, includeCancelled) {
       logic.moneyEntry({
         date: r.paid_date, docNo: null, party: r.party, description: r.title,
         category: r.category_name, source: 'EXPENSE', direction: 'OUT',
-        amount: r.amount, mode: r.payment_method, reference: r.reference_number, sourceType: 'EXPENSE', sourceId: r.id,
+        amount: r.amount, mode: r.payment_method, reference: r.reference_number,
+        sourceType: outPayments.has(r) ? 'EXPENSE_PAYMENT' : 'EXPENSE', sourceId: r.id,
       })
     );
   }
@@ -569,6 +580,15 @@ async function moneyEntries(pool, lodgeId, range, includeCancelled) {
         description: out ? `Refund on bill ${r.bill_no}` : `Collected later on bill ${r.bill_no}`,
         category: out ? 'Refund' : 'Bill payment', source: out ? 'REFUND' : 'ROOM', direction: out ? 'OUT' : 'IN',
         amount: r.amount, mode: r.method, reference: r.reference, sourceType: 'GUEST_PAYMENT', sourceId: r.id,
+      })
+    );
+  }
+  for (const r of otaPayouts.recordset) {
+    entries.push(
+      logic.moneyEntry({
+        date: r.ota_payout_date, docNo: r.external_booking_id, party: r.party,
+        description: `Payout from ${r.channel}`, category: 'OTA payout', source: 'ROOM', direction: 'IN',
+        amount: r.amount, mode: r.method, reference: r.reference, sourceType: 'OTA_PAYOUT', sourceId: r.id,
       })
     );
   }

@@ -63,15 +63,31 @@ class _Loaded extends StatelessWidget {
         ),
         if (report.manualSalesCount > 0) ...[
           const SizedBox(height: AppTheme.s12),
-          NeuNotice(
-            icon: Icons.info_outline_rounded,
-            message: 'Not in this return: ${report.manualSalesCount} sale voucher(s) typed in Accounts, '
-                '${formatPrice(report.manualSalesAmount)} including ${formatPrice(report.manualSalesTax)} tax. '
-                'Check them with your accountant before filing.',
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: AppTheme.s12, vertical: AppTheme.s8),
+            decoration: BoxDecoration(
+              color: AppTheme.focusWash,
+              border: Border.all(color: AppTheme.focusWashEdge),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.info_outline_rounded, size: 18, color: AppTheme.link),
+                const SizedBox(width: AppTheme.s8),
+                Expanded(
+                  child: Text(
+                    'Needs attention: ${report.manualSalesCount} sale voucher(s) typed in Accounts '
+                    '(${formatPrice(report.manualSalesAmount)}, tax ${formatPrice(report.manualSalesTax)}) '
+                    'are not in this return. Check with your accountant before filing.',
+                    style: const TextStyle(color: AppTheme.text, fontSize: 13),
+                  ),
+                ),
+              ],
+            ),
           ),
         ],
         const SizedBox(height: AppTheme.s16),
-        SalesBySection(sales: report.byStream),
+        SalesBySection(sales: report.byStream, bills: report.invoices),
         if (streamRows.isNotEmpty) ...[
           const SizedBox(height: AppTheme.s16),
           ReportBarList(
@@ -90,8 +106,7 @@ class _Loaded extends StatelessWidget {
               ReportTableColumn('Bills', width: 60, align: TextAlign.right),
               ReportTableColumn('Taxable value', width: 100, align: TextAlign.right),
               ReportTableColumn('Non-GST', width: 90, align: TextAlign.right),
-              ReportTableColumn('CGST', width: 90, align: TextAlign.right),
-              ReportTableColumn('SGST', width: 90, align: TextAlign.right),
+              ReportTableColumn('GST', width: 90, align: TextAlign.right),
               ReportTableColumn('Round off', width: 80, align: TextAlign.right),
               ReportTableColumn('Total', width: 100, align: TextAlign.right),
             ],
@@ -102,8 +117,7 @@ class _Loaded extends StatelessWidget {
                   '${entry.value.count}',
                   formatPrice(entry.value.taxableValue),
                   formatPrice(entry.value.nonGstValue),
-                  formatPrice(entry.value.cgstAmount),
-                  formatPrice(entry.value.sgstAmount),
+                  formatPrice(entry.value.cgstAmount + entry.value.sgstAmount),
                   formatPrice(entry.value.roundOff),
                   formatPrice(entry.value.totalAmount),
                 ],
@@ -113,8 +127,7 @@ class _Loaded extends StatelessWidget {
               '${totals.count}',
               formatPrice(totals.taxableValue),
               formatPrice(totals.nonGstValue),
-              formatPrice(totals.cgstAmount),
-              formatPrice(totals.sgstAmount),
+              formatPrice(totals.cgstAmount + totals.sgstAmount),
               formatPrice(totals.roundOff),
               formatPrice(totals.totalAmount),
             ],
@@ -137,8 +150,7 @@ class _Loaded extends StatelessWidget {
                     ReportTableColumn('Section', width: 130),
                     ReportTableColumn('Taxable value', width: 100, align: TextAlign.right),
                     ReportTableColumn('Non-GST', width: 80, align: TextAlign.right),
-                    ReportTableColumn('CGST', width: 80, align: TextAlign.right),
-                    ReportTableColumn('SGST', width: 80, align: TextAlign.right),
+                    ReportTableColumn('GST', width: 90, align: TextAlign.right),
                     ReportTableColumn('Round off', width: 80, align: TextAlign.right),
                     ReportTableColumn('Total', width: 90, align: TextAlign.right),
                   ],
@@ -152,8 +164,7 @@ class _Loaded extends StatelessWidget {
                         inv.sections.join(', '),
                         formatPrice(inv.taxableValue),
                         formatPrice(inv.nonGstValue),
-                        formatPrice(inv.cgstAmount),
-                        formatPrice(inv.sgstAmount),
+                        formatPrice(inv.cgstAmount + inv.sgstAmount),
                         formatPrice(inv.roundOff),
                         formatPrice(inv.totalAmount),
                       ],
@@ -162,8 +173,7 @@ class _Loaded extends StatelessWidget {
                     'Total', '', '', '', '',
                     formatPrice(totals.taxableValue),
                     formatPrice(totals.nonGstValue),
-                    formatPrice(totals.cgstAmount),
-                    formatPrice(totals.sgstAmount),
+                    formatPrice(totals.cgstAmount + totals.sgstAmount),
                     formatPrice(totals.roundOff),
                     formatPrice(totals.totalAmount),
                   ],

@@ -106,10 +106,11 @@ class DeskTable extends StatelessWidget {
             TableCol(
               width: c.width,
               child: Padding(
-                padding: _cellPad,
+                // Less vertical padding than a body cell, so a long title fits on two lines.
+                padding: const EdgeInsets.symmetric(horizontal: AppTheme.s8, vertical: 4),
                 child: Text(
                   c.label.toUpperCase(),
-                  maxLines: 1,
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   textAlign: c.align,
                   style: headerStyle ??
@@ -211,8 +212,8 @@ class DeskTable extends StatelessWidget {
 /// A whole desktop page around a table: [top] (filters, totals…) scrolls away
 /// with the rows, so the table gets the entire screen. The column titles stick
 /// to the top once [top] has gone, and the footer row stays at the bottom.
-/// Everything scrolls sideways together when the window is narrower than the
-/// table. Give it a bounded height.
+/// Only the table scrolls sideways when the window is narrower than it; [top]
+/// stays put at the window's width. Give it a bounded height.
 class DeskTablePage extends StatelessWidget {
   final List<Widget> top;
   final DeskTable table;
@@ -240,7 +241,7 @@ class DeskTablePage extends StatelessWidget {
                 child: CustomScrollView(
                   slivers: [
                     SliverToBoxAdapter(
-                      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: top),
+                      child: TablePinned(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: top)),
                     ),
                     SliverPersistentHeader(
                       pinned: true,
@@ -288,13 +289,16 @@ class DeskText extends StatelessWidget {
   final FontWeight? weight;
   final double? size;
   final bool numeric;
-  const DeskText(this.text, {super.key, this.bold = false, this.color, this.weight, this.size, this.numeric = false});
+
+  /// Show the whole text on as many lines as it needs instead of cutting it off.
+  final bool wrap;
+  const DeskText(this.text, {super.key, this.bold = false, this.color, this.weight, this.size, this.numeric = false, this.wrap = false});
 
   @override
   Widget build(BuildContext context) => Text(
     text.isEmpty ? '—' : text,
-    maxLines: 1,
-    overflow: TextOverflow.ellipsis,
+    maxLines: wrap ? null : 1,
+    overflow: wrap ? null : TextOverflow.ellipsis,
     style: TextStyle(
       // An empty cell is always the quiet dash, whatever colour the column uses.
       color: text.isEmpty ? AppTheme.muted : (color ?? AppTheme.heading),

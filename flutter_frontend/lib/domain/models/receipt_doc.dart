@@ -275,6 +275,7 @@ class ReceiptDocs {
       if (who.isNotEmpty) RText('For: $who', center: false),
       if ((inv.guestName ?? '').isNotEmpty) RText('Guest: ${inv.guestName}', center: false),
       if (isService && (inv.guestPhone ?? '').isNotEmpty) RText('Phone: ${inv.guestPhone}', center: false),
+      if (stay && (inv.guestAddress ?? '').isNotEmpty) RText('Address: ${inv.guestAddress}', center: false),
       const RRule(),
       RTable(_tableHeaders, rows),
       if (inv.foodDiscountAmount > 0) RRow('Restaurant discount:', '- ${_rs(inv.foodDiscountAmount)}'),

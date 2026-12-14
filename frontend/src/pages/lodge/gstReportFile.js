@@ -23,6 +23,7 @@ import {
   triggerDownload,
 } from './bookingReportFile';
 import { withUnicodeText } from '../../lib/pdfUnicodeText';
+import { downloadTableExcel } from '../../lib/exportTable';
 
 // Same Services Accounting Codes the printed bill carries.
 const SAC = { rooms: '996311', food: '996331' };
@@ -284,4 +285,29 @@ export async function buildGstReportPdf(report) {
 
 export async function downloadGstReportPdf(report) {
   triggerDownload(await buildGstReportPdf(report), reportFilename(report));
+}
+
+// The PDF's bill register as a sheet the accountant can total and filter.
+export async function downloadGstReportExcel(report) {
+  const t = sumInvoices(report.invoices);
+  await downloadTableExcel({
+    title: 'GST register',
+    period: [reportPeriodLabel(report.fromDate, report.toDate), report.lodgeName, report.gstin && `GSTIN ${report.gstin}`].filter(Boolean).join(' · '),
+    fileName: reportFilename(report).replace(/\.pdf$/, ''),
+    columns: REGISTER_COLUMNS.map((c) => ({ label: c.label, flex: c.width, money: c.align === 'right' })),
+    rows: report.invoices.map((i) => [
+      i.invoiceNumber || '—',
+      formatDateOfTimestamp(i.createdAt),
+      DOCUMENT_TYPE_LABEL[i.documentType] || i.documentType,
+      AGAINST_LABEL[i.source] || '',
+      i.guestName || '—',
+      i.taxableValue,
+      i.nonGstValue || 0,
+      i.cgstAmount,
+      i.sgstAmount,
+      i.roundOff,
+      i.totalAmount,
+    ]),
+    totals: ['Total', '', '', '', '', t.taxable, t.nonGst, t.cgst, t.sgst, t.roundOff, t.total],
+  });
 }

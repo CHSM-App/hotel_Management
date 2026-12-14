@@ -360,3 +360,45 @@ class LedgerQuery {
       Object.hash(kind, from, to, q, category, categoryId, source, mode, direction, status, includeCancelled);
 }
 
+/// What is behind one ledger row: the stay, order or bill it came from
+/// (GET /accounts/entry).
+class EntryDetail {
+  final List<EntrySection> sections;
+
+  /// Full records this user may open.
+  final List<({String type, int id, String label})> links;
+
+  const EntryDetail({this.sections = const [], this.links = const []});
+
+  factory EntryDetail.fromJson(Map<String, dynamic> json) {
+    List<Map<String, dynamic>> maps(Object? v) => [for (final m in (v as List? ?? const [])) Map<String, dynamic>.from(m as Map)];
+    return EntryDetail(
+      sections: [
+        for (final s in maps(json['sections']))
+          EntrySection(
+            title: asStringOrNull(s['title']) ?? '',
+            fields: [
+              for (final f in maps(s['fields']))
+                (label: asStringOrNull(f['label']) ?? '', value: '${f['value']}', format: asStringOrNull(f['format']) ?? 'text'),
+            ],
+            items: [
+              for (final i in maps(s['items']))
+                (name: asStringOrNull(i['name']) ?? '', qty: i['qty'] == null ? null : asNum(i['qty']), amount: asNum(i['amount'])),
+            ],
+          ),
+      ],
+      links: [
+        for (final l in maps(json['links']))
+          (type: asStringOrNull(l['type']) ?? '', id: asNum(l['id']).toInt(), label: asStringOrNull(l['label']) ?? ''),
+      ],
+    );
+  }
+}
+
+class EntrySection {
+  final String title;
+  final List<({String label, String value, String format})> fields;
+  final List<({String name, num? qty, num amount})> items;
+
+  const EntrySection({required this.title, this.fields = const [], this.items = const []});
+}

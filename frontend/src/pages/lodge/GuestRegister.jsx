@@ -1117,6 +1117,7 @@ export default function GuestRegister({ onOpenDraft, onBillStay }) {
                           {b.guestPhone || 'No phone'}
                           {b.numGuests > 1 ? ` · ${b.numGuests} people` : ''}
                         </div>
+                        {b.guestAddress && <div className="guest-register__cell-sub">{b.guestAddress}</div>}
                         {matchedCoGuest && !b.guestName.toLowerCase().includes(query) && (
                           <div className="guest-register__cell-match">
                             with {matchedCoGuest}

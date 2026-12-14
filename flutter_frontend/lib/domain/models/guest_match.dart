@@ -10,6 +10,7 @@ class GuestMatch {
 
   final String name;
   final String? phone;
+  final String? address;
   final String? idProofType;
   final String? idProofNumber;
 
@@ -27,6 +28,7 @@ class GuestMatch {
     required this.bookingId,
     required this.name,
     this.phone,
+    this.address,
     this.idProofType,
     this.idProofNumber,
     this.hasIdProofDocument = false,
@@ -39,6 +41,7 @@ class GuestMatch {
     bookingId: asInt(json['bookingId']),
     name: json['name']?.toString() ?? '',
     phone: asStringOrNull(json['phone']),
+    address: asStringOrNull(json['address']),
     idProofType: asStringOrNull(json['idProofType']),
     idProofNumber: asStringOrNull(json['idProofNumber']),
     hasIdProofDocument: asBool(json['hasIdProofDocument']),

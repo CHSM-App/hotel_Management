@@ -363,13 +363,12 @@ const kFeatures = <Feature>[
     capability: 'hasExpenses',
     group: 'Accounts',
   ),
-  // Online-platform bookings and their sales, for properties that take them.
+  // Online-platform bookings, their sales and what the platforms still owe.
   Feature(
     key: 'acc-online',
     title: 'Indirect Sales',
     icon: Icons.public_rounded,
     permission: 'expenses.manage',
-    capability: 'channelManager',
     group: 'Accounts',
   ),
   // Expenses lives under Accounts: the list (add, edit, delete), a day-wise
@@ -384,7 +383,7 @@ const kFeatures = <Feature>[
   ),
   Feature(
     key: 'acc-money',
-    title: 'Money In & Out',
+    title: 'Income & Expense',
     icon: Icons.swap_vert_rounded,
     permission: 'expenses.manage',
     capability: 'hasExpenses',

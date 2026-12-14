@@ -3,6 +3,7 @@
 const FIELDS = [
   ['guestName', 'Guest name'],
   ['guestPhone', 'Phone'],
+  ['guestAddress', 'Address'],
   ['numGuests', 'Guests'],
   ['numChildren', 'Children'],
   ['discount', 'Discount'],
@@ -19,6 +20,7 @@ function snapshotOf(b, rooms) {
   return {
     guestName: b.guest_name,
     guestPhone: b.guest_phone,
+    guestAddress: b.guest_address,
     numGuests: b.num_guests,
     numChildren: b.num_children,
     discount: Number(b.discount_amount) || 0,

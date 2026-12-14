@@ -963,6 +963,7 @@ class GstInvoiceRow {
   final num roundOff;
   final num totalAmount;
   final List<String> sections;
+  final Map<String, num> sectionAmounts; // each section's share of totalAmount
   final String? createdAt;
 
   const GstInvoiceRow({
@@ -977,6 +978,7 @@ class GstInvoiceRow {
     this.roundOff = 0,
     this.totalAmount = 0,
     this.sections = const [],
+    this.sectionAmounts = const {},
     this.createdAt,
   });
 
@@ -992,6 +994,7 @@ class GstInvoiceRow {
     roundOff: asNum(json['roundOff']),
     totalAmount: asNum(json['totalAmount']),
     sections: (json['sections'] as List? ?? const []).map((e) => e.toString()).toList(),
+    sectionAmounts: (json['sectionAmounts'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, asNum(v))),
     createdAt: asStringOrNull(json['createdAt']),
   );
 }

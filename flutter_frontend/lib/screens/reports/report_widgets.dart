@@ -957,12 +957,23 @@ class ReportDataTable extends StatelessWidget {
   final List<List<String>> rows;
   final List<String>? totals;
 
+  /// Called with the index into [rows]; the totals row never taps.
+  final ValueChanged<int>? onRowTap;
+
   const ReportDataTable({
     super.key,
     required this.columns,
     required this.rows,
     this.totals,
+    this.onRowTap,
   });
+
+  Widget _tappable(int i, Widget child) => onRowTap == null
+      ? child
+      : MouseRegion(
+          cursor: SystemMouseCursors.click,
+          child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: () => onRowTap!(i), child: child),
+        );
 
   double get _width => columns.fold(0, (sum, c) => sum + c.width);
 
@@ -1013,7 +1024,7 @@ class ReportDataTable extends StatelessWidget {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          for (final r in rows) _card(context, r),
+          for (var i = 0; i < rows.length; i++) _tappable(i, _card(context, rows[i])),
           if (totals != null) _card(context, totals!, total: true),
         ],
       );
@@ -1037,12 +1048,12 @@ class ReportDataTable extends StatelessWidget {
                 ),
               rows: [
                       for (var i = 0; i < rows.length; i++)
-                        _row(
+                        _tappable(i, _row(
                           context,
                           rows[i],
                           columns.map((c) => c.align).toList(),
                           shaded: i.isOdd,
-                        ),
+                        )),
                       if (totals != null)
                         _row(
                           context,

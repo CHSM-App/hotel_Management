@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import CameraCaptureModal from './CameraCaptureModal';
+import FilePreview, { FileView } from './FilePreview';
 import { stitchImages } from '../lib/stitchImages';
 
 // Drop-in for the ID document <input type="file">: pick from the device, or
@@ -11,24 +12,39 @@ const icon = { width: 22, height: 22, fill: 'none', stroke: 'currentColor', stro
 export default function IdDocumentInput({ id, accept, file, onChange }) {
   const fileRef = useRef(null);
   const [camera, setCamera] = useState(false);
+  const [viewing, setViewing] = useState(false);
   const pick = onChange;
 
   return (
     <>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 44px)', gap: 8 }}>
+        {file ? (
+          <button
+            type="button"
+            className="btn-secondary"
+            id={id}
+            style={{ ...btn, overflow: 'hidden', border: '2px solid #2563eb' }}
+            aria-label="View ID photo"
+            title="View ID photo"
+            onClick={() => setViewing(true)}
+          >
+            {file.type === 'application/pdf' ? 'PDF' : <FileView file={file} style={{ width: 40, height: 40, objectFit: 'cover' }} />}
+          </button>
+        ) : (
         <button
           type="button"
           className="btn-secondary"
           id={id}
           style={{ ...btn, color: '#2563eb', background: '#e8f0fe' }}
           aria-label="Choose file from device"
-          title={file ? `Selected: ${file.name}. Click to replace from device` : 'Choose a file from this device (select 2 images for front and back)'}
+          title="Choose a file from this device (select 2 images for front and back)"
           onClick={() => fileRef.current?.click()}
         >
           <svg viewBox="0 0 24 24" style={icon} aria-hidden="true">
             <path d="M12 16V4M7 9l5-5 5 5M5 20h14" />
           </svg>
         </button>
+        )}
         <button
           type="button"
           className="btn-secondary"
@@ -56,6 +72,16 @@ export default function IdDocumentInput({ id, accept, file, onChange }) {
           }}
         />
       </div>
+      {viewing && file && (
+        <FilePreview
+          file={file}
+          onClose={() => setViewing(false)}
+          onRemove={() => {
+            setViewing(false);
+            pick(null);
+          }}
+        />
+      )}
       {camera && (
         <CameraCaptureModal
           title="Capture ID document"

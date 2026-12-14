@@ -46,30 +46,93 @@ Future<XFile?> pickIdProofPhoto(BuildContext context) async {
 
   final front = await pickOne();
   if (front == null || !context.mounted) return front;
+  return _withBackSide(context, front, pickOne);
+}
 
-  // One document slot holds both sides: a back photo is joined to the front.
-  final addBack = await showDialog<bool>(
-    context: context,
-    builder: (ctx) => AlertDialog(
-      title: const Text('Front captured'),
-      content: const Text('Add the back side of the card too?'),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(ctx).pop(false),
-          child: const Text('Done'),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.of(ctx).pop(true),
-          child: const Text('Add back side'),
-        ),
-      ],
-    ),
+Future<bool> _ask(
+  BuildContext context,
+  String title,
+  String question, {
+  required String no,
+  required String yes,
+}) async =>
+    await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(title),
+        content: Text(question),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: Text(no),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text(yes),
+          ),
+        ],
+      ),
+    ) ??
+    false;
+
+/// One document slot holds both sides: a back photo is joined to the front.
+Future<XFile> _withBackSide(
+  BuildContext context,
+  XFile front,
+  Future<XFile?> Function() pickOne,
+) async {
+  final addBack = await _ask(
+    context,
+    'Front captured',
+    'Capture the back side of the same card too?',
+    no: 'No back side',
+    yes: 'Capture back side',
   );
-  if (addBack != true || !context.mounted) return front;
+  if (!addBack || !context.mounted) return front;
   final back = await pickOne();
   if (back == null) return front;
-  return stitchIdSides([front, back]);
+  return await stitchIdSides([front, back]) ?? front;
 }
+
+/// The cards taken so far, each removable (which edits [cards]); tapping one
+/// opens it full size. True means "scan another".
+Future<bool> reviewScanCards(BuildContext context, List<XFile> cards) async =>
+    await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setState) {
+          final s = cards.length == 1 ? '' : 's';
+          return AlertDialog(
+            title: Text('${cards.length} card$s captured'),
+            content: Wrap(
+              spacing: AppTheme.s12,
+              runSpacing: AppTheme.s12,
+              children: [
+                for (final card in cards)
+                  PhotoThumb(
+                    key: ObjectKey(card),
+                    imageProvider: FileImage(File(card.path)),
+                    title: 'ID card',
+                    onRemove: () => setState(() => cards.remove(card)),
+                  ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(false),
+                child: Text(cards.isEmpty ? 'Cancel' : 'Read ID$s'),
+              ),
+              if (cards.length < kMaxScanPhotos)
+                FilledButton(
+                  onPressed: () => Navigator.of(ctx).pop(true),
+                  child: const Text('Scan another card'),
+                ),
+            ],
+          );
+        },
+      ),
+    ) ??
+    false;
 
 /// Many ID photos in one go, for the AI scan — gallery multi-select (or the
 /// native file dialog on Windows, or several webcam shots there).
@@ -85,14 +148,39 @@ Future<List<XFile>> pickIdScanPhotos(BuildContext context) async {
         : 'Take a photo, or pick many from your gallery',
   );
   if (source == null || !context.mounted) return [];
-  if (Platform.isWindows) {
-    if (source == ImageSource.camera) {
-      return captureWithWindowsCamera(
+  if (source == ImageSource.camera) {
+    Future<XFile?> shoot() async {
+      if (!Platform.isWindows) {
+        return ImagePicker().pickImage(
+          source: ImageSource.camera,
+          imageQuality: 85,
+          maxWidth: 1600,
+        );
+      }
+      final shots = await captureWithWindowsCamera(
         context,
         title: 'Scan ID cards',
-        multiple: true,
       );
+      return shots.isEmpty ? null : shots.first;
     }
+
+    final cards = <XFile>[];
+    while (true) {
+      final front = await shoot();
+      if (!context.mounted) return [];
+      // Backing out of the camera still reviews the cards already taken.
+      if (front != null) {
+        cards.add(await _withBackSide(context, front, shoot));
+        if (!context.mounted) return [];
+      }
+      if (cards.isEmpty) break;
+      final more = await reviewScanCards(context, cards);
+      if (!context.mounted) return [];
+      if (!more) break;
+    }
+    return cards;
+  }
+  if (Platform.isWindows) {
     final r = await FilePicker.pickFiles(
       type: FileType.image,
       allowMultiple: true,
@@ -101,14 +189,6 @@ Future<List<XFile>> pickIdScanPhotos(BuildContext context) async {
       for (final f in r?.files ?? const <PlatformFile>[])
         if (f.path != null) XFile(f.path!),
     ];
-  }
-  if (source == ImageSource.camera) {
-    final one = await ImagePicker().pickImage(
-      source: source,
-      imageQuality: 85,
-      maxWidth: 1600,
-    );
-    return one == null ? [] : [one];
   }
   return ImagePicker().pickMultiImage(imageQuality: 85, maxWidth: 1600);
 }
@@ -301,11 +381,15 @@ class IdProofFields extends StatelessWidget {
                     color: AppTheme.muted,
                   ),
                   const SizedBox(width: AppTheme.s8),
-                  Text(
-                    required ? 'Choose one' : 'Not recorded',
-                    style: TextStyle(
-                      color: AppTheme.muted,
-                      fontSize: RoomyForm.fs(context, 14),
+                  Flexible(
+                    child: Text(
+                      required ? 'Choose one' : 'Not recorded',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: AppTheme.muted,
+                        fontSize: RoomyForm.fs(context, 14),
+                      ),
                     ),
                   ),
                 ],
@@ -320,9 +404,13 @@ class IdProofFields extends StatelessWidget {
                         color: AppTheme.muted,
                       ),
                       SizedBox(width: AppTheme.s8),
-                      Text(
-                        'Not recorded',
-                        style: TextStyle(color: AppTheme.muted, fontSize: 14),
+                      Flexible(
+                        child: Text(
+                          'Not recorded',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: AppTheme.muted, fontSize: 14),
+                        ),
                       ),
                     ],
                   ),
@@ -335,12 +423,16 @@ class IdProofFields extends StatelessWidget {
                         color: AppTheme.accent,
                       ),
                       const SizedBox(width: AppTheme.s8),
-                      Text(
-                        e.value,
-                        style: TextStyle(
-                          color: AppTheme.heading,
-                          fontSize: RoomyForm.fs(context, 14),
-                          fontWeight: FontWeight.w600,
+                      Flexible(
+                        child: Text(
+                          e.value,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: AppTheme.heading,
+                            fontSize: RoomyForm.fs(context, 14),
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ),
                     ],

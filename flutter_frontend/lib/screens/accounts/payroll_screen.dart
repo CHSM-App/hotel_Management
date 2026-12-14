@@ -37,7 +37,7 @@ num? _num(String s) => num.tryParse(s.trim());
 
 /// Staff salaries: who is on payroll, each month's salary sheet and advances.
 /// Every payment is booked as a normal expense under "Staff Salaries", so it
-/// also shows in Expenses, Money In & Out and Profit & Loss.
+/// also shows in Expenses, Income & Expense and Profit & Loss.
 class PayrollScreen extends ConsumerStatefulWidget {
   const PayrollScreen({super.key});
 

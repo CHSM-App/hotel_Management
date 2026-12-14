@@ -333,6 +333,7 @@ class OfflineDesk {
       'categoryName': room['categoryName'],
       'guestName': f['guestName'],
       'guestPhone': f['guestPhone'],
+      'guestAddress': f['guestAddress'],
       'numGuests': int.tryParse(f['numGuests'] ?? '') ?? 1,
       'checkInDate': checkIn,
       'checkOutDate': checkOut,
@@ -430,6 +431,7 @@ class OfflineDesk {
           if (r['status'] == 'BOOKED') ...{'status': 'CHECKED_IN', 'actualCheckInAt': now},
         },
     ];
+    if (f['guestAddress'] != null) stay['guestAddress'] = f['guestAddress'];
     if (f['idProofType'] != null) stay['idProofType'] = f['idProofType'];
     if (f['idProofNumber'] != null) stay['idProofNumber'] = f['idProofNumber'];
     final more = num.tryParse(f['advanceAmount'] ?? '') ?? 0;
@@ -673,6 +675,7 @@ class OfflineDesk {
       'createdAt': now,
       'guestName': stay['guestName'],
       'guestPhone': stay['guestPhone'],
+      'guestAddress': stay['guestAddress'],
       'numGuests': stay['numGuests'],
       'roomNumber': room['roomNumber'],
       'categoryName': room['categoryName'],
@@ -785,6 +788,7 @@ class OfflineDesk {
         'bookingNumber': stay['bookingNumber'],
         'guestName': stay['guestName'],
         'guestPhone': stay['guestPhone'],
+        'guestAddress': stay['guestAddress'],
         'numGuests': stay['numGuests'],
         'roomNumber': stay['roomNumber'],
         'categoryName': stay['categoryName'],

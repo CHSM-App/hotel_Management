@@ -26,6 +26,12 @@ test('a masked or short Aadhaar number is dropped and flagged', () => {
   assert.strictEqual(g.needsReview, true);
 });
 
+test('a printed address is kept as one line, and blank when not read', () => {
+  const [g] = normalizeScan({ guests: [{ ...good, address: ' 12 Market Road,\nVengurla 416516 ' }] }, 2);
+  assert.strictEqual(g.address, '12 Market Road, Vengurla 416516');
+  assert.strictEqual(normalizeScan({ guests: [good] }, 2)[0].address, '');
+});
+
 test('low confidence leaves the fields blank instead of guessing', () => {
   const [g] = normalizeScan({ guests: [{ ...good, confidence: 0.3 }] }, 2);
   assert.strictEqual(g.name, '');

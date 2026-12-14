@@ -13,7 +13,7 @@ import 'sales_by_section.dart';
 
 /// Profit & Loss — mirrors the web's Reports > Profit & Loss tab: the
 /// Screener-style multi-year history table first (the same one PL_HISTORY_ROWS
-/// drives in ReportsPanel.jsx), then the single-period statement for the
+/// drives in ReportsPanel.jsx), at the top of the screen, then the single-period statement for the
 /// screen's own date range.
 class ProfitLossPanel extends ConsumerWidget {
   const ProfitLossPanel({super.key});
@@ -27,18 +27,16 @@ class ProfitLossPanel extends ConsumerWidget {
       padding: const EdgeInsets.fromLTRB(AppTheme.s16, AppTheme.s4, AppTheme.s16, AppTheme.s32),
       physics: const AlwaysScrollableScrollPhysics(),
       children: [
-        Text('This period', style: Theme.of(context).textTheme.titleMedium),
-        const SizedBox(height: AppTheme.s8),
-        switch (state.profitLoss) {
-          null || AsyncLoading() => const ReportLoading(),
-          AsyncError(:final error) => ReportError(message: error.toString()),
-          AsyncData(:final value) => _PeriodStatement(report: value),
-          _ => const SizedBox.shrink(),
-        },
-        const SizedBox(height: AppTheme.s24),
-        _GranularityBar(
-          granularity: state.plGranularity,
-          onChanged: vm.setPlGranularity,
+        // Title and period switch on one line; the switch drops below on a narrow screen.
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: AppTheme.s12,
+          runSpacing: AppTheme.s8,
+          children: [
+            Text('Profit & Loss — multi-period', style: Theme.of(context).textTheme.titleMedium),
+            _GranularitySwitch(granularity: state.plGranularity, onChanged: vm.setPlGranularity),
+          ],
         ),
         const SizedBox(height: AppTheme.s8),
         switch (state.plHistory) {
@@ -47,48 +45,45 @@ class ProfitLossPanel extends ConsumerWidget {
           AsyncData(:final value) => _HistoryTable(history: value),
           _ => const SizedBox.shrink(),
         },
+        const SizedBox(height: AppTheme.s24),
+        Text('This period', style: Theme.of(context).textTheme.titleMedium),
+        const SizedBox(height: AppTheme.s8),
+        switch (state.profitLoss) {
+          null || AsyncLoading() => const ReportLoading(),
+          AsyncError(:final error) => ReportError(message: error.toString()),
+          AsyncData(:final value) => _PeriodStatement(report: value),
+          _ => const SizedBox.shrink(),
+        },
       ],
     );
   }
 }
 
-class _GranularityBar extends StatelessWidget {
+class _GranularitySwitch extends StatelessWidget {
   final String granularity;
   final ValueChanged<String> onChanged;
 
-  const _GranularityBar({required this.granularity, required this.onChanged});
+  const _GranularitySwitch({required this.granularity, required this.onChanged});
 
   @override
   Widget build(BuildContext context) {
-    Widget chip(String key, String label) {
-      final selected = granularity == key;
-      return Expanded(
-        child: GestureDetector(
-          onTap: () => onChanged(key),
-          child: selected
-              ? NeuPressed(
-                  radius: AppTheme.rMedium,
-                  padding: const EdgeInsets.symmetric(vertical: AppTheme.s8),
-                  child: Center(
-                    child: Text(label, style: const TextStyle(color: AppTheme.accent, fontWeight: FontWeight.w600)),
-                  ),
-                )
-              : NeuCard(
-                  radius: AppTheme.rMedium,
-                  shadow: AppTheme.subtle,
-                  padding: const EdgeInsets.symmetric(vertical: AppTheme.s8),
-                  child: Center(child: Text(label)),
-                ),
-        ),
-      );
-    }
-
-    return Row(
-      children: [
-        chip('year', 'Yearly'),
-        const SizedBox(width: AppTheme.s8),
-        chip('month', 'Monthly'),
+    return SegmentedButton<String>(
+      showSelectedIcon: false,
+      segments: const [
+        ButtonSegment(value: 'month', label: Text('Monthly')),
+        ButtonSegment(value: 'year', label: Text('Yearly')),
       ],
+      selected: {granularity},
+      onSelectionChanged: (s) => onChanged(s.first),
+      style: SegmentedButton.styleFrom(
+        visualDensity: VisualDensity.compact,
+        backgroundColor: AppTheme.card,
+        foregroundColor: AppTheme.muted,
+        selectedBackgroundColor: AppTheme.navbar,
+        selectedForegroundColor: Colors.white,
+        side: const BorderSide(color: AppTheme.border2),
+        textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+      ),
     );
   }
 }
@@ -110,8 +105,6 @@ class _HistoryTable extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('Profit & Loss — multi-period', style: Theme.of(context).textTheme.titleMedium),
-        const SizedBox(height: AppTheme.s8),
         ReportDataTable(
           columns: [
             const ReportTableColumn('Particulars', width: 150),

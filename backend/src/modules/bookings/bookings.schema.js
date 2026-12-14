@@ -64,6 +64,9 @@ const idProofNumberField = () =>
     z.string().trim().max(50, 'That ID number looks too long — check it.').optional()
   );
 
+// The primary guest's postal address. Optional everywhere; '' on an edit clears it.
+const guestAddressField = () => z.string().trim().max(500, 'Keep the address under 500 characters.').optional();
+
 // A vehicle is its plate plus what it is — the type is what turns a list of
 // numbers into a parking answer, so it's required whenever a plate is given.
 const bookingVehicleSchema = z.object({
@@ -261,6 +264,27 @@ const bookingRoomSchema = z.object({
 // bound on the request, not a policy.
 const roomsField = () => z.array(bookingRoomSchema).min(1, 'Choose a room.').max(30, 'That is too many rooms for one booking.');
 
+// A booking an online platform sold, typed at the desk (hotels without the
+// channel manager). The amount is what the guest pays for the whole stay, GST
+// included; `pah` is true when they pay it at the hotel rather than online.
+// The channel is stored lowercase, as the channel manager stores it, so one
+// platform booking cannot be entered twice.
+const otaSchema = z.object({
+  channel: z.string().trim().min(1, 'Choose the platform.').max(50).transform((v) => v.toLowerCase()),
+  externalBookingId: z.string().trim().min(1, 'Enter the platform booking ID.').max(100),
+  amount: z.coerce.number().positive('Enter the amount the platform sold the stay for.').max(9999999, 'That amount looks wrong.'),
+  pah: z.boolean({ error: 'Choose whether it was paid online or is due at the hotel.' }),
+  commission: z.coerce.number().min(0, 'A commission can’t be negative.').max(9999999).optional(),
+  mealPlan: z.enum(['EP', 'CP', 'MAP', 'AP']).optional(),
+});
+
+const OTA_PRICED = 'A platform booking is priced by the platform’s amount, without a rate, extras or concession.';
+const typesOwnPrice = (d) =>
+  Number(d.discountAmount) > 0 ||
+  d.basePriceOverride != null ||
+  d.switchableCharges?.length > 0 ||
+  (d.rooms ?? []).some((r) => r.basePriceOverride != null || r.switchableCharges?.length > 0);
+
 // idProofType is optional here — a walk-in guest provides ID proof on the
 // spot (enforced by the controller requiring a matching file upload), but a
 // pre-reservation only needs the primary guest's name and phone to hold the
@@ -283,7 +307,10 @@ const createBookingSchema = z
     checkInDate: dateField('Choose a check-in date.'),
     checkOutDate: dateField('Choose a check-out date.'),
     guestName: z.string({ error: 'Enter the guest name.' }).trim().min(1, 'Enter the guest name.'),
-    guestPhone: requiredMobileField(),
+    // Required unless a platform booking: see the refine below.
+    guestPhone: optionalMobileField(),
+    ota: otaSchema.optional(),
+    guestAddress: guestAddressField(),
     numGuests: z.coerce.number().int().positive().optional().default(1),
     // How many of numGuests are children, whether or not each has a row in
     // `guests`. Optional: clients that only send numGuests (the mobile app, older
@@ -339,6 +366,15 @@ const createBookingSchema = z
   .refine((data) => data.rooms?.length > 0 || data.roomId != null, {
     message: 'Choose a room.',
     path: ['roomId'],
+  })
+  .refine((data) => data.ota || data.guestPhone, {
+    message: 'Enter the guest phone number.',
+    path: ['guestPhone'],
+  })
+  .refine((data) => !data.ota || !typesOwnPrice(data), { message: OTA_PRICED, path: ['ota'] })
+  .refine((data) => !data.ota || data.ota.pah || !(Number(data.advanceAmount) > 0), {
+    message: 'No advance is taken for a stay already paid online.',
+    path: ['advanceAmount'],
   })
   .refine((data) => data.guests.length + 1 <= data.numGuests, {
     message: 'Guest details can’t exceed the number of guests.',
@@ -458,6 +494,7 @@ const checkInSchema = z
     // When the guest really arrived, if the desk recorded it offline and is only
     // now sending it. An ISO instant; validated in the controller (clientTime.js).
     checkedInAt: z.string().trim().max(40).optional(),
+    guestAddress: guestAddressField(),
     idProofType: z.enum(ID_PROOF_TYPES).optional(),
     idProofNumber: idProofNumberField(),
     guests: z.array(bookingGuestSchema).optional().default([]),
@@ -538,6 +575,9 @@ const updateBookingSchema = z
     numChildren: z.coerce.number().int().nonnegative('Children can’t be negative.').optional(),
     guestName: z.string().trim().min(1, 'Enter the guest name.').optional(),
     guestPhone: requiredMobileField().optional(),
+    // The desk correcting a platform booking's details; sent only when changed.
+    ota: otaSchema.optional(),
+    guestAddress: guestAddressField(),
     switchableCharges: z.array(chargeSelectionSchema).optional(),
     guests: z.array(editBookingGuestSchema).optional(),
     vehicles: z.array(bookingVehicleSchema).optional(),

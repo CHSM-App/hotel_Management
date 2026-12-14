@@ -1,8 +1,11 @@
 const { rangeQuery, createVoucherSchema, updateVoucherSchema, cancelVoucherSchema, receiveVoucherSchema } = require('./accounts.schema');
+const { z } = require('zod');
 const accountsService = require('./accounts.service');
+const { entryDetail, ENTRY_TYPES } = require('./entryDetail.service');
 const books = require('./books');
 const guestMoney = require('./guestMoney');
-const { guestPaymentSchema, lockSchema } = require('./accounts.schema');
+const { guestPaymentSchema, lockSchema, otaPayoutSchema } = require('./accounts.schema');
+const otaPayouts = require('./otaPayouts');
 const { ApiError } = require('../../middleware/errorHandler');
 
 function parse(schema, body) {
@@ -28,6 +31,16 @@ const salesHandler = ledgerHandler(accountsService.salesLedger);
 const gstHandler = ledgerHandler(accountsService.gstLedger);
 const expensesHandler = ledgerHandler(accountsService.expensesLedger);
 const moneyHandler = ledgerHandler(accountsService.moneyLedger);
+
+const entryQuery = z.object({ type: z.enum(ENTRY_TYPES), id: z.coerce.number().int().positive() });
+// requirePermission has already put what this user may do on the request.
+async function entryHandler(req, res, next) {
+  try {
+    res.json(await entryDetail(req.user.lodgeId, parse(entryQuery, req.query), req.permissions));
+  } catch (err) {
+    next(err);
+  }
+}
 
 function voucherId(req) {
   const id = Number(req.params.id);
@@ -110,11 +123,19 @@ const guestPaymentHandler = send(
   (req) => guestMoney.recordPayment(req.user.lodgeId, req.user.id, parse(guestPaymentSchema, req.body)),
   201
 );
+const otaPayoutHandler = send(
+  (req) => otaPayouts.record(req.user.lodgeId, parse(otaPayoutSchema, req.body)),
+  201
+);
+const undoOtaPayoutHandler = send((req) => otaPayouts.undo(req.user.lodgeId, Number(req.params.bookingId) || 0));
 const getLockHandler = send(async (req) => ({ lockedUntil: await books.lockedUntil(req.user.lodgeId) }));
 const setLockHandler = send((req) => books.setLock(req.user.lodgeId, parse(lockSchema, req.body).lockedUntil));
 
 module.exports = {
+  entryHandler,
   guestPaymentHandler,
+  otaPayoutHandler,
+  undoOtaPayoutHandler,
   getLockHandler,
   setLockHandler,
   receiveVoucherHandler,

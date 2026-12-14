@@ -61,6 +61,9 @@ import {
   withQuantity,
 } from './chargeSelections';
 import ExtraRoomCard from './ExtraRoomCard';
+import StayDates from './StayDates';
+import { OtaCard, OtaSummary } from './OtaBooking';
+import { emptyOta, otaFromBooking, otaPayload, otaProblem } from './otaForm';
 import RoomChooser from './RoomChooser';
 import CheckInRoomStatus from './CheckInRoomStatus';
 import {
@@ -445,7 +448,7 @@ const typedMobile = (value) => mobileDigits(value).slice(0, 10);
 
 const capitalizeName = (value) => value.replace(/\b\w/g, (c) => c.toUpperCase());
 
-const emptyGuest = { name: '', phone: '', idProofType: '', idProofNumber: '', idProofFile: null };
+const emptyGuest = { name: '', phone: '', address: '', idProofType: '', idProofNumber: '', idProofFile: null };
 // Children are the same row minus the phone — a child travelling with the
 // party has no number of their own to reach them on.
 const emptyChild = { name: '', idProofType: '', idProofNumber: '', idProofFile: null };
@@ -589,6 +592,8 @@ const initialBookingForm = {
   pastOutTime: '11:00',
   pastFinalLines: [emptyPaymentLine()],
   pastBillingSide: 'GST',
+  // Set for a booking made on an online platform (see OtaBooking.jsx).
+  ota: null,
   advancePaymentMethod: '',
   // The UPI/card transaction number. Blank on cash, which leaves no trail to
   // record — see needsPaymentReference.
@@ -663,6 +668,7 @@ function hasFormContent(form) {
       form.switchableCharges.length ||
       form.vehicles.some((v) => v.number.trim() !== '') ||
       form.advanceAmount.trim() !== '' ||
+      form.ota?.externalBookingId ||
       form.discountAmount.trim() !== ''
   );
 }
@@ -683,6 +689,8 @@ export default function Bookings({
   onShowRegister,
   modalOnly = false,
   openBookingId = null,
+  // Opens a new platform booking straight away (Indirect Sales).
+  otaEntry = false,
   onModalClose,
   // An enquiry the desk just clicked "Confirm booking" on, from Enquiries.jsx
   // via OwnerDashboard.jsx's lifted-state handoff — see openFromEnquiry
@@ -1525,6 +1533,9 @@ export default function Bookings({
   // has changed but the answer might have — see applyDraft.
   const [roomsNonce, setRoomsNonce] = useState(0);
   const [bookingForm, setBookingForm] = useState(initialBookingForm);
+  const isOta = bookingForm.ota != null;
+  // Already paid to the platform, so the desk takes nothing now.
+  const otaPrepaid = isOta && !bookingForm.ota.pah && !(editing && Number(editTarget?.advanceAmount) > 0);
   // Form C particulars for foreign guests, keyed by position in the party: 0 is the primary
   // guest, 1+ are the other adults in order. Saved right after the booking is created.
   const [foreign, setForeign] = useState({});
@@ -1684,6 +1695,7 @@ export default function Bookings({
       // as a pre-reservation instead of silently offering an option that
       // would fail at check-in time.
       bookingType: checkInDate > todayIso() ? 'RESERVATION' : 'WALK_IN',
+      ota: otaEntry ? emptyOta() : null,
     });
   };
 
@@ -2038,6 +2050,14 @@ export default function Bookings({
     // price, for the same reason the first room doesn't.
     const extras = pickedExtraRooms(bookingForm);
     const extraUndecided = extras.some((r) => r.meta?.isDormitory && r.bedIds.length === 0);
+    if (showBookingForm && bookingForm.ota) {
+      const total = Number(bookingForm.ota.amount);
+      const nights = bookingForm.checkOutDate ? Math.max(0, daysBetween(bookingForm.checkInDate, bookingForm.checkOutDate)) : 0;
+      setQuote(total > 0 ? { totalPrice: total, grossTotal: total, charges: [], nights: Array(nights).fill(null) } : null);
+      // An advance filled in from the rate card means nothing here.
+      setBookingForm((f) => (f.advanceAuto && f.advanceLines[0]?.amount ? withAdvanceLines(f, [{ ...f.advanceLines[0], amount: '' }]) : f));
+      return;
+    }
     if (!showBookingForm || !validRange || !bookingForm.roomId || dormitoryUndecided || extraUndecided) {
       setQuote(null);
       return;
@@ -2113,6 +2133,7 @@ export default function Bookings({
     bookingForm.discountSource,
     bookingForm.extraRooms,
     bookingForm.sameDates,
+    bookingForm.ota,
   ]);
 
   const selectedRoom = availableRooms?.find((r) => String(r.id) === bookingForm.roomId);
@@ -2498,6 +2519,7 @@ export default function Bookings({
       phone: g.phone || '',
       idProofType: g.idProofType || '',
       idProofNumber: g.idProofNumber || '',
+      address: g.address || '',
       idProofFile: photoOf(g),
     });
     setBookingForm((f) => {
@@ -2507,7 +2529,13 @@ export default function Bookings({
       const adults = [...f.adults];
       if (primaryBlank) {
         const d = draft(found[0]);
-        adults[0] = { ...first, ...d, phone: first.phone.trim() ? first.phone : d.phone };
+        adults[0] = {
+          ...first,
+          ...d,
+          phone: first.phone.trim() ? first.phone : d.phone,
+          // null = this booking's address is not editable (OTA).
+          address: first.address === null ? null : first.address.trim() ? first.address : d.address,
+        };
       }
       return { ...f, adults: [...adults, ...rest.map(draft)] };
     });
@@ -2580,6 +2608,17 @@ export default function Bookings({
       );
       return;
     }
+    if (isOta) {
+      const problem = otaProblem(bookingForm.ota);
+      if (problem) {
+        failOn(...problem);
+        return;
+      }
+      if (!editing && pastRequested) {
+        failOn('checkOutDate', 'A platform booking can’t be added as a past booking.');
+        return;
+      }
+    }
     if (!bookingForm.roomId) {
       failOn('roomId', 'Choose a room.');
       return;
@@ -2611,17 +2650,17 @@ export default function Bookings({
     // rather than left to fall back to the category's own price: silently
     // repricing a stay the desk believes it just set is worse than making
     // them type it again.
-    if (baseTotal !== null && (String(baseTotal).trim() === '' || !(Number(baseTotal) > 0))) {
+    if (!isOta && baseTotal !== null && (String(baseTotal).trim() === '' || !(Number(baseTotal) > 0))) {
       failOn('roomBaseTotal', 'Please enter a valid amount.');
       return;
     }
-    for (const [chargeId, value] of Object.entries(chargeTotals)) {
+    for (const [chargeId, value] of Object.entries(isOta ? {} : chargeTotals)) {
       if (String(value).trim() === '' || !(Number(value) >= 0)) {
         failOn(`chargeTotal-${chargeId}`, 'Please enter a valid amount.');
         return;
       }
     }
-    for (const [key, value] of Object.entries(extraLineTotals)) {
+    for (const [key, value] of Object.entries(isOta ? {} : extraLineTotals)) {
       const isBaseLine = key.endsWith(':base');
       const num = Number(value);
       const blank = String(value).trim() === '';
@@ -2648,11 +2687,12 @@ export default function Bookings({
       failOn('newAdultName-0', 'Enter the guest name.');
       return;
     }
-    if (!primary.phone.trim()) {
+    // Platforms often hide the guest's number.
+    if (!isOta && !primary.phone.trim()) {
       failOn('newAdultPhone-0', 'Enter the guest phone number.');
       return;
     }
-    if (!isMobile(primary.phone)) {
+    if (primary.phone.trim() && !isMobile(primary.phone)) {
       failOn('newAdultPhone-0', MOBILE_MESSAGE);
       return;
     }
@@ -2695,11 +2735,11 @@ export default function Bookings({
       failOn('newAdultIdProofNumber-0', 'Enter the ID number, or upload the document.');
       return;
     }
-    const hasAdvanceAmount = bookingForm.advanceAmount.trim() !== '';
+    const hasAdvanceAmount = !otaPrepaid && bookingForm.advanceAmount.trim() !== '';
     // A full payment has to be the whole stay — the rows are built to add up to
     // it, so the only way they don't is when the earlier rows of a split pass
     // the total and the remainder has nothing left to hold.
-    if (bookingForm.collectFull && quote) {
+    if (!otaPrepaid && bookingForm.collectFull && quote) {
       if (bookingForm.advanceLines.some((line) => !(Number(line.amount) > 0))) {
         failOn(
           paymentFieldId('newBookingAdvance', 'Amount'),
@@ -2862,12 +2902,25 @@ export default function Bookings({
       // down to fewer — in which case the list is how the others are removed.
       const multiRoom = bookingForm.extraRooms.length > 0 || (editing && (editTarget?.rooms?.length ?? 1) > 1);
 
+      // A new platform booking is priced by the platform's amount alone.
+      const newOta = isOta && !editing;
+      const sentRooms = () => {
+        const rooms = roomsPayload(bookingForm);
+        return newOta ? rooms.map((r) => ({ ...r, basePriceOverride: null, switchableCharges: [] })) : rooms;
+      };
+
       const formData = new FormData();
       formData.append('guestName', capitalizeName(primary.name.trim()));
-      formData.append('guestPhone', primary.phone.trim());
+      if (!isOta || primary.phone.trim()) formData.append('guestPhone', primary.phone.trim());
+      // On an edit, sent only when the desk corrected something.
+      if (isOta && (!editing || JSON.stringify(otaPayload(bookingForm.ota)) !== JSON.stringify(otaPayload(otaFromBooking(editTarget))))) {
+        formData.append('ota', JSON.stringify(otaPayload(bookingForm.ota)));
+      }
+      // Sent blank too, which is how an edit clears it.
+      if (primary.address !== null) formData.append('guestAddress', (primary.address ?? '').trim());
       formData.append('numGuests', String(numGuests));
       formData.append('numChildren', String(childN));
-      formData.append('switchableCharges', JSON.stringify(chargesPayload(bookingForm.switchableCharges)));
+      formData.append('switchableCharges', JSON.stringify(newOta ? [] : chargesPayload(bookingForm.switchableCharges)));
       if (primary.idProofType) formData.append('idProofType', primary.idProofType);
       if (primary.idProofNumber.trim()) formData.append('idProofNumber', primary.idProofNumber.trim());
       if (primary.idProofFile) formData.append('idProofDocument', primary.idProofFile);
@@ -2923,7 +2976,7 @@ export default function Bookings({
         if (multiRoom) {
           // The whole room list, reconciled by the server against what the
           // booking holds: a room left out is taken off it, a new one added.
-          formData.append('rooms', JSON.stringify(roomsPayload(bookingForm)));
+          formData.append('rooms', JSON.stringify(sentRooms()));
         } else if (canEditStay) {
           formData.append('roomId', String(Number(bookingForm.roomId)));
           // An empty array means "back to a whole-room booking" — a buyout, on
@@ -2955,7 +3008,7 @@ export default function Bookings({
           // Each room carries its own beds, extras, rate and dates; the booking's
           // window is the earliest arrival to the latest departure among them.
           const span = bookingWindow(bookingForm);
-          formData.append('rooms', JSON.stringify(roomsPayload(bookingForm)));
+          formData.append('rooms', JSON.stringify(sentRooms()));
           formData.append('checkInDate', span.checkInDate);
           if (span.checkOutDate) formData.append('checkOutDate', span.checkOutDate);
         } else {
@@ -2965,11 +3018,11 @@ export default function Bookings({
           }
           formData.append('checkInDate', bookingForm.checkInDate);
           formData.append('checkOutDate', bookingForm.checkOutDate);
-          if (bookingForm.basePriceOverride !== '') {
+          if (!isOta && bookingForm.basePriceOverride !== '') {
             formData.append('basePriceOverride', bookingForm.basePriceOverride);
           }
         }
-        if (bookingForm.discountAmount !== '') {
+        if (!isOta && bookingForm.discountAmount !== '') {
           formData.append('discountAmount', String(Number(bookingForm.discountAmount)));
         }
         if (hasAdvanceAmount) {
@@ -3060,7 +3113,7 @@ export default function Bookings({
             [selectedRoom?.roomNumber, ...pickedExtraRooms(bookingForm).map((r) => r.meta?.roomNumber)]
               .filter(Boolean)
               .join(', ') || null,
-          advanceAmount: Number(bookingForm.advanceAmount) || 0,
+          advanceAmount: hasAdvanceAmount ? Number(bookingForm.advanceAmount) || 0 : 0,
           advanceMethod: bookingForm.advancePaymentMethod || null,
           // So the confirmation can say what the desk just did in its own
           // words: a full payment is not "an advance taken".
@@ -3160,6 +3213,8 @@ export default function Bookings({
     idProofType: '',
     idProofNumber: '',
     idProofFile: null,
+    // null until typed in: the box shows what the booking already holds.
+    guestAddress: null,
     guests: [],
     vehicles: [],
   };
@@ -3287,6 +3342,7 @@ export default function Bookings({
           id: undefined,
           name: bookingDetail.guestName,
           phone: bookingDetail.guestPhone,
+          address: bookingDetail.source === 'OTA' ? null : (bookingDetail.guestAddress ?? ''),
           idProofType: bookingDetail.idProofType ?? '',
           idProofNumber: bookingDetail.idProofNumber ?? '',
           idProofFile: null,
@@ -3318,6 +3374,7 @@ export default function Bookings({
       // the difference; "collect the whole stay" is a booking-time choice.
       collectFull: false,
       advanceAuto: false,
+      ota: bookingDetail.source === 'OTA' ? otaFromBooking(bookingDetail) : null,
     };
     setEditTarget(bookingDetail);
     setDraftId(null);
@@ -3358,6 +3415,10 @@ export default function Bookings({
   useEffect(() => {
     if (!openBookingId) return;
     openDetail(openBookingId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    if (otaEntry) openNewBooking();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   // Only reports "closed" after something has actually been open — the first
@@ -3607,6 +3668,7 @@ export default function Bookings({
           );
         }
       }
+      if (checkInForm.guestAddress?.trim()) formData.append('guestAddress', checkInForm.guestAddress.trim());
       if (checkInForm.idProofType) formData.append('idProofType', checkInForm.idProofType);
       if (checkInForm.idProofNumber.trim()) formData.append('idProofNumber', checkInForm.idProofNumber.trim());
       if (checkInForm.idProofFile) formData.append('idProofDocument', checkInForm.idProofFile);
@@ -5109,6 +5171,18 @@ export default function Bookings({
                 {draftNote && <div className="form-banner form-banner--info">{draftNote}</div>}
                 {extrasReminder && <div className="form-banner form-banner--info">{extrasReminder}</div>}
 
+                {(!editing || editTarget?.source === 'OTA') && (
+                  <div className="form-section">
+                    <OtaCard
+                      ota={bookingForm.ota}
+                      required={otaEntry || editing}
+                      editing={editing}
+                      onChange={(ota) => setBookingForm((f) => ({ ...f, ota }))}
+                      fieldErr={fieldErr}
+                    />
+                  </div>
+                )}
+
                 <div className="form-section">
                   <div className="form-section__title">
                     <StepNum n={1} done={stepDone[1]} />Stay &amp; room
@@ -5122,57 +5196,48 @@ export default function Bookings({
                       <strong>Room 1</strong>
                     </div>
                   )}
-                  <div className="field-row">
-                  <div className="field">
-                    <label htmlFor="checkInDate">
-                      Check-in<Req />
-                    </label>
-                    <div className="booking-form__date-time">
-                      <input
-                        id="checkInDate"
-                        type="date"
-                        value={bookingForm.checkInDate}
-                        // Today is the floor: a past night cannot be sold, and a
-                        // new or moved booking cannot be backdated onto one
-                        // either — the date has already gone.
-                        // Editable on a reservation that hasn't been checked in
-                        // yet — moving a booked stay to different dates is an
-                        // ordinary correction. Fixed once the guest has arrived:
-                        // by then the day they did is a recorded fact.
-                        min={revising || canAddPastBookings ? undefined : earliestCheckIn()}
-                        max={revising ? addDays(bookingForm.checkOutDate, -1) : undefined}
-                        disabled={!canEditCheckIn}
-                        aria-invalid={invalid('checkInDate')}
-                        onChange={(e) => {
-                          const checkInDate = e.target.value;
-                          setBookingForm((f) => ({
-                            ...f,
-                            checkInDate,
-                            // Dragging the arrival past the departure would leave
-                            // the form in a state it can't be saved from, and the
-                            // rooms and the quote would both stop loading until
-                            // the second box was fixed by hand. Carrying the
-                            // check-out along keeps the stay the same length,
-                            // which is what moving a booking usually means.
-                            checkOutDate:
-                              checkInDate && f.checkOutDate && f.checkOutDate <= checkInDate
-                                ? addDays(checkInDate, Math.max(1, daysBetween(f.checkInDate, f.checkOutDate)))
-                                : f.checkOutDate,
-                            // A future date can only be a reservation; today can
-                            // only be a walk-in. An edit is neither: the stay
-                            // already exists, and its type is not something this
-                            // box gets to rewrite.
-                            bookingType: editing
-                              ? f.bookingType
-                              : checkInDate > today
-                                ? 'RESERVATION'
-                                : checkInDate === today
-                                  ? 'WALK_IN'
-                                  : f.bookingType,
-                          }));
-                        }}
-                      />
-                      {canAddPastBookings && !editing && bookingForm.checkInDate && bookingForm.checkInDate < today && (
+                  <StayDates
+                    required
+                    keepLength
+                    ids={['checkInDate', 'checkOutDate']}
+                    checkIn={bookingForm.checkInDate}
+                    checkOut={bookingForm.checkOutDate}
+                    // Today is the floor: a past night cannot be sold, unless this
+                    // property records past stays. A billed stay being corrected
+                    // moves only inside its invoice window.
+                    min={revising || canAddPastBookings ? undefined : earliestCheckIn()}
+                    outMin={
+                      [bookingForm.checkInDate ? addDays(bookingForm.checkInDate, 1) : '', revising ? editWindow.minDate ?? '' : '']
+                        .sort()
+                        .pop() || undefined
+                    }
+                    max={revising ? editWindow.maxDate ?? undefined : undefined}
+                    // Fixed once the guest has arrived, and both once they have left.
+                    lockIn={!canEditCheckIn}
+                    disabled={!canEditStay}
+                    invalidIn={invalid('checkInDate')}
+                    invalidOut={invalid('checkOutDate')}
+                    inError={fieldErr('checkInDate')}
+                    outError={fieldErr('checkOutDate')}
+                    onChange={(checkInDate, checkOutDate) =>
+                      setBookingForm((f) => ({
+                        ...f,
+                        checkInDate,
+                        checkOutDate,
+                        // A future date can only be a reservation; today can only
+                        // be a walk-in. An edit is neither: the stay already exists.
+                        bookingType:
+                          editing || checkInDate === f.checkInDate
+                            ? f.bookingType
+                            : checkInDate > today
+                              ? 'RESERVATION'
+                              : checkInDate === today
+                                ? 'WALK_IN'
+                                : f.bookingType,
+                      }))
+                    }
+                    inAfter={
+                      canAddPastBookings && !editing && bookingForm.checkInDate && bookingForm.checkInDate < today && (
                         <input
                           id="pastInTime"
                           type="time"
@@ -5181,32 +5246,10 @@ export default function Bookings({
                           value={bookingForm.pastInTime}
                           onChange={(e) => setBookingForm((f) => ({ ...f, pastInTime: e.target.value }))}
                         />
-                      )}
-                    </div>
-                    {fieldErr('checkInDate')}
-                  </div>
-                  <div className="field">
-                    <label htmlFor="checkOutDate">
-                      Check-out<Req />
-                    </label>
-                    <div className="booking-form__date-time">
-                      <input
-                        id="checkOutDate"
-                        type="date"
-                        value={bookingForm.checkOutDate}
-                        // A stay is at least one night, whichever way it was
-                        // started — the check-in date is the floor for both.
-                        min={
-                          [bookingForm.checkInDate ? addDays(bookingForm.checkInDate, 1) : '', revising ? editWindow.minDate ?? '' : '']
-                            .sort()
-                            .pop() || undefined
-                        }
-                        max={revising ? editWindow.maxDate ?? undefined : undefined}
-                        disabled={!canEditStay}
-                        aria-invalid={invalid('checkOutDate')}
-                        onChange={(e) => setBookingForm((f) => ({ ...f, checkOutDate: e.target.value }))}
-                      />
-                      {pastMode && (
+                      )
+                    }
+                    outAfter={
+                      pastMode && (
                         <input
                           id="pastOutTime"
                           type="time"
@@ -5215,11 +5258,9 @@ export default function Bookings({
                           value={bookingForm.pastOutTime}
                           onChange={(e) => setBookingForm((f) => ({ ...f, pastOutTime: e.target.value }))}
                         />
-                      )}
-                    </div>
-                    {fieldErr('checkOutDate')}
-                  </div>
-                </div>
+                      )
+                    }
+                  />
                 {editing && (
                   <p className="bookings-panel__hint">
                     {!canEditStay
@@ -5571,6 +5612,7 @@ export default function Bookings({
                   )
                 ) : (
                   selectedRoom &&
+                  !(isOta && !editing) &&
                   selectedRoom.switchableCharges.length > 0 && (
                     <div className="field">
                       <label>Extras</label>
@@ -5621,6 +5663,7 @@ export default function Bookings({
                         dates={roomDates(bookingForm, room)}
                         sameDates={bookingForm.sameDates}
                         pastMode={pastMode}
+                        hideExtras={isOta && !editing}
                         editingBookingId={editing ? editTarget.id : null}
                         takenRoomIds={
                           new Set([
@@ -5648,7 +5691,9 @@ export default function Bookings({
                 {/* What the stay costs, before anything is knocked off it.
                     The discount is settled at the end of the form, against
                     this figure. */}
-                {quote && (
+                {isOta && <OtaSummary ota={bookingForm.ota} advance={otaPrepaid ? 0 : advanceTyped} />}
+
+                {!isOta && quote && (
                   <div className="sim-result">
                     {/* Said once, in words, above the boxes. The pencil inside
                         each box marks which figures are editable; this is what
@@ -5856,6 +5901,7 @@ export default function Bookings({
                     // failing at the server. A pre-reservation defers the
                     // whole of it to check-in, which asks for it there.
                     idRequired={!editing && bookingForm.bookingType === 'WALK_IN'}
+                    phoneOptional={isOta}
                     fieldErr={fieldErr}
                   />
                 </div>
@@ -5865,6 +5911,7 @@ export default function Bookings({
                   them in often enough that a shut section was a click of
                   friction on nearly every booking. */}
               <div className="booking-form__optional">
+              {!otaPrepaid && (
               <details className="form-section form-section--collapsible" open>
                 <summary>
                   <StepNum n={3} done={stepDone[3]} />
@@ -5915,10 +5962,11 @@ export default function Bookings({
                   }
                 />
               </details>
+              )}
 
               <details className="form-section form-section--collapsible" open>
                 <summary>
-                  <StepNum n={4} done={stepDone[4]} />
+                  <StepNum n={otaPrepaid ? 3 : 4} done={stepDone[4]} />
                   Vehicles
                   {bookingForm.vehicles.length > 0 && (
                     <span className="form-section__badge">{bookingForm.vehicles.length}</span>
@@ -6357,6 +6405,19 @@ export default function Bookings({
                           </div>
                         </div>
                       </>
+                    )}
+
+                    {bookingDetail.source !== 'OTA' && (
+                      <div className="field">
+                        <label htmlFor="checkInGuestAddress">Guest address (optional)</label>
+                        <textarea
+                          id="checkInGuestAddress"
+                          rows={2}
+                          maxLength={500}
+                          value={checkInForm.guestAddress ?? bookingDetail.guestAddress ?? ''}
+                          onChange={(e) => setCheckInForm((f) => ({ ...f, guestAddress: e.target.value }))}
+                        />
+                      </div>
                     )}
 
                     <div className="form-section__title">Advance payment (optional)</div>
@@ -7405,6 +7466,7 @@ function PartyEditor({
   // types off whichever cards the party hands over, and check-in has never
   // stopped on those.
   idRequired = false,
+  phoneOptional = false,
   fieldErr,
 }) {
   // Adding a row and then having to click into it is two actions for one
@@ -7437,8 +7499,10 @@ function PartyEditor({
     return key;
   });
   const canSwitchPrimary = !bookingId && adults.length > 1;
+  // null = not editable (an OTA booking).
+  const withAddress = adults[0]?.address !== null;
   const makePrimary = (index) => {
-    const keys = ['id', 'name', 'phone', 'idProofType', 'idProofNumber', 'idProofFile', 'fromBookingId', 'hasDocument'];
+    const keys = ['id', 'name', 'phone', 'address', 'idProofType', 'idProofNumber', 'idProofFile', 'fromBookingId', 'hasDocument'];
     const copy = (p, rowKey) => ({ ...Object.fromEntries(keys.map((k) => [k, p[k]])), _rowKey: rowKey });
     const first = copy(adults[0], rowKeys[0]);
     const chosen = copy(adults[index], rowKeys[index]);
@@ -7501,14 +7565,17 @@ function PartyEditor({
     }
   };
 
-  const onFile = (person, isPrimary = false) =>
-    person.idProofFile ? (
-      // on-file = out of flow under the input, so the row's inputs stay level.
-      <button type="button" className="on-file" style={{ marginTop: 7, padding: 0, border: 0, background: 'none', color: 'var(--brand)', cursor: 'pointer', textDecoration: 'underline', textUnderlineOffset: 3 }} onClick={() => viewPicked(person.idProofFile)}>
-        View ID
-      </button>
-    ) : person.hasDocument ? (
-      <span className="on-file">
+  // A stored ID gets one chip under the two buttons, which opens it where it can
+  // be fetched. A file just attached needs none: its thumbnail already opens.
+  const onFile = (person, isPrimary = false) => {
+    if (person.idProofFile || !person.hasDocument) return null;
+    const viewable = Boolean(person.fromBookingId || (bookingId && (isPrimary || person.id)));
+    const Chip = viewable ? 'button' : 'span';
+    return (
+      <Chip
+        className="on-file"
+        {...(viewable ? { type: 'button', title: 'ID on file — view it', onClick: () => viewOnFile(person, isPrimary) } : {})}
+      >
         <svg
           viewBox="0 0 24 24"
           fill="none"
@@ -7521,18 +7588,10 @@ function PartyEditor({
         >
           <path d="M4 12.5 9.5 18 20 6.5" />
         </svg>
-        On file
-        {(person.fromBookingId || (bookingId && (isPrimary || person.id))) && (
-          <button
-            type="button"
-            style={{ marginLeft: 8, padding: 0, border: 0, background: 'none', color: 'inherit', cursor: 'pointer', textDecoration: 'underline', textUnderlineOffset: 3, font: 'inherit' }}
-            onClick={() => viewOnFile(person, isPrimary)}
-          >
-            View
-          </button>
-        )}
-      </span>
-    ) : null;
+        {viewable ? 'View ID' : 'On file'}
+      </Chip>
+    );
+  };
 
   return (
     <>
@@ -7583,6 +7642,7 @@ function PartyEditor({
             onUpdate('adults', index, {
               name: guest.name,
               phone: guest.phone,
+              address: guest.address ?? '',
               idProofType: guest.idProofType ?? '',
               idProofNumber: guest.idProofNumber ?? '',
               // Not the document itself — only the stay to copy it from, which the server resolves on save.
@@ -7591,7 +7651,7 @@ function PartyEditor({
             });
           return (
             <Fragment key={rowKeys[index]}>
-            <div className="bookings-panel__party-row">
+            <div className={`bookings-panel__party-row${withAddress ? ' bookings-panel__party-row--addr' : ''}`}>
               <div className="party-tag-cell">
                 {isPrimary ? (
                   <span className="party-tag party-tag--primary">Primary</span>
@@ -7613,7 +7673,7 @@ function PartyEditor({
                     added by the desk, so an empty one is an unfinished row
                     rather than an optional field. */}
                 <label htmlFor={`${idPrefix}AdultName-${index}`}>
-                  {isPrimary ? 'Name (primary guest)' : 'Name'}
+                  Name
                   <Req />
                 </label>
                 {guestLookupToken ? (
@@ -7639,18 +7699,7 @@ function PartyEditor({
                         ...(isPrimary || adult.fromBookingId ? {} : { idProofNumber: adult.idProofNumber }),
                       })
                     }
-                    onPick={(guest) =>
-                      onUpdate('adults', index, {
-                        name: guest.name,
-                        phone: guest.phone,
-                        idProofType: guest.idProofType ?? '',
-                        idProofNumber: guest.idProofNumber ?? '',
-                        // Not the document itself — only the stay to copy it
-                        // from, which the server resolves on save.
-                        fromBookingId: guest.hasIdProofDocument ? guest.bookingId : null,
-                        hasDocument: guest.hasIdProofDocument,
-                      })
-                    }
+                    onPick={pickGuest}
                   />
                 ) : (
                   <input
@@ -7663,8 +7712,8 @@ function PartyEditor({
               </div>
               <div className="field">
                 <label htmlFor={`${idPrefix}AdultPhone-${index}`}>
-                  Mobile{isPrimary ? '' : ' (optional)'}
-                  {isPrimary && <Req />}
+                  Mobile{isPrimary && !phoneOptional ? '' : ' (optional)'}
+                  {isPrimary && !phoneOptional && <Req />}
                 </label>
                 {guestLookupToken ? (
                   <GuestNameField
@@ -7690,9 +7739,25 @@ function PartyEditor({
                 )}
                 {fieldErr(`${idPrefix}AdultPhone-${index}`)}
               </div>
+              {withAddress &&
+                (isPrimary ? (
+                  <div className="field">
+                    <label htmlFor={`${idPrefix}GuestAddress`}>Address</label>
+                    <input
+                      id={`${idPrefix}GuestAddress`}
+                      maxLength={500}
+                      autoComplete="street-address"
+                      value={adult.address ?? ''}
+                      onChange={(e) => onUpdate('adults', index, { address: e.target.value })}
+                    />
+                  </div>
+                ) : (
+                  // Keeps the other adults' columns under the primary's.
+                  <span className="bookings-panel__addr-spacer" />
+                ))}
               <div className="field">
                 <label htmlFor={`${idPrefix}AdultIdProofType-${index}`}>
-                  {needsId ? 'ID type' : 'ID type (optional)'}
+                  ID type
                   {needsId && <Req />}
                 </label>
                 <select
@@ -7720,7 +7785,7 @@ function PartyEditor({
               <PairedFields caption={needsId ? 'Either one' : null}>
                 <div className="field">
                   <label htmlFor={`${idPrefix}AdultIdProofNumber-${index}`}>
-                    {needsId ? 'ID number' : 'ID number (optional)'}
+                    ID number
                   </label>
                   <input
                     id={`${idPrefix}AdultIdProofNumber-${index}`}
@@ -7731,7 +7796,7 @@ function PartyEditor({
                 </div>
                 <div className="field">
                   <label htmlFor={`${idPrefix}AdultIdProofFile-${index}`}>
-                    {needsId ? 'Document' : 'Document (optional)'}
+                    Document
                   </label>
                   <IdDocumentInput
                     id={`${idPrefix}AdultIdProofFile-${index}`}

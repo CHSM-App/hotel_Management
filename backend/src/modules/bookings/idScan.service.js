@@ -10,7 +10,7 @@ const TIMEOUT_MS = 90 * 1000;
 // Below this the model is guessing — leave the fields blank for staff to type.
 const MIN_CONFIDENCE = 0.6;
 
-const PROMPT = `These are photos of Indian ID cards (Aadhaar, PAN, passport, driving licence, voter ID), possibly the front and back of the same card, in any order. Each person is one entry: group the images that belong to the same card or person. For each person report the full name as printed, the ID type, the ID number exactly as printed, the mobile/phone number if one is printed on the card (null if none), which images (0-based, in the order given) show their card, and your confidence from 0 to 1. Use null for anything you cannot read clearly. Never guess or invent digits. A masked Aadhaar (XXXX XXXX 1234) has no usable number: return null for it.`;
+const PROMPT = `These are photos of Indian ID cards (Aadhaar, PAN, passport, driving licence, voter ID), possibly the front and back of the same card, in any order. One image may show both sides of a card, stacked top and bottom. Each person is one entry: group the images that belong to the same card or person. For each person report the full name as printed, the ID type, the ID number exactly as printed, the mobile/phone number if one is printed on the card (null if none), the postal address if one is printed (often on the back; use the English text if there are two languages; one line; null if none), which images (0-based, in the order given) show their card, and your confidence from 0 to 1. Use null for anything you cannot read clearly. Never guess or invent digits. A masked Aadhaar (XXXX XXXX 1234) has no usable number: return null for it.`;
 
 const TOOL = {
   name: 'report_ids',
@@ -27,6 +27,7 @@ const TOOL = {
             idProofType: { type: ['string', 'null'], enum: [...ID_PROOF_TYPES, null] },
             idProofNumber: { type: ['string', 'null'] },
             phone: { type: ['string', 'null'] },
+            address: { type: ['string', 'null'] },
             imageIndexes: { type: 'array', items: { type: 'integer' } },
             confidence: { type: 'number' },
           },
@@ -51,6 +52,7 @@ function normalizeScan(raw, imageCount) {
     // Indian mobile: last 10 digits, starting 6-9 (drops +91 / 0 prefixes).
     const digits = typeof g?.phone === 'string' ? g.phone.replace(/\D/g, '').slice(-10) : '';
     const phone = /^[6-9]\d{9}$/.test(digits) ? digits : '';
+    const address = typeof g?.address === 'string' ? g.address.replace(/\s+/g, ' ').trim().slice(0, 500) : '';
     const confidence = Math.min(1, Math.max(0, Number(g?.confidence) || 0));
     const imageIndexes = [...new Set((Array.isArray(g?.imageIndexes) ? g.imageIndexes : [])
       .filter((i) => Number.isInteger(i) && i >= 0 && i < imageCount))];
@@ -60,6 +62,7 @@ function normalizeScan(raw, imageCount) {
       idProofType: trusted ? type : null,
       idProofNumber: trusted ? number : '',
       phone: trusted ? phone : '',
+      address: trusted ? address : '',
       confidence,
       imageIndexes,
       // Staff must type or fix something on this row.

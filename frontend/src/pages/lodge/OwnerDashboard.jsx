@@ -1281,21 +1281,21 @@ export default function OwnerDashboard() {
               )}
 
               {activeFeature && activeFeature.key === 'acc-sales' && (
-                <LedgerPage key="acc-sales" kind="sales" title="Sales" hint="What you sold" lodge={me?.lodge} onOpenSection={showSection} />
+                <LedgerPage key="acc-sales" kind="sales" title="Sales" hint="What you sold" lodge={me?.lodge} onOpenSection={showSection} onBillStay={billStay} onBillEvent={setBillNowEventId} />
               )}
 
               {activeFeature && activeFeature.key === 'acc-expenses' && (
-                <LedgerPage key="acc-expenses" kind="expenses" title="Expense book" hint="What you spent" lodge={me?.lodge} onOpenSection={showSection} />
+                <LedgerPage key="acc-expenses" kind="expenses" title="Expense book" hint="What you spent" lodge={me?.lodge} onOpenSection={showSection} onBillStay={billStay} onBillEvent={setBillNowEventId} />
               )}
 
-              {activeFeature && activeFeature.key === 'acc-online' && <OnlineSalesPage lodge={me?.lodge} />}
+              {activeFeature && activeFeature.key === 'acc-online' && <OnlineSalesPage lodge={me?.lodge} canBook={canManageBookings} />}
 
               {activeFeature && activeFeature.key === 'acc-payroll' && (
                 <PayrollPanel lodge={me?.lodge} permissions={permissions} onOpenSection={showSection} />
               )}
 
               {activeFeature && activeFeature.key === 'acc-money' && (
-                <LedgerPage key="acc-money" kind="money" title="Money In & Out" hint="Every payment" lodge={me?.lodge} onOpenSection={showSection} />
+                <LedgerPage key="acc-money" kind="money" title="Income & Expense" hint="Every payment" lodge={me?.lodge} onOpenSection={showSection} onBillStay={billStay} onBillEvent={setBillNowEventId} />
               )}
 
               {activeFeature &&

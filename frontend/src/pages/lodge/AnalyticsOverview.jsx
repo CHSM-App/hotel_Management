@@ -59,7 +59,6 @@ export default function AnalyticsOverview({ lodge, bookings, occupancy, gst, eve
   const token = getSession()?.token;
   const books = permissions.includes('expenses.manage');
   const canProfit = books && permissions.includes('profitLoss.view') && Boolean(lodge?.hasExpenses);
-  const hasChannels = Boolean(lodge?.settings?.channelManager);
   const hasExpenses = Boolean(lodge?.hasExpenses);
   // The same ledgers the Accounts pages show, so a figure here and the page it
   // opens always agree. Only the Summary asks for them, and only a login that
@@ -75,14 +74,14 @@ export default function AnalyticsOverview({ lodge, bookings, occupancy, gst, eve
       books ? get(ledgerPath('money', range)) : null,
       books && hasExpenses ? get(ledgerPath('expenses', range)) : null,
       canProfit ? get(`/reports/profit-loss?fromDate=${fromDate}&toDate=${toDate}`) : null,
-      hasChannels ? get(`/billing/invoices?from=${fromDate}&to=${toDate}`) : null,
+      books ? get(`/billing/invoices?from=${fromDate}&to=${toDate}`) : null,
     ]).then(([salesBook, moneyBook, expensesBook, pl, inv]) => {
       if (!ignore) setExtra({ key: `${fromDate}|${toDate}`, salesBook, moneyBook, expensesBook, pl, inv });
     });
     return () => {
       ignore = true;
     };
-  }, [view, books, canProfit, hasChannels, hasExpenses, fromDate, toDate, token]);
+  }, [view, books, canProfit, hasExpenses, fromDate, toDate, token]);
   // A stale answer for another period is worse than none.
   const figures = extra.key === `${fromDate}|${toDate}` ? extra : {};
 
@@ -183,7 +182,7 @@ export default function AnalyticsOverview({ lodge, bookings, occupancy, gst, eve
     platforms[name] = (platforms[name] || 0) + Number(inv.totalAmount || 0);
   }
   const platformSlices = Object.entries(platforms).map(([label, value], k) => ({ label, value, color: PLATFORM_COLORS[k % PLATFORM_COLORS.length] }));
-  const indirect = figures.inv ? platformSlices.reduce((sum, p) => sum + p.value, 0) : null;
+  const indirect = platformSlices.length ? platformSlices.reduce((sum, p) => sum + p.value, 0) : null;
 
   const direct = figures.salesBook ? Number(figures.salesBook.totals?.all?.amount || 0) : totalRevenue;
   const spent = figures.expensesBook ? Number(figures.expensesBook.totals?.all?.amount || 0) : null;

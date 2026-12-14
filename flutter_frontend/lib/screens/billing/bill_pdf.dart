@@ -334,6 +334,10 @@ class BillPdf {
             _filled(inv.guestPhone ?? '', width: 80),
           ]),
           _rule(),
+          if ((inv.guestAddress ?? '').isNotEmpty) ...[
+            _strip([_label('Address'), _filled(inv.guestAddress!, flex: 1)]),
+            _rule(),
+          ],
           // The stay's own number, so a printed bill can be traced back to
           // its booking. Null on food, function and service bills.
           if (inv.bookingNumber != null) ...[

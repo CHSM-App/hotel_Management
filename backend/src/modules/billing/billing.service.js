@@ -1888,6 +1888,7 @@ function mapInvoice(row) {
     // or event bill and fills in the one case that had nothing before.
     guestName: row.customer_name ?? row.guest_name,
     guestPhone: row.customer_phone ?? row.guest_phone,
+    guestAddress: row.guest_address ?? null,
     numGuests: row.num_guests,
     // The stay's own number (SKR2610001) — null on food and event bills.
     bookingNumber: row.booking_number ?? null,
@@ -2069,6 +2070,8 @@ function buildPreviewDocument({
 
     guestName: guestName ?? row.guest_name ?? null,
     guestPhone: guestPhone ?? row.guest_phone ?? null,
+    // The preview reads b.*, so the OTA rule is applied here too.
+    guestAddress: row.source === 'OTA' ? null : row.guest_address ?? null,
     numGuests: row.num_guests ?? null,
     bookingNumber: row.booking_number ?? null,
     childCount: row.num_children ?? null,
@@ -2163,6 +2166,7 @@ async function getInvoice(lodgeId, invoiceId) {
                  ELSE (SELECT MAX(x) FROM (VALUES (ISNULL(eb.final_pax, eb.expected_pax)), (eb.guaranteed_pax)) AS t(x)) END, rb.num_guests) AS num_guests,
              b.num_children AS child_count, b.booking_number,
              b.ota_prepaid_amount, b.channel AS ota_channel,
+             CASE WHEN ISNULL(b.source, '') <> 'OTA' THEN b.guest_address END AS guest_address,
              b.check_in_date, b.check_out_date,
              eb.title AS event_title, eb.event_type, ev.name AS venue_name,
              eb.start_at AS event_start_at, eb.end_at AS event_end_at, eb.pricing_breakdown AS event_breakdown,
@@ -2299,6 +2303,7 @@ async function listInvoices(lodgeId, { stream = null, from = null, to = null } =
                  ELSE (SELECT MAX(x) FROM (VALUES (ISNULL(eb.final_pax, eb.expected_pax)), (eb.guaranteed_pax)) AS t(x)) END, rb.num_guests) AS num_guests,
              b.num_children AS child_count, b.booking_number,
              b.ota_prepaid_amount, b.channel AS ota_channel,
+             CASE WHEN ISNULL(b.source, '') <> 'OTA' THEN b.guest_address END AS guest_address,
              b.check_in_date, b.check_out_date,
              eb.title AS event_title, eb.event_type, ev.name AS venue_name,
              eb.start_at AS event_start_at, eb.end_at AS event_end_at, eb.pricing_breakdown AS event_breakdown,

@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { apiGet, ApiError } from '../../lib/api';
 import { useUrlState } from '../../lib/urlState';
-import { handedRange } from '../../lib/accountsApi';
+import { RANGE_PRESETS, handedRange, presetRange } from '../../lib/accountsApi';
+import { DateRangeBar } from './accounts/AccountsKit';
 import { REPORT_SECTIONS } from '../../lib/reportSections';
 import { BillsReport } from './Billing';
 import { getSession } from '../../lib/auth';
@@ -27,7 +28,7 @@ import {
   buildFoodOrdersReportPdf,
   downloadFoodOrdersReportPdf,
 } from './foodOrderReportFile';
-import { downloadGstReportPdf } from './gstReportFile';
+import { downloadGstReportExcel, downloadGstReportPdf } from './gstReportFile';
 import {
   downloadLaundryReportExcel,
   buildLaundryReportPdf,
@@ -238,6 +239,15 @@ export default function ReportsPanel({ lodge, permissions = [], only = null, onO
   const [fromDate, setFromDate] = useState(() => handedRange()?.from ?? startOfMonthIso());
   const [toDate, setToDate] = useState(() => handedRange()?.to ?? todayIso());
   const validRange = Boolean(fromDate && toDate && toDate >= fromDate);
+  // Tax & GST picks its period from a list; "Custom" stays chosen even when the dates match a preset.
+  const [customRange, setCustomRange] = useState(false);
+  const rangePreset =
+    (!customRange &&
+      RANGE_PRESETS.find((p) => {
+        const r = presetRange(p);
+        return r.from === fromDate && r.to === toDate;
+      })) ||
+    'Custom';
 
   // The two full sheets a Sales-report tab links to, opened for the dates on screen.
   const registerLinks = (tab, all, byItem) => (
@@ -588,13 +598,13 @@ export default function ReportsPanel({ lodge, permissions = [], only = null, onO
   // GST tab: a straight PDF download, no preview — it is a filing document.
   const [gstDownloadBusy, setGstDownloadBusy] = useState(false);
   const [gstDownloadError, setGstDownloadError] = useState('');
-  const handleGstDownload = async () => {
+  const handleGstDownload = async (kind) => {
     setGstDownloadError('');
     setGstDownloadBusy(true);
     try {
-      await downloadGstReportPdf(gst);
+      await (kind === 'excel' ? downloadGstReportExcel : downloadGstReportPdf)(gst);
     } catch {
-      setGstDownloadError('Could not build the PDF file.');
+      setGstDownloadError('Could not build the file.');
     } finally {
       setGstDownloadBusy(false);
     }
@@ -742,8 +752,7 @@ export default function ReportsPanel({ lodge, permissions = [], only = null, onO
       type: (r) => DOCUMENT_LABEL[r.type] || r.type,
       count: (r) => r.count,
       taxableValue: (r) => r.taxableValue,
-      cgstAmount: (r) => r.cgstAmount,
-      sgstAmount: (r) => r.sgstAmount,
+      gstAmount: (r) => r.cgstAmount + r.sgstAmount,
       totalAmount: (r) => r.totalAmount,
     }),
     []
@@ -759,8 +768,7 @@ export default function ReportsPanel({ lodge, permissions = [], only = null, onO
       createdAt: (inv) => inv.createdAt,
       guestName: (inv) => inv.guestName,
       documentType: (inv) => DOCUMENT_LABEL[inv.documentType] || inv.documentType,
-      cgstAmount: (inv) => inv.cgstAmount,
-      sgstAmount: (inv) => inv.sgstAmount,
+      gstAmount: (inv) => inv.cgstAmount + inv.sgstAmount,
       totalAmount: (inv) => inv.totalAmount,
     }),
     []
@@ -856,15 +864,26 @@ export default function ReportsPanel({ lodge, permissions = [], only = null, onO
       {activeTab !== 'expenses' && activeTab !== 'income' && activeTab !== 'assets' && activeTab !== 'bills' && (
       <div className="dash-card reports-panel__compact-filters">
         <div className="reports-panel__compact-row">
-          <div className="reports-panel__compact-field">
-            <span className="reports-panel__compact-label">Period</span>
-            <input
-              id="reportsMonth"
-              type="month"
-              value={monthValue}
-              onChange={(e) => handleMonthChange(e.target.value)}
+          {activeTab === 'gst' ? (
+            <DateRangeBar
+              value={{ preset: rangePreset, from: fromDate, to: toDate }}
+              onChange={(r) => {
+                setCustomRange(r.preset === 'Custom');
+                setFromDate(r.from);
+                setToDate(r.to);
+              }}
             />
-          </div>
+          ) : (
+            <div className="reports-panel__compact-field">
+              <span className="reports-panel__compact-label">Period</span>
+              <input
+                id="reportsMonth"
+                type="month"
+                value={monthValue}
+                onChange={(e) => handleMonthChange(e.target.value)}
+              />
+            </div>
+          )}
 
           {OVERVIEW_TABS.includes(activeTab) && (
             <>
@@ -925,7 +944,16 @@ export default function ReportsPanel({ lodge, permissions = [], only = null, onO
                 type="button"
                 className="btn-secondary reports-panel__compact-btn"
                 disabled={gstDownloadBusy}
-                onClick={handleGstDownload}
+                onClick={() => handleGstDownload('excel')}
+                title="GST register by bill date, for your accountant"
+              >
+                Excel
+              </button>
+              <button
+                type="button"
+                className="btn-secondary reports-panel__compact-btn"
+                disabled={gstDownloadBusy}
+                onClick={() => handleGstDownload('pdf')}
                 title="GST register by bill date, for your accountant"
               >
                 {gstDownloadBusy ? 'Preparing…' : 'PDF'}
@@ -971,6 +999,7 @@ export default function ReportsPanel({ lodge, permissions = [], only = null, onO
           )}
         </div>
 
+        {activeTab !== 'gst' && (
         <details className="reports-panel__compact-custom">
           <summary>Custom range</summary>
           <div className="field-row field-row--triple">
@@ -995,10 +1024,11 @@ export default function ReportsPanel({ lodge, permissions = [], only = null, onO
             </div>
           </div>
         </details>
+        )}
 
         {!validRange ? (
           <p className="reports-panel__hint">Choose a valid date range.</p>
-        ) : (
+        ) : activeTab === 'gst' ? null : (
           <p className="reports-panel__hint">
             Showing <strong>{reportPeriodLabel(fromDate, toDate)}</strong>.
           </p>
@@ -1247,7 +1277,7 @@ export default function ReportsPanel({ lodge, permissions = [], only = null, onO
                 </p>
               )}
 
-              <SalesBySection data={gst.byStream} />
+              <SalesBySection data={gst.byStream} bills={gst.invoices} lodge={lodge} />
 
               <div className="analytics-grid-2">
                 {documentTypeRowObjects.length > 0 && (
@@ -1262,8 +1292,7 @@ export default function ReportsPanel({ lodge, permissions = [], only = null, onO
                             <SortTh label="Document type" sortKey="type" sort={documentTypeSort} onSort={toggleDocumentTypeSort} />
                             <SortTh label="Count" sortKey="count" sort={documentTypeSort} onSort={toggleDocumentTypeSort} />
                             <SortTh label="Taxable value" sortKey="taxableValue" sort={documentTypeSort} onSort={toggleDocumentTypeSort} />
-                            <SortTh label="CGST" sortKey="cgstAmount" sort={documentTypeSort} onSort={toggleDocumentTypeSort} />
-                            <SortTh label="SGST" sortKey="sgstAmount" sort={documentTypeSort} onSort={toggleDocumentTypeSort} />
+                            <SortTh label="GST" sortKey="gstAmount" sort={documentTypeSort} onSort={toggleDocumentTypeSort} />
                             <SortTh label="Total" sortKey="totalAmount" sort={documentTypeSort} onSort={toggleDocumentTypeSort} />
                           </tr>
                         </thead>
@@ -1273,8 +1302,7 @@ export default function ReportsPanel({ lodge, permissions = [], only = null, onO
                               <td><span className="reports-panel__doc-chip">{DOCUMENT_LABEL[t.type] || t.type}</span></td>
                               <td>{t.count}</td>
                               <td>{formatPrice(t.taxableValue)}</td>
-                              <td>{formatPrice(t.cgstAmount)}</td>
-                              <td>{formatPrice(t.sgstAmount)}</td>
+                              <td>{formatPrice(t.cgstAmount + t.sgstAmount)}</td>
                               <td>{formatPrice(t.totalAmount)}</td>
                             </tr>
                           ))}
@@ -1316,8 +1344,7 @@ export default function ReportsPanel({ lodge, permissions = [], only = null, onO
                           <SortTh label="Guest" sortKey="guestName" sort={gstInvoiceSort} onSort={toggleGstInvoiceSort} />
                           <th>Section</th>
                           <SortTh label="Type" sortKey="documentType" sort={gstInvoiceSort} onSort={toggleGstInvoiceSort} />
-                          <SortTh label="CGST" sortKey="cgstAmount" sort={gstInvoiceSort} onSort={toggleGstInvoiceSort} />
-                          <SortTh label="SGST" sortKey="sgstAmount" sort={gstInvoiceSort} onSort={toggleGstInvoiceSort} />
+                          <SortTh label="GST" sortKey="gstAmount" sort={gstInvoiceSort} onSort={toggleGstInvoiceSort} />
                           <SortTh label="Total" sortKey="totalAmount" sort={gstInvoiceSort} onSort={toggleGstInvoiceSort} />
                         </tr>
                       </thead>
@@ -1329,8 +1356,7 @@ export default function ReportsPanel({ lodge, permissions = [], only = null, onO
                             <td>{inv.guestName}</td>
                             <td>{(inv.sections || []).join(', ')}</td>
                             <td><span className="reports-panel__doc-chip">{DOCUMENT_LABEL[inv.documentType] || inv.documentType}</span></td>
-                            <td>{formatPrice(inv.cgstAmount)}</td>
-                            <td>{formatPrice(inv.sgstAmount)}</td>
+                            <td>{formatPrice(inv.cgstAmount + inv.sgstAmount)}</td>
                             <td>{formatPrice(inv.totalAmount)}</td>
                           </tr>
                         ))}

@@ -387,6 +387,13 @@ class AdvanceReceiptPdf {
             _filled(g, r.guestPhone ?? '', width: 80),
           ]),
           _rule(),
+          if ((r.guestAddress ?? '').isNotEmpty) ...[
+            _strip([
+              _label(g, 'Address'),
+              _filled(g, r.guestAddress!, flex: 1),
+            ]),
+            _rule(),
+          ],
           _strip([_filled(g, stayLine, flex: 1)]),
           _rule(),
           if (bedLine != null) ...[

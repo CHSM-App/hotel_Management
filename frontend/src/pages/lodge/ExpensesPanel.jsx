@@ -69,14 +69,18 @@ const TABLE_SORT_ACCESSORS = {
 // been typed or picked here and used to save an expense; there is no
 // separate "manage categories" screen, same as Assets has none.
 const SUGGESTED_CATEGORIES = [
-  'Utilities',
-  'Salaries & Wages',
-  'Maintenance & Repairs',
-  'Housekeeping & Supplies',
+  'Bank Interest',
   'F&B / Kitchen Supplies',
+  'GST Payment',
+  'Housekeeping & Supplies',
+  'Income Tax',
+  'Laundry',
+  'Maintenance & Repairs',
   'Marketing',
-  'Taxes & Licenses',
   'Miscellaneous',
+  'Rent',
+  'Staff Salaries',
+  'Utilities',
 ];
 
 // Maps a field's key in an errors object to the DOM id its input actually
@@ -338,7 +342,10 @@ const emptyTemplateForm = {
 
 const emptyVendorForm = { name: '', contactPerson: '', phone: '', altPhone: '', email: '', specialty: '', notes: '' };
 
-export default function ExpensesPanel({ onViewReport }) {
+// modalOnly renders the expense form pop-up and nothing else, for screens (the
+// Accounts expense book) that add or open an expense without leaving.
+// openExpenseId opens that expense; without it the form is blank.
+export default function ExpensesPanel({ onViewReport, modalOnly = false, openExpenseId = null, onClose }) {
   const session = getSession();
   const [tab, setTab] = useState('expenses');
 
@@ -368,7 +375,7 @@ export default function ExpensesPanel({ onViewReport }) {
   const [tableSort, setTableSort] = useState({ key: 'date', dir: 'desc' });
 
   // Expense form
-  const [showExpenseForm, setShowExpenseForm] = useState(false);
+  const [showExpenseForm, setShowExpenseForm] = useState(modalOnly && !openExpenseId); // a new one starts open
   const [editingExpenseId, setEditingExpenseId] = useState(null);
   const [expenseForm, setExpenseForm] = useState(emptyExpenseForm);
   const [expenseBillFile, setExpenseBillFile] = useState(null);
@@ -383,6 +390,12 @@ export default function ExpensesPanel({ onViewReport }) {
   // "Edit details" flips this off to turn the same modal into the form.
   // Always false for a brand-new expense, which has nothing to view yet.
   const [viewMode, setViewMode] = useState(false);
+  // Saving before the categories arrive would create an existing one again.
+  const [categoriesReady, setCategoriesReady] = useState(!modalOnly);
+  const closeExpenseForm = () => {
+    setShowExpenseForm(false);
+    onClose?.();
+  };
 
   // Payments against the expense being edited — a bill isn't always settled
   // in one go, so this is a running list, not a single field on the form.
@@ -462,6 +475,7 @@ export default function ExpensesPanel({ onViewReport }) {
       .catch(() => {});
 
   useEffect(() => {
+    if (modalOnly) return;
     loadExpenses();
     loadTemplates();
     loadCategories();
@@ -625,6 +639,17 @@ export default function ExpensesPanel({ onViewReport }) {
     setShowExpenseForm(true);
   };
 
+  useEffect(() => {
+    if (!modalOnly) return;
+    loadCategories().finally(() => setCategoriesReady(true));
+    loadVendors();
+    if (!openExpenseId) return;
+    apiGet(`/expenses/${openExpenseId}`, { token: session?.token })
+      .then((data) => openExpenseForm(data.expense, 'view'))
+      .catch((err) => setError(err instanceof ApiError ? err.message : 'Could not open that expense.'));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // "Log this month" — opens the same expense form pre-filled from the
   // template (category, title, today's date), amount left blank for the
   // desk to type. Submitting posts to /expenses/recurring/:id/log instead
@@ -744,7 +769,7 @@ export default function ExpensesPanel({ onViewReport }) {
       } else {
         await apiPost(logUrl || '/expenses', payload, { token: session?.token });
       }
-      setShowExpenseForm(false);
+      closeExpenseForm();
       setLoggingTemplate(null);
       await Promise.all([loadExpenses(), loadSummary(), ...(logUrl ? [loadTemplates()] : [])]);
     } catch (err) {
@@ -1001,6 +1026,19 @@ export default function ExpensesPanel({ onViewReport }) {
 
   return (
     <div>
+      {modalOnly && error && (
+        <div className="glass-backdrop inv-panel__backdrop" style={{ zIndex: 1000 }}>
+          <div className="glass-panel inv-panel__modal" role="alertdialog" aria-modal="true">
+            <div className="form-banner form-banner--error">{error}</div>
+            <button type="button" className="btn-secondary" onClick={() => (showExpenseForm ? setError('') : onClose?.())}>
+              Close
+            </button>
+          </div>
+        </div>
+      )}
+
+      {!modalOnly && (
+        <>
       {error && <div className="form-banner form-banner--error">{error}</div>}
 
       <div className="finance-tabs-row">
@@ -1536,6 +1574,9 @@ export default function ExpensesPanel({ onViewReport }) {
         </div>
       )}
 
+        </>
+      )}
+
       {/* New / edit expense */}
       {showExpenseForm && (
         <div className="glass-backdrop inv-panel__backdrop">
@@ -1568,7 +1609,7 @@ export default function ExpensesPanel({ onViewReport }) {
                   <button
                     type="button"
                     className="modal-form__close"
-                    onClick={() => setShowExpenseForm(false)}
+                    onClick={closeExpenseForm}
                     disabled={submitting}
                     aria-label="Close"
                   >
@@ -2011,7 +2052,7 @@ export default function ExpensesPanel({ onViewReport }) {
                 <div className="modal-form__foot-actions">
                   {viewMode ? (
                     <>
-                      <button type="button" className="btn-secondary btn-close-red" onClick={() => setShowExpenseForm(false)}>
+                      <button type="button" className="btn-secondary btn-close-red" onClick={closeExpenseForm}>
                         Close
                       </button>
                       <button type="button" className="btn-accent" onClick={() => setViewMode(false)}>
@@ -2020,10 +2061,10 @@ export default function ExpensesPanel({ onViewReport }) {
                     </>
                   ) : (
                     <>
-                      <button type="button" className="btn-secondary" onClick={() => setShowExpenseForm(false)} disabled={submitting}>
+                      <button type="button" className="btn-secondary" onClick={closeExpenseForm} disabled={submitting}>
                         Cancel
                       </button>
-                      <button type="button" className="btn-accent" disabled={submitting} onClick={handleExpenseSubmit}>
+                      <button type="button" className="btn-accent" disabled={submitting || !categoriesReady} onClick={handleExpenseSubmit}>
                         {submitting ? 'Saving…' : 'Save'}
                       </button>
                     </>

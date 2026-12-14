@@ -78,7 +78,7 @@ class ReportsState {
     this.laundry,
     this.analyticsOverview,
     this.profitLoss,
-    this.plGranularity = 'year',
+    this.plGranularity = 'month',
     this.plHistory,
     this.expensesReport,
     this.incomeReport,

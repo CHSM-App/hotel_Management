@@ -4,26 +4,23 @@ import 'package:camera_platform_interface/camera_platform_interface.dart';
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 
-/// Webcam capture on Windows, where image_picker has no camera. Returns the
-/// photos taken (empty if cancelled). Single mode closes on the first shot;
-/// [multiple] stays open for several cards until Done.
+/// Webcam capture on Windows, where image_picker has no camera. Closes on the
+/// shot and returns it (empty if cancelled).
 Future<List<XFile>> captureWithWindowsCamera(
   BuildContext context, {
   String title = 'Capture ID',
-  bool multiple = false,
 }) async {
   final shots = await showDialog<List<XFile>>(
     context: context,
     barrierDismissible: false,
-    builder: (_) => _CameraDialog(title: title, multiple: multiple),
+    builder: (_) => _CameraDialog(title: title),
   );
   return shots ?? const [];
 }
 
 class _CameraDialog extends StatefulWidget {
   final String title;
-  final bool multiple;
-  const _CameraDialog({required this.title, required this.multiple});
+  const _CameraDialog({required this.title});
 
   @override
   State<_CameraDialog> createState() => _CameraDialogState();
@@ -39,7 +36,6 @@ class _CameraDialogState extends State<_CameraDialog> {
   double _ratio = 16 / 9;
   String? _error;
   bool _busy = true;
-  final _shots = <XFile>[];
 
   @override
   void initState() {
@@ -131,15 +127,7 @@ class _CameraDialogState extends State<_CameraDialog> {
       await File(raw.path).copy(path);
       await File(raw.path).delete();
       if (!mounted) return;
-      final shot = XFile(path, mimeType: 'image/jpeg');
-      if (!widget.multiple) {
-        Navigator.of(context).pop([shot]);
-        return;
-      }
-      setState(() {
-        _shots.add(shot);
-        _busy = false;
-      });
+      Navigator.of(context).pop([XFile(path, mimeType: 'image/jpeg')]);
     } catch (_) {
       _fail('Could not capture the photo. Try again.');
     }
@@ -189,11 +177,7 @@ class _CameraDialogState extends State<_CameraDialog> {
               ),
             ),
             const SizedBox(height: 8),
-            Text(
-              widget.multiple && _shots.isNotEmpty
-                  ? '${_shots.length} photo${_shots.length == 1 ? '' : 's'} taken'
-                  : 'Hold the card flat, fill the frame, avoid glare.',
-            ),
+            const Text('Hold the card flat, fill the frame, avoid glare.'),
           ],
         ),
       ),
@@ -207,11 +191,6 @@ class _CameraDialogState extends State<_CameraDialog> {
             onPressed: _busy || id == null ? null : _capture,
             icon: const Icon(Icons.photo_camera_outlined, size: 18),
             label: const Text('Capture'),
-          ),
-        if (widget.multiple && _shots.isNotEmpty)
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(_shots),
-            child: Text('Done (${_shots.length})'),
           ),
       ],
     );

@@ -333,14 +333,13 @@ export const FEATURES = [
     icon: 'receipt',
     group: 'Accounts',
   },
-  // Bookings that came through an online platform and what was sold on them.
-  // Listed only where online bookings are switched on (lodge.settings.channelManager).
+  // Bookings that came through an online platform, what was sold on them and
+  // what the platforms still owe.
   {
     key: 'acc-online',
     title: 'Indirect Sales',
     description: 'Bookings from online platforms and what was billed on them.',
     permission: 'expenses.manage',
-    setting: 'channelManager',
     icon: 'link',
     group: 'Accounts',
   },
@@ -355,7 +354,7 @@ export const FEATURES = [
   },
   {
     key: 'acc-money',
-    title: 'Money In & Out',
+    title: 'Income & Expense',
     description: 'Every payment received or made, with how it was paid.',
     permission: 'expenses.manage',
     capability: 'hasExpenses',

@@ -45,7 +45,7 @@ export function Stat({ label, value, sub, glyph: Glyph, tone, onClick }) {
 
 export function StatRow({ children }) {
   return (
-    <div className="kpi-row" style={{ marginBottom: 16 }}>
+    <div className="kpi-row acc-stats" style={{ marginBottom: 16 }}>
       {children}
     </div>
   );

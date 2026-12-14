@@ -931,6 +931,7 @@ class Invoice {
 
   // ── The rest of what the printed memo states ─────────────────────────────
   final String? guestPhone;
+  final String? guestAddress;
   final String? categoryName;
   final int? numGuests;
 
@@ -1045,6 +1046,7 @@ class Invoice {
     this.voidReason,
     this.createdAt,
     this.guestPhone,
+    this.guestAddress,
     this.categoryName,
     this.numGuests,
     this.childCount,
@@ -1135,6 +1137,7 @@ class Invoice {
     voidReason: asStringOrNull(json['voidReason']),
     createdAt: asStringOrNull(json['createdAt']),
     guestPhone: asStringOrNull(json['guestPhone']),
+    guestAddress: asStringOrNull(json['guestAddress']),
     categoryName: asStringOrNull(json['categoryName']),
     numGuests: asIntOrNull(json['numGuests']),
     childCount: asIntOrNull(json['childCount']),
@@ -1362,6 +1365,7 @@ class AdvanceReceipt {
   // ── What the printed receipt names beyond the money ─────────────────────
   final String? guestName;
   final String? guestPhone;
+  final String? guestAddress;
   final int? numGuests;
 
   /// Of [numGuests], how many are children — null when not recorded.
@@ -1428,6 +1432,7 @@ class AdvanceReceipt {
     this.createdAt,
     this.guestName,
     this.guestPhone,
+    this.guestAddress,
     this.numGuests,
     this.childCount,
     this.bookingNumber,
@@ -1487,6 +1492,7 @@ class AdvanceReceipt {
     createdAt: asStringOrNull(json['createdAt']),
     guestName: asStringOrNull(json['guestName']),
     guestPhone: asStringOrNull(json['guestPhone']),
+    guestAddress: asStringOrNull(json['guestAddress']),
     numGuests: asIntOrNull(json['numGuests']),
     childCount: asIntOrNull(json['childCount']),
     bookingNumber: asStringOrNull(json['bookingNumber']),

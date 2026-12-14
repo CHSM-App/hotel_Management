@@ -16,6 +16,7 @@ class CheckInResult {
   final String? idProofType;
   final String? idProofNumber;
   final XFile? idProofFile;
+  final String? guestAddress;
   final List<PaymentDraft> advanceLines;
   final List<GuestDraft> guests;
   final List<VehicleDraft> vehicles;
@@ -24,6 +25,7 @@ class CheckInResult {
     this.idProofType,
     this.idProofNumber,
     this.idProofFile,
+    this.guestAddress,
     this.advanceLines = const [],
     this.guests = const [],
     this.vehicles = const [],
@@ -60,6 +62,9 @@ class _CheckInPage extends StatefulWidget {
 
 class _CheckInPageState extends State<_CheckInPage> {
   final _idNumber = TextEditingController();
+  late final _address = TextEditingController(
+    text: widget.booking.guestAddress,
+  );
   String? _idType;
   XFile? _idFile;
 
@@ -78,6 +83,7 @@ class _CheckInPageState extends State<_CheckInPage> {
   @override
   void dispose() {
     _idNumber.dispose();
+    _address.dispose();
     super.dispose();
   }
 
@@ -200,6 +206,18 @@ class _CheckInPageState extends State<_CheckInPage> {
                           onNumber: (_) => setState(() {}),
                           file: _idFile,
                           onFile: (f) => setState(() => _idFile = f),
+                        ),
+                      ],
+
+                      if (!b.isOta) ...[
+                        const _CISectionDivider(),
+                        NeuField(
+                          controller: _address,
+                          label: 'Guest address (optional)',
+                          keyboardType: TextInputType.streetAddress,
+                          textCapitalization: TextCapitalization.words,
+                          maxLength: 500,
+                          dense: true,
                         ),
                       ],
 
@@ -415,6 +433,7 @@ class _CheckInPageState extends State<_CheckInPage> {
         idProofType: _idType,
         idProofNumber: _idNumber.text,
         idProofFile: _idFile,
+        guestAddress: widget.booking.isOta ? null : _address.text,
         // Only the rows that carry money. An empty row left open by a mistaken
         // tap is not a payment of zero.
         advanceLines: _lines.where((l) => l.value > 0).toList(),

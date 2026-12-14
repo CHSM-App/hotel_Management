@@ -1061,7 +1061,18 @@ Widget _bookingRow(BuildContext context, Booking b, VoidCallback onTap, {bool sh
           ],
         ),
       ),
-      cell(2, txt((b.guestPhone ?? '').isEmpty ? '—' : b.guestPhone!, c: AppTheme.heading)),
+      cell(
+        2,
+        Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            txt((b.guestPhone ?? '').isEmpty ? '—' : b.guestPhone!, c: AppTheme.heading),
+            if ((b.guestAddress ?? '').isNotEmpty)
+              Tooltip(message: b.guestAddress!, child: txt(b.guestAddress!, c: AppTheme.muted)),
+          ],
+        ),
+      ),
       cell(
         3,
         Row(
@@ -1261,6 +1272,15 @@ class _RegisterCard extends StatelessWidget {
                     ),
                   ],
                 ),
+                if ((b.guestAddress ?? '').isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    b.guestAddress!,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: AppTheme.muted, fontSize: 12),
+                  ),
+                ],
                 const SizedBox(height: 6),
                 Row(
                   children: [

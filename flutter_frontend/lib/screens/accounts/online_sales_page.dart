@@ -13,10 +13,12 @@ import '../../widgets/neu.dart';
 import '../../widgets/ota_widgets.dart';
 import '../../widgets/page_kit.dart';
 import '../bookings/booking_detail_screen.dart';
+import '../bookings/take_booking_screen.dart';
 import '../reports/report_links.dart';
 import '../theme.dart';
 import 'accounts_export.dart';
 import 'accounts_kit.dart';
+import 'ota_payout_dialog.dart';
 
 String _iso(DateTime d) =>
     '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
@@ -37,6 +39,12 @@ class OnlineSale {
   num get value => billed ? sales : (booking.totalPrice ?? 0);
 
   String get billNumbers => bills.map((i) => i.invoiceNumber).whereType<String>().join(', ');
+
+  /// Paid online by the guest and not yet paid on to the property.
+  bool get payoutPending => !cancelled && (booking.otaPrepaidAmount ?? 0) > 0 && booking.otaPayoutDate == null;
+
+  /// What the platform is expected to send: what the guest paid, less its cut.
+  num get payoutDue => (booking.otaPrepaidAmount ?? 0) - (booking.otaCommission ?? 0);
 }
 
 /// The online bookings that check in between [from] and [to], newest stay
@@ -82,10 +90,11 @@ final _onlineSalesProvider = FutureProvider.autoDispose.family<List<OnlineSale>,
   return onlineSales(results[0] as List<Booking>, results[1] as List<Invoice>, from, to);
 });
 
-const _presets = ['This month', 'Last month', 'Next month'];
+// The ledgers' ranges, plus next month for arrivals still to come.
+const _presets = [...accRangePresets, 'Next month', 'Custom'];
 
-/// Indirect sales: every booking that came through an online platform and what
-/// was sold on it. Only listed for a property with online bookings switched on.
+/// Indirect sales: every booking that came through an online platform, what was
+/// sold on it and whether the platform has paid.
 class OnlineSalesPage extends ConsumerStatefulWidget {
   const OnlineSalesPage({super.key});
 
@@ -101,6 +110,7 @@ class _OnlineSalesPageState extends ConsumerState<OnlineSalesPage> {
   String _q = '';
   String? _platform;
   bool _byBillDate = false;
+  bool _pendingOnly = false;
 
   @override
   void initState() {
@@ -125,30 +135,22 @@ class _OnlineSalesPageState extends ConsumerState<OnlineSalesPage> {
   // Whole months: online bookings are mostly for stays still to come.
   void _apply(String preset) {
     final now = DateTime.now();
-    final shift = switch (preset) { 'Last month' => -1, 'Next month' => 1, _ => 0 };
-    _from = DateTime(now.year, now.month + shift, 1);
-    _to = DateTime(now.year, now.month + shift + 1, 0);
+    final shift = switch (preset) { 'This month' => 0, 'Last month' => -1, 'Next month' => 1, _ => null };
+    final (from, to) = shift == null
+        ? accPresetRange(preset)
+        : (DateTime(now.year, now.month + shift, 1), DateTime(now.year, now.month + shift + 1, 0));
+    _from = from;
+    _to = to;
     _preset = preset;
   }
 
   (String, String, bool) get _range => (_iso(_from), _iso(_to), _byBillDate);
 
-  String get _rangeText => '${formatDate(_from)} – ${formatDate(_to)}';
+  String get _rangeText => _from == _to ? formatDate(_from) : '${formatDate(_from)} – ${formatDate(_to)}';
 
   void _refresh() => ref.invalidate(_onlineSalesProvider);
 
-  Future<void> _pickDates() async {
-    final choice = await showDialog<String>(
-      context: context,
-      builder: (context) => SimpleDialog(
-        title: Text(_byBillDate ? 'Bills dated' : 'Stays checking in'),
-        children: [
-          for (final p in [..._presets, 'Custom'])
-            SimpleDialogOption(onPressed: () => Navigator.pop(context, p), child: Text(p)),
-        ],
-      ),
-    );
-    if (choice == null || !mounted) return;
+  Future<void> _pick(String choice) async {
     if (choice != 'Custom') {
       setState(() => _apply(choice));
       return;
@@ -195,6 +197,60 @@ class _OnlineSalesPageState extends ConsumerState<OnlineSalesPage> {
     _ => AccTone.warn,
   };
 
+  String _payout(OnlineSale s) {
+    final b = s.booking;
+    if (b.otaPayoutDate != null) return '${formatPrice(b.otaPayoutAmount)} · ${formatIsoDate(b.otaPayoutDate)}';
+    return s.payoutPending ? 'Pending ${formatPrice(s.payoutDue)}' : '';
+  }
+
+  Future<void> _addBooking() async {
+    await Navigator.of(context).push(FullWidthRoute(builder: (_) => const TakeBookingScreen(otaEntry: true)));
+    if (mounted) _refresh();
+  }
+
+  Future<void> _markPayout(List<OnlineSale> pending) async {
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (_) => OtaPayoutDialog(pending: [for (final s in pending) s.booking]),
+    );
+    if (saved == true && mounted) _refresh();
+  }
+
+  Future<void> _undoPayout(OnlineSale s) async {
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Undo this payout?'),
+        content: Text('${_payout(s)} for ${s.booking.guestName ?? 'this booking'} will be taken back out of the money ledger.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Keep')),
+          FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Undo payout')),
+        ],
+      ),
+    );
+    if (sure != true || !mounted) return;
+    try {
+      await ref.read(apiServiceProvider).undoOtaPayout(s.booking.id);
+      _refresh();
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(apiErrorMessage(e))));
+    }
+  }
+
+  Widget _payoutCell(OnlineSale s) => s.booking.otaPayoutDate == null
+      ? accSecondary(_payout(s))
+      : Row(
+          children: [
+            Expanded(child: accSecondary(_payout(s))),
+            IconButton(
+              tooltip: 'Undo payout',
+              visualDensity: VisualDensity.compact,
+              icon: const Icon(Icons.undo_rounded, size: 16),
+              onPressed: () => _undoPayout(s),
+            ),
+          ],
+        );
+
   Widget _badge(OnlineSale s) => OtaPill(isOta: true, channel: s.booking.channel);
 
   String _platformName(OnlineSale s) => channelInfo(s.booking.channel).name;
@@ -210,7 +266,12 @@ class _OnlineSalesPageState extends ConsumerState<OnlineSalesPage> {
     for (final s in found) {
       counts[_platformName(s)] = (counts[_platformName(s)] ?? 0) + 1;
     }
-    final rows = found.where((s) => _platform == null || _platformName(s) == _platform).toList();
+    final onPlatform = found.where((s) => _platform == null || _platformName(s) == _platform).toList();
+    final pending = onPlatform.where((s) => s.payoutPending).toList();
+    final rows = _pendingOnly ? pending : onPlatform;
+    final due = pending.fold<num>(0, (sum, s) => sum + s.payoutDue);
+    final received = rows.fold<num>(0, (sum, s) => sum + (s.booking.otaPayoutAmount ?? 0));
+    final canBook = ref.watch(authViewModelProvider).me?.user.can('bookings.manage') ?? false;
     final live = rows.where((s) => !s.cancelled);
     final value = live.fold<num>(0, (sum, s) => sum + s.value);
     // A cancelled stay can still carry a bill (a cancellation charge): that is a sale.
@@ -227,7 +288,7 @@ class _OnlineSalesPageState extends ConsumerState<OnlineSalesPage> {
         setState(() => _q = '');
       },
     );
-    final dates = AccDatePill(label: _preset, dates: _rangeText, onTap: _pickDates);
+    final dates = AccDatePill(label: _preset, dates: _rangeText, options: _presets, onSelected: _pick);
 
     final toolbar = <Widget>[
       if (phone) ...[search, const SizedBox(height: AppTheme.s8), SizedBox(width: double.infinity, child: dates)] else
@@ -238,6 +299,17 @@ class _OnlineSalesPageState extends ConsumerState<OnlineSalesPage> {
         AccChip(label: 'By bill date', selected: _byBillDate, onTap: () => setState(() => _byBillDate = true)),
       ]),
       const SizedBox(height: AppTheme.s8),
+      Wrap(
+        spacing: AppTheme.s8,
+        runSpacing: AppTheme.s8,
+        children: [
+          if (canBook)
+            NeuButton(primary: true, onPressed: _addBooking, child: const Text('Add OTA booking')),
+          if (pending.isNotEmpty)
+            NeuButton(onPressed: () => _markPayout(pending), child: const Text('Mark payout received')),
+        ],
+      ),
+      const SizedBox(height: AppTheme.s8),
       AccExportButtons(table: rows.isEmpty ? null : () => _exportTable(rows, value, billed)),
       if (all != null) ...[
         if (counts.isNotEmpty) ...[
@@ -246,14 +318,17 @@ class _OnlineSalesPageState extends ConsumerState<OnlineSalesPage> {
             AccChip(label: 'All platforms', count: found.length, selected: _platform == null, onTap: () => setState(() => _platform = null)),
             for (final c in counts.entries)
               AccChip(label: c.key, count: c.value, selected: _platform == c.key, onTap: () => setState(() => _platform = c.key)),
+            AccChip(label: 'Payout pending', count: pending.length, selected: _pendingOnly, onTap: () => setState(() => _pendingOnly = !_pendingOnly)),
           ]),
         ],
         const SizedBox(height: AppTheme.s16),
-        AccGrid(maxCols: 4, children: [
+        AccGrid(maxCols: 6, children: [
           AccStat(label: 'Bookings', value: '${live.length}', icon: Icons.public_rounded),
           AccStat(label: 'Booking value', value: formatPrice(value), icon: Icons.sell_rounded),
           AccStat(label: 'Billed sales', value: formatPrice(billed), icon: Icons.check_circle_outline_rounded, color: accIn),
           AccStat(label: 'Not billed yet', value: formatPrice(unbilled), icon: Icons.hourglass_bottom_rounded, color: accWait),
+          AccStat(label: 'Payout pending', value: formatPrice(due), icon: Icons.schedule_rounded, color: accWait),
+          AccStat(label: 'Payout received', value: formatPrice(received), icon: Icons.account_balance_rounded, color: accIn),
         ]),
       ],
       const SizedBox(height: AppTheme.s16),
@@ -310,6 +385,7 @@ class _OnlineSalesPageState extends ConsumerState<OnlineSalesPage> {
         DeskColumn('Bill no.', 140),
         DeskColumn('Booking value', 120, align: TextAlign.right),
         DeskColumn('Billed sales', 120, align: TextAlign.right),
+        DeskColumn('Payout', 180),
       ],
       rows: [
         for (final s in rows)
@@ -325,6 +401,7 @@ class _OnlineSalesPageState extends ConsumerState<OnlineSalesPage> {
               accSecondary(s.billNumbers),
               accAmount(formatPrice(s.value), color: s.cancelled ? AppTheme.muted : null),
               accAmount(s.billed ? formatPrice(s.sales) : ''),
+              _payoutCell(s),
             ],
           ),
       ],
@@ -335,6 +412,7 @@ class _OnlineSalesPageState extends ConsumerState<OnlineSalesPage> {
           for (var i = 0; i < 6; i++) const SizedBox.shrink(),
           accAmount(formatPrice(value), strong: true, size: 13.5),
           accAmount(formatPrice(billed), strong: true, size: 13.5),
+          const SizedBox.shrink(),
         ],
       ),
     );
@@ -363,6 +441,9 @@ class _OnlineSalesPageState extends ConsumerState<OnlineSalesPage> {
                     style: sub,
                   ),
                   Text(s.billed ? 'Billed ${formatPrice(s.sales)} · ${s.billNumbers}' : 'Not billed yet', style: sub),
+                  if (_payout(s).isNotEmpty) Text('Payout: ${_payout(s)}', style: sub),
+                  if (s.booking.otaPayoutDate != null)
+                    TextButton(onPressed: () => _undoPayout(s), child: const Text('Undo payout')),
                   const SizedBox(height: 6),
                   Wrap(spacing: 6, runSpacing: 4, children: [_badge(s), AccPill(_status(s), tone: _tone(s))]),
                 ],
@@ -392,6 +473,7 @@ class _OnlineSalesPageState extends ConsumerState<OnlineSalesPage> {
       (label: 'Bill no.', flex: 120, money: false),
       (label: 'Booking value', flex: 100, money: true),
       (label: 'Billed sales', flex: 100, money: true),
+      (label: 'Payout', flex: 140, money: false),
     ],
     rows: [
       for (final s in rows)
@@ -406,8 +488,9 @@ class _OnlineSalesPageState extends ConsumerState<OnlineSalesPage> {
           // Cancelled stays are not in the total, so they carry no value here.
           if (s.cancelled) '' else s.value,
           if (s.billed) s.sales else '',
+          _payout(s),
         ],
     ],
-    totals: ['Total', '', '', '', '', '', '', value, billed],
+    totals: ['Total', '', '', '', '', '', '', value, billed, ''],
   );
 }

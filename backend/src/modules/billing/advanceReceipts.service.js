@@ -246,6 +246,8 @@ function mapReceipt(row) {
     // The stay this is against, for the register strip on the document.
     guestName: row.guest_name,
     guestPhone: row.guest_phone,
+    // The preview reads b.*, so the OTA rule is applied here as well as in RECEIPT_SELECT.
+    guestAddress: row.source === 'OTA' ? null : row.guest_address ?? null,
     // The stay's own number (SKR2610001); null on an event receipt.
     bookingNumber: row.booking_number ?? null,
     numGuests: row.num_guests ?? null,
@@ -290,6 +292,7 @@ const RECEIPT_SELECT = `
           FOR JSON PATH) AS payment_lines,
          COALESCE(b.guest_name, eb.organiser_name) AS guest_name,
          COALESCE(b.guest_phone, eb.organiser_phone) AS guest_phone,
+         CASE WHEN ISNULL(b.source, '') <> 'OTA' THEN b.guest_address END AS guest_address,
          b.booking_number, b.num_guests, b.num_children AS child_count, b.check_in_date, b.check_out_date, b.nightly_breakdown,
          COALESCE((SELECT STRING_AGG(rr.room_number, ', ') WITHIN GROUP (ORDER BY brm.id)
                        FROM dbo.booking_rooms brm JOIN dbo.rooms rr ON rr.id = brm.room_id

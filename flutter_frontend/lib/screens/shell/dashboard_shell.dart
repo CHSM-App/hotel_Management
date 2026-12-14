@@ -72,8 +72,8 @@ class DashboardShell extends ConsumerStatefulWidget {
 class _DashboardShellState extends ConsumerState<DashboardShell> {
   String? _section;
 
-  /// Per-group open/closed overrides — see [Sidebar].
-  final Map<String, bool> _groupToggle = {};
+  /// The one open sidebar dropdown — see [Sidebar.openGroup].
+  String? _openGroup;
 
   /// Icon-only rail — only meaningful for the permanent rail; the phone
   /// drawer never collapses.
@@ -189,8 +189,8 @@ class _DashboardShellState extends ConsumerState<DashboardShell> {
   }
 
   void _toggleGroup(String group, String? activeGroup) {
-    final open = _groupToggle[group] ?? (group == activeGroup);
-    setState(() => _groupToggle[group] = !open);
+    final open = (_openGroup ?? activeGroup) == group;
+    setState(() => _openGroup = open ? '' : group);
   }
 
   @override
@@ -473,6 +473,8 @@ class _DashboardShellState extends ConsumerState<DashboardShell> {
     // Dates carried over from a report apply to the move they came with only.
     ref.read(reportRangeProvider.notifier).state = null;
     _section = key;
+    // Follow the new section's own group again.
+    _openGroup = null;
     // Every section change drops whatever icon is up there right away,
     // unconditionally — relying on the outgoing screen's own dispose() to
     // clear it instead left a stale icon showing on whatever opened next
@@ -536,7 +538,7 @@ class _DashboardShellState extends ConsumerState<DashboardShell> {
         features: features,
         activeKey: _activeKey(features),
         onSelect: _select,
-        groupToggle: _groupToggle,
+        openGroup: _openGroup,
         onToggleGroup: (g) => _toggleGroup(g, _activeGroup(features)),
         issueCount: issueCount,
         me: me,
@@ -560,7 +562,7 @@ class _DashboardShellState extends ConsumerState<DashboardShell> {
             Navigator.of(context).pop();
             _select(key);
           },
-          groupToggle: _groupToggle,
+          openGroup: _openGroup,
           onToggleGroup: (g) => _toggleGroup(g, _activeGroup(features)),
           issueCount: issueCount,
           me: me,
@@ -682,7 +684,7 @@ class _DashboardShellState extends ConsumerState<DashboardShell> {
       case 'acc-online':
         return const OnlineSalesPage();
       case 'acc-money':
-        return const LedgerPage(key: ValueKey('acc-money'), kind: 'money', title: 'Money In & Out', hint: 'Every payment', embedded: true);
+        return const LedgerPage(key: ValueKey('acc-money'), kind: 'money', title: 'Income & Expense', hint: 'Every payment', embedded: true);
       case 'acc-payroll':
         return const PayrollScreen();
       case 'acc-gst':

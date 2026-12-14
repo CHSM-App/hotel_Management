@@ -30,6 +30,12 @@ const Map<String, ChannelInfo> _channels = {
   'hostelworld': ChannelInfo('Hostelworld', 'H', Color(0xFFE0701B)),
 };
 
+/// The platforms the desk can pick for a booking it types in itself. The keys
+/// are the channel manager's, so one platform booking cannot be entered twice.
+const kOtaPlatforms = <String>[
+  'booking.com', 'gommt', 'goibibo', 'agoda', 'airbnb', 'expedia', 'cleartrip', 'easemytrip', 'ctrip', 'hostelworld',
+];
+
 /// A channel not listed still gets a chip: its first letter, in a neutral blue-grey.
 ChannelInfo channelInfo(String? channel) {
   final key = (channel ?? '').toLowerCase();

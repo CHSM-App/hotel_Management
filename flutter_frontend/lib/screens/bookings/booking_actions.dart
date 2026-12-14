@@ -86,6 +86,7 @@ class BookingActions {
       idProofType: result.idProofType,
       idProofNumber: result.idProofNumber,
       idProofFile: result.idProofFile,
+      guestAddress: result.guestAddress,
       advanceLines: result.advanceLines,
       guests: result.guests,
       vehicles: result.vehicles,

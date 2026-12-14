@@ -144,14 +144,18 @@ const kPaymentStatusLabel = {'PARTIAL': 'Partially paid', 'PENDING': 'Pending'};
 /// picked and used to save an expense; there is no separate "manage
 /// categories" screen.
 const kSuggestedExpenseCategories = [
-  'Utilities',
-  'Salaries & Wages',
-  'Maintenance & Repairs',
-  'Housekeeping & Supplies',
+  'Bank Interest',
   'F&B / Kitchen Supplies',
+  'GST Payment',
+  'Housekeeping & Supplies',
+  'Income Tax',
+  'Laundry',
+  'Maintenance & Repairs',
   'Marketing',
-  'Taxes & Licenses',
   'Miscellaneous',
+  'Rent',
+  'Staff Salaries',
+  'Utilities',
 ];
 
 // Same vocabulary as PAYMENT_METHOD_LABEL in paymentMethods.js — every place

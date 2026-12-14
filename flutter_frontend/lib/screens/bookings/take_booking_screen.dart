@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -36,6 +37,7 @@ import 'billed_edit_panels.dart';
 import 'booking_actions.dart';
 import 'check_in_room_status.dart';
 import 'id_proof_viewer_screen.dart';
+import 'ota_booking_card.dart';
 
 /// Aliases onto the shared widgets in widgets/id_proof_fields.dart, kept so
 /// every call site below reads exactly as it did before the pieces moved out
@@ -91,8 +93,13 @@ class TakeBookingScreen extends ConsumerStatefulWidget {
   /// loaded and the save restates the invoice in place.
   final bool revise;
 
+  /// Opened to enter a platform booking: the platform fields show and one has
+  /// to be chosen.
+  final bool otaEntry;
+
   const TakeBookingScreen({
     super.key,
+    this.otaEntry = false,
     this.presetRoomId,
     this.presetCheckIn,
     this.editBooking,
@@ -129,6 +136,7 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
 
   final _name = TextEditingController();
   final _phone = TextEditingController();
+  final _address = TextEditingController();
   String? _idProofType;
   final _idProofNumber = TextEditingController();
 
@@ -311,6 +319,35 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
 
   bool get _editing => widget.editBooking != null;
 
+  // ── A platform (OTA) booking typed in at the desk ─────────────────────────
+  OtaDraft _ota = OtaDraft();
+
+  /// Rebuilds the platform card when [_ota] is replaced (a draft reopened).
+  int _otaSeed = 0;
+
+  /// The details an edit opened with, to send them only when changed.
+  String _otaWas = '';
+  final _otaKey = GlobalKey();
+
+  bool get _isOta =>
+      _editing ? widget.editBooking!.isOta : widget.otaEntry || _ota.platform != null;
+
+  /// Already paid to the platform, so the desk takes nothing now.
+  bool get _otaPrepaid =>
+      _isOta && !_ota.payAtHotel && (widget.editBooking?.advanceAmount ?? 0) == 0;
+
+  num? get _stayTotal => _isOta
+      ? (_ota.value > 0 ? _ota.value : null)
+      : ref.read(bookingViewModelProvider).quote?.totalPrice;
+
+  String? get _otaError => _submitAttempted && _isOta ? _ota.problem : null;
+
+  void _onOtaChanged() {
+    // The advance filled in from the rate card means nothing on a platform booking.
+    if (!_editing && !_advanceTyped) _advance[0].amount = '';
+    setState(() {});
+  }
+
   // -- Billed-stay revision / past booking ----------------------------------
 
   final _pastKey = GlobalKey();
@@ -439,7 +476,7 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
   /// quote. Equal to the stay total and it reads as a payment in full rather
   /// than a partial advance.
   bool get _paidInFull {
-    final quoteTotal = ref.read(bookingViewModelProvider).quote?.totalPrice;
+    final quoteTotal = _stayTotal;
     if (quoteTotal == null) return false;
     final total = sumPayments(_advance.where((l) => l.value > 0).toList());
     return total > 0 && (total - quoteTotal).abs() <= 0.005;
@@ -459,7 +496,8 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
   String? get _phoneError {
     if (!_submitAttempted) return null;
     final phone = _phone.text.trim();
-    if (phone.isEmpty) return 'Enter the mobile number.';
+    // Platforms often hide the guest's number.
+    if (phone.isEmpty) return _isOta ? null : 'Enter the mobile number.';
     if (phone.length != 10 || int.tryParse(phone) == null) {
       return 'A mobile number is 10 digits.';
     }
@@ -515,7 +553,7 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
   /// is the normal, untouched state for most of these boxes. The `*Touched`
   /// flags are what tell the two apart.
   String? get _roomPriceError {
-    if (!_submitAttempted) return null;
+    if (!_submitAttempted || _isOta) return null;
     final state = ref.read(bookingViewModelProvider);
     const message = 'Enter a price, or tap away to keep the listed rate.';
     if (state.roomTotalTouched && state.roomTotal.trim().isEmpty) {
@@ -561,6 +599,7 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
     setState(() {
       _name.text = g.name;
       _phone.text = g.phone;
+      _address.text = g.address;
       _idProofType = g.idProofType;
       _idProofNumber.text = g.idProofNumber;
       _idProofFile = g.idProofFile;
@@ -606,8 +645,8 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
     if (paid.isEmpty) return null;
     final problem = paymentLinesError(paid);
     if (problem != null) return problem;
-    final s = ref.read(bookingViewModelProvider);
-    final quoteTotal = s.quote?.totalPrice;
+    if (_otaPrepaid) return null;
+    final quoteTotal = _stayTotal;
     if (quoteTotal == null) return null;
     final total = sumPayments(paid);
     if (total > quoteTotal) {
@@ -641,6 +680,17 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
     super.initState();
     // Filled before the first build: PaymentRow only reads the reference once.
     final edit = widget.editBooking;
+    if (edit != null && edit.isOta) {
+      _ota = OtaDraft.fromJson({
+        'channel': edit.channel,
+        'externalBookingId': edit.externalBookingId,
+        'amount': edit.otaPrepaidAmount ?? edit.totalPrice,
+        'pah': edit.payAtHotel ?? false,
+        'commission': edit.otaCommission,
+        'mealPlan': edit.mealPlan,
+      });
+      _otaWas = jsonEncode(_ota.toJson());
+    }
     if (edit != null && (edit.advanceAmount ?? 0) > 0) {
       _advance[0] = PaymentDraft(
         method: edit.advancePaymentMethod,
@@ -660,6 +710,7 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
     if (edit != null) {
       _name.text = edit.guestName ?? '';
       _phone.text = edit.guestPhone ?? '';
+      _address.text = edit.guestAddress ?? '';
       _idProofType = edit.idProofType;
       _idProofNumber.text = edit.idProofNumber ?? '';
       _guests
@@ -715,8 +766,15 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
       final form = draft.form;
       _name.text = form.guestName;
       _phone.text = form.guestPhone;
+      _address.text = form.guestAddress;
       _idProofType = form.idProofType;
       _idProofNumber.text = form.idProofNumber;
+      if (form.ota != null) {
+        setState(() {
+          _ota = OtaDraft.fromJson(form.ota!);
+          _otaSeed++;
+        });
+      }
       _guests
         ..clear()
         ..addAll(form.guests);
@@ -870,6 +928,7 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
     _name.dispose();
     _phoneSearchDebounce?.cancel();
     _phone.dispose();
+    _address.dispose();
     _idProofNumber.dispose();
     super.dispose();
   }
@@ -1013,6 +1072,7 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
     final old = GuestDraft(
       name: _name.text,
       phone: _phone.text,
+      address: _address.text,
       idProofType: _idProofType,
       idProofNumber: _idProofNumber.text,
       idProofFile: _idProofFile,
@@ -1022,6 +1082,7 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
     setState(() {
       _name.text = g.name;
       _phone.text = g.phone;
+      _address.text = g.address;
       _idProofType = g.idProofType;
       _idProofNumber.text = g.idProofNumber;
       _idProofFile = g.idProofFile;
@@ -1061,6 +1122,7 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
       _pickedGuest = guest;
       _name.text = guest.name;
       _phone.text = guest.phone ?? '';
+      _address.text = guest.address ?? '';
       _idProofType = guest.idProofType;
       _idProofNumber.text = guest.idProofNumber ?? '';
       _idFieldsPickedFor = guest.name;
@@ -1128,6 +1190,7 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
         _idProofType = g.idProofType;
         _idProofNumber.text = g.idProofNumber;
         if (_phone.text.trim().isEmpty) _phone.text = g.phone;
+        if (_address.text.trim().isEmpty) _address.text = g.address;
         _idProofFile = photoOf(g);
       }
       for (final g in rest) {
@@ -1135,6 +1198,7 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
           GuestDraft(
             name: capitalizeWords(g.name),
             phone: g.phone,
+            address: g.address,
             idProofType: g.idProofType,
             idProofNumber: g.idProofNumber,
             idProofFile: photoOf(g),
@@ -1199,6 +1263,10 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
       _scrollToError(_priceKey);
       return;
     }
+    if (_otaError != null) {
+      _scrollToError(_otaKey);
+      return;
+    }
     if (_nameError != null) {
       _scrollToError(_nameKey);
       return;
@@ -1221,6 +1289,10 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
     if (formCProblem != null) return _warn(formCProblem);
 
     final state0 = ref.read(bookingViewModelProvider);
+
+    if (!_editing && _isOta && _pastRequested(state0)) {
+      return _say('A platform booking can’t be added as a past booking.');
+    }
 
     final pastMode = _pastMode(state0);
     PastStay? past;
@@ -1356,6 +1428,7 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
         bookingId: widget.editBooking!.id,
         guestName: capitalizeWords(_name.text),
         guestPhone: phone,
+        guestAddress: widget.editBooking!.isOta ? null : _address.text,
         numGuests: _numGuests,
         numChildren: _childN,
         idProofType: _idProofType,
@@ -1364,14 +1437,16 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
         guests: saveGuests,
         vehicles: _vehicles,
         advance: _editedAdvance(),
+        ota: _isOta && jsonEncode(_ota.toJson()) != _otaWas ? _ota.toJson() : null,
       );
     } else {
       // Only rows with money on them count; an untouched row is not a
       // payment.
-      final paid = _advance.where((l) => l.value > 0).toList();
+      final paid = _otaPrepaid ? <PaymentDraft>[] : _advance.where((l) => l.value > 0).toList();
       booking = await vm.submit(
         guestName: capitalizeWords(_name.text),
         guestPhone: phone,
+        guestAddress: _address.text,
         // The party is the two stepper counts, never below the named rows.
         numGuests: _numGuests,
         numChildren: _childN,
@@ -1384,6 +1459,7 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
         advanceLines: paid,
         enquiryId: widget.prefillEnquiry?.id,
         past: past,
+        ota: _isOta ? _ota.toJson() : null,
       );
     }
 
@@ -1447,7 +1523,7 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
     }
     if (vm.lastRevision != null) _say('Invoice updated.');
     if (!_editing) {
-      final paid = _advance.where((l) => l.value > 0).toList();
+      final paid = _otaPrepaid ? <PaymentDraft>[] : _advance.where((l) => l.value > 0).toList();
       await _showBookingSaved(
         booking,
         advance: sumPayments(paid),
@@ -1469,6 +1545,7 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
       checkOutDate: state.checkOut,
       guestName: _name.text,
       guestPhone: _phone.text,
+      guestAddress: _address.text,
       idProofType: _idProofType,
       idProofNumber: _idProofNumber.text,
       guests: List.of(_guests),
@@ -1479,6 +1556,7 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
       adultCount: _adultN,
       childCount: _childN,
       extras: Map.of(state.extras),
+      ota: _isOta ? _ota.toJson() : null,
     );
   }
 
@@ -1494,12 +1572,14 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
   bool get _hasContent =>
       _name.text.trim().isNotEmpty ||
       _phone.text.trim().isNotEmpty ||
+      _address.text.trim().isNotEmpty ||
       ref.read(bookingViewModelProvider).room != null ||
       _guests.isNotEmpty ||
       _adultN > 1 ||
       _childN > 0 ||
       _vehicles.any((v) => !v.isEmpty) ||
-      _advance.any((l) => l.value > 0);
+      _advance.any((l) => l.value > 0) ||
+      _ota.platform != null;
 
   /// Close button / back gesture. Like the web form: closes straight away when
   /// there is nothing to lose (or on an edit), otherwise asks first.
@@ -1608,6 +1688,7 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
       key: _datesKey,
       child: _DatesRow(
         state: state,
+        widgetBooking: widget.editBooking,
         required: true,
         inTime: _pastCheckInShown(state) ? _pastTimeField(true) : null,
         outTime: _pastRequested(state) ? _pastTimeField(false) : null,
@@ -1753,7 +1834,9 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
       ],
     ],
 
-    if (!state.room!.isDormitory &&
+    // A new platform booking is priced by the platform; extras come later.
+    if ((_editing || !_isOta) &&
+        !state.room!.isDormitory &&
         state.room!.switchableCharges.isNotEmpty) ...[
       const SizedBox(height: AppTheme.s4),
       const Text(
@@ -1828,7 +1911,7 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
     final state = ref.watch(bookingViewModelProvider);
     final adults = _adultIndexes;
     final children = _childIndexes;
-    final vehiclesNumber = state.revising ? 3 : 4;
+    final vehiclesNumber = state.revising || _otaPrepaid ? 3 : 4;
 
     return PopScope(
       canPop: false,
@@ -1844,6 +1927,8 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
               Text(
                 _editing
                     ? 'Edit booking · ${widget.editBooking!.roomNumber ?? ''}'
+                    : widget.otaEntry
+                    ? 'New OTA booking'
                     : 'New booking',
                 overflow: TextOverflow.ellipsis,
                 maxLines: 1,
@@ -1876,6 +1961,7 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
               final desktop = AppTheme.isDesktop(context);
               final autoTotal = state.quote?.totalPrice;
               if (_advanceAuto &&
+                  !_isOta &&
                   !_advanceTyped &&
                   !_editing &&
                   !_pastMode(state) &&
@@ -1912,8 +1998,8 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
                     // rows once what's typed in happens to add up to the
                     // stay total — nothing forced it, so nothing undoes
                     // it either; the desk just edits the rows further.
-                    hintText: _paidInFull && state.quote != null
-                        ? 'Full payment of ${formatPrice(state.quote!.totalPrice)} is being collected at booking.'
+                    hintText: _paidInFull && _stayTotal != null
+                        ? 'Full payment of ${formatPrice(_stayTotal!)} is being collected at booking.'
                         : null,
                     // An edit sets the advance as one figure, same as the
                     // web form, so it can't be split here.
@@ -2036,6 +2122,22 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
                     if (!_editing) ...[
                       _BookingTypeHeader(state: state),
                       SizedBox(height: desktop ? AppTheme.s12 : AppTheme.s4),
+                    ],
+
+                    // Where the stay was sold. Fixed once saved as direct.
+                    if (!_editing || widget.editBooking!.isOta) ...[
+                      KeyedSubtree(
+                        key: _otaKey,
+                        child: OtaBookingCard(
+                          key: ValueKey(_otaSeed),
+                          ota: _ota,
+                          editing: _editing,
+                          platformRequired: _editing || widget.otaEntry,
+                          error: _otaError,
+                          onChanged: _onOtaChanged,
+                        ),
+                      ),
+                      const SizedBox(height: AppTheme.s4),
                     ],
 
                     if (!_editing &&
@@ -2173,6 +2275,7 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
                                         child: _ExtraRoomCard(
                                           index: i,
                                           draft: state.extraRooms[i],
+                                          hideExtras: !_editing && _isOta,
                                           showDatePickers:
                                               state.multiRoomDifferentDates,
                                           onRoomsChanged: () =>
@@ -2246,11 +2349,13 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
                               const SizedBox(height: AppTheme.s4),
                               KeyedSubtree(
                                 key: _priceKey,
-                                child: _QuoteCard(
-                                  state: state,
-                                  advance: sumPayments(_advance.where((l) => l.value > 0).toList()),
-                                  submitAttempted: _submitAttempted,
-                                ),
+                                child: _isOta
+                                    ? OtaSummary(ota: _ota, advance: _otaPrepaid ? 0 : sumPayments(_advance))
+                                    : _QuoteCard(
+                                        state: state,
+                                        advance: sumPayments(_advance.where((l) => l.value > 0).toList()),
+                                        submitAttempted: _submitAttempted,
+                                      ),
                               ),
                             ],
                             if (_roomPriceError != null) ...[
@@ -2344,7 +2449,9 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
                               padding: const EdgeInsets.all(AppTheme.s8),
                               child: Column(
                                 children: [
-                                  LayoutBuilder(
+                                  _PartyRow(
+                                    tag: const _PartyTag('Primary', filled: true),
+                                    child: LayoutBuilder(
                                     builder: (context, box) {
                                       final fields = KeyedSubtree(
                                         key: _idProofKey,
@@ -2356,7 +2463,7 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
                                                   ? NeuField(
                                                       controller: _name,
                                                       label:
-                                                          'Name (primary guest)',
+                                                          'Name',
                                                       required: true,
                                                       errorText: _nameError,
                                                       onChanged: (_) =>
@@ -2434,7 +2541,7 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
                                                           child: NeuField(
                                                             controller: _name,
                                                             label:
-                                                                'Name (primary guest)',
+                                                                'Name',
                                                             required: true,
                                                             errorText:
                                                                 _nameError,
@@ -2456,6 +2563,18 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
                                                     ),
                                             ),
                                             _phoneSuggestField(),
+                                            if (!(widget.editBooking?.isOta ??
+                                                false))
+                                              NeuField(
+                                                controller: _address,
+                                                label: 'Address (optional)',
+                                                keyboardType:
+                                                    TextInputType.streetAddress,
+                                                textCapitalization:
+                                                    TextCapitalization.words,
+                                                maxLength: 500,
+                                                dense: true,
+                                              ),
                                           ],
                                           type: _idProofType,
                                           number: _idProofNumber,
@@ -2510,6 +2629,7 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
                                       );
                                     },
                                   ),
+                                  ),
                                   // Across the whole guest card, not squeezed beside the Mobile field.
                                   Padding(
                                     padding: const EdgeInsets.only(
@@ -2563,6 +2683,8 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
                                   // A new booking only, as on the web: an
                                   // edit's primary guest is already fixed.
                                   onMakePrimary: _editing ? null : () => _makePrimary(i),
+                                  addressColumn:
+                                      !(widget.editBooking?.isOta ?? false),
                                   onRemove: () {
                                     setState(() => _guests.removeAt(i));
                                     _checkCapacityCrossing(state);
@@ -2628,7 +2750,7 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
                             // Wide: payment and vehicles sit side by side, one row of the
                             // form instead of two stacked sections. Narrow: one under
                             // the other, as on a phone.
-                            if (split && !state.revising) ...[
+                            if (split && !state.revising && !_otaPrepaid) ...[
                               const _SectionDivider(),
                               _OwnCards(
                                 child: Row(
@@ -2646,7 +2768,7 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
                                 ..._formCWidgets(),
                               ],
                             ] else ...[
-                              if (!state.revising) ...[
+                              if (!state.revising && !_otaPrepaid) ...[
                                 const _SectionDivider(),
                                 ...paymentWidgets,
                               ],
@@ -2685,11 +2807,13 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
               final summary = state.room != null
                   ? KeyedSubtree(
                       key: _priceKey,
-                      child: _QuoteCard(
-                        state: state,
-                        advance: sumPayments(_advance.where((l) => l.value > 0).toList()),
-                        submitAttempted: _submitAttempted,
-                      ),
+                      child: _isOta
+                          ? OtaSummary(ota: _ota, advance: _otaPrepaid ? 0 : sumPayments(_advance))
+                          : _QuoteCard(
+                              state: state,
+                              advance: sumPayments(_advance.where((l) => l.value > 0).toList()),
+                              submitAttempted: _submitAttempted,
+                            ),
                     )
                   : const _SummaryPlaceholder();
               final wide = Row(
@@ -3275,9 +3399,20 @@ class _BookingSavedDialogState extends State<_BookingSavedDialog> {
 
 // ── Dates ───────────────────────────────────────────────────────────────────
 
-/// Check-in and check-out as their own boxes, side by side — the same two
-/// fields the web form's own "Stay & room" section opens with, rather than
-/// one button that opens a range picker over both at once.
+/// The check-out alone, for a stay whose arrival is already on record.
+Future<DateTime?> _pickDeparture(BuildContext context, DateTime checkIn, DateTime? current, BuildContext? anchor) {
+  final first = checkIn.add(const Duration(days: 1));
+  return showAppDatePicker(
+    context: context,
+    anchor: anchor,
+    firstDate: first,
+    lastDate: DateUtils.dateOnly(DateTime.now()).add(const Duration(days: 365)),
+    initialDate: current ?? first,
+    helpText: 'Check-out',
+  );
+}
+
+/// Check-in and check-out as their own boxes, side by side, sharing one calendar.
 class _DatesRow extends ConsumerWidget {
   final BookingState state;
   final bool required;
@@ -3289,7 +3424,11 @@ class _DatesRow extends ConsumerWidget {
   final Widget? inTime;
   final Widget? outTime;
 
+  /// The stay being edited, if any.
+  final Booking? widgetBooking;
+
   const _DatesRow({
+    this.widgetBooking,
     required this.state,
     this.required = false,
     this.trailing,
@@ -3316,10 +3455,6 @@ class _DatesRow extends ConsumerWidget {
   }) async {
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
-    final initial = isCheckIn
-        ? (state.checkIn ?? today)
-        : (state.checkOut ??
-              (state.checkIn ?? today).add(const Duration(days: 1)));
 
     // A billed stay can only move inside the days its neighbouring invoices
     // leave it, and can't end in the future.
@@ -3328,63 +3463,46 @@ class _DatesRow extends ConsumerWidget {
     // past stays; otherwise today is the floor (yesterday before 06:00).
     final pastOpen = state.editBookingId != null ||
         (ref.read(authViewModelProvider).me?.lodge.canAddPastBookings ?? false);
-    var firstDate = isCheckIn
-        ? (pastOpen ? today.subtract(const Duration(days: 365)) : earliestCheckIn())
-        : (state.checkIn ?? today).add(const Duration(days: 1));
+    final firstDate = pastOpen ? today.subtract(const Duration(days: 365)) : earliestCheckIn();
     var lastDate = today.add(const Duration(days: 365));
     if (window != null) {
-      if (isCheckIn) {
-        lastDate = (state.checkOut ?? today).subtract(const Duration(days: 1));
-      } else {
-        final min = window.minDate;
-        if (min != null && min.isAfter(firstDate)) firstDate = min;
-        final max = window.maxDate;
-        lastDate = (max != null && max.isBefore(today)) ? max : today;
-        if (lastDate.isBefore(firstDate)) lastDate = firstDate;
-      }
+      final max = window.maxDate;
+      lastDate = (max != null && max.isBefore(today)) ? max : today;
     }
 
-    final picked = await showAppDatePicker(
-      context: context,
-      anchor: anchor,
-      // A stay taken on paper over the weekend has to be enterable against
-      // the nights it actually happened on, so the past is open for check-in.
-      // Check-out can never precede check-in, so its calendar starts there.
-      firstDate: firstDate,
-      lastDate: lastDate,
-      initialDate: initial.isBefore(firstDate)
-          ? firstDate
-          : (initial.isAfter(lastDate) ? lastDate : initial),
-      helpText: isCheckIn ? 'Check-in' : 'Check-out',
-      builder: (context, child) => Theme(
-        data: Theme.of(context).copyWith(
-          colorScheme: const ColorScheme.light(
-            primary: AppTheme.accent,
-            onPrimary: Colors.white,
-            surface: AppTheme.bg,
-            onSurface: AppTheme.heading,
-          ),
-        ),
-        child: child!,
-      ),
-    );
-    if (picked == null) return;
-
-    final vm = ref.read(bookingViewModelProvider.notifier);
-    if (isCheckIn) {
-      // A check-out on or before the new check-in is not a stay, so it moves
-      // along with it rather than being left behind.
-      final checkOut =
-          (state.checkOut != null && state.checkOut!.isAfter(picked))
-          ? state.checkOut!
-          : picked.add(const Duration(days: 1));
-      await vm.setDates(picked, checkOut);
+    // A guest already in the room arrived on a day that can't change, so only
+    // the departure is asked for.
+    final booking = widgetBooking;
+    final arrived = !state.revising &&
+        booking != null &&
+        (booking.rooms.firstOrNull?.status ?? booking.status) != 'BOOKED';
+    if (arrived && state.checkIn != null) {
+      if (isCheckIn) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('The guest has checked in — the check-in date is fixed.')),
+        );
+        return;
+      }
+      final checkOut = await _pickDeparture(context, state.checkIn!, state.checkOut, anchor);
+      if (checkOut == null) return;
+      await ref.read(bookingViewModelProvider.notifier).setDates(state.checkIn!, checkOut);
     } else {
-      final checkIn = state.checkIn ?? today;
-      final checkOut = picked.isAfter(checkIn)
-          ? picked
-          : checkIn.add(const Duration(days: 1));
-      await vm.setDates(checkIn, checkOut);
+      final from = state.checkIn ?? today;
+      final picked = await showAppDateRangePicker(
+        context: context,
+        anchor: anchor,
+        stay: true,
+        pickEnd: !isCheckIn && state.checkIn != null,
+        firstDate: firstDate,
+        lastDate: lastDate,
+        initialDateRange: DateTimeRange(start: from, end: state.checkOut ?? from.add(const Duration(days: 1))),
+        helpText: 'Check-in, then check-out',
+      );
+      if (picked == null) return;
+
+      final vm = ref.read(bookingViewModelProvider.notifier);
+      final min = window?.minDate;
+      await vm.setDates(picked.start, min != null && picked.end.isBefore(min) ? min : picked.end);
     }
     // Say so when the picked room is taken on the new dates.
     final problem = ref.read(bookingViewModelProvider).error;
@@ -4346,8 +4464,11 @@ class _ExtraRoomCard extends ConsumerWidget {
   final bool showDatePickers;
   final VoidCallback? onRoomsChanged;
 
+  final bool hideExtras;
+
   const _ExtraRoomCard({
     required this.index,
+    this.hideExtras = false,
     required this.draft,
     required this.showDatePickers,
     this.onRoomsChanged,
@@ -4379,51 +4500,29 @@ class _ExtraRoomCard extends ConsumerWidget {
   }) async {
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
-    final initial = isCheckIn
-        ? (draft.checkIn ?? today)
-        : (draft.checkOut ??
-              (draft.checkIn ?? today).add(const Duration(days: 1)));
-
     final pastOpen =
         ref.read(authViewModelProvider).me?.lodge.canAddPastBookings ?? false;
-    final firstDate = isCheckIn
-        ? (pastOpen ? today.subtract(const Duration(days: 365)) : earliestCheckIn())
-        : (draft.checkIn ?? today).add(const Duration(days: 1));
-    final picked = await showAppDatePicker(
+    if (draft.status != 'BOOKED' && draft.checkIn != null) {
+      if (isCheckIn) return;
+      final checkOut = await _pickDeparture(context, draft.checkIn!, draft.checkOut, anchor);
+      if (checkOut == null || !context.mounted) return;
+      await ref.read(bookingViewModelProvider.notifier).setExtraRoomDates(index, draft.checkIn!, checkOut);
+      return;
+    }
+    final from = draft.checkIn ?? today;
+    final picked = await showAppDateRangePicker(
       context: context,
       anchor: anchor,
-      firstDate: firstDate,
+      stay: true,
+      pickEnd: !isCheckIn && draft.checkIn != null,
+      firstDate: pastOpen ? today.subtract(const Duration(days: 365)) : earliestCheckIn(),
       lastDate: today.add(const Duration(days: 365)),
-      initialDate: initial.isBefore(firstDate) ? firstDate : initial,
-      helpText: isCheckIn ? 'Check-in' : 'Check-out',
-      builder: (context, child) => Theme(
-        data: Theme.of(context).copyWith(
-          colorScheme: const ColorScheme.light(
-            primary: AppTheme.accent,
-            onPrimary: Colors.white,
-            surface: AppTheme.bg,
-            onSurface: AppTheme.heading,
-          ),
-        ),
-        child: child!,
-      ),
+      initialDateRange: DateTimeRange(start: from, end: draft.checkOut ?? from.add(const Duration(days: 1))),
+      helpText: 'Check-in, then check-out',
     );
     if (picked == null || !context.mounted) return;
 
-    final vm = ref.read(bookingViewModelProvider.notifier);
-    if (isCheckIn) {
-      final checkOut =
-          (draft.checkOut != null && draft.checkOut!.isAfter(picked))
-          ? draft.checkOut!
-          : picked.add(const Duration(days: 1));
-      await vm.setExtraRoomDates(index, picked, checkOut);
-    } else {
-      final checkIn = draft.checkIn ?? today;
-      final checkOut = picked.isAfter(checkIn)
-          ? picked
-          : checkIn.add(const Duration(days: 1));
-      await vm.setExtraRoomDates(index, checkIn, checkOut);
-    }
+    await ref.read(bookingViewModelProvider.notifier).setExtraRoomDates(index, picked.start, picked.end);
   }
 
   @override
@@ -4539,7 +4638,7 @@ class _ExtraRoomCard extends ConsumerWidget {
                 ),
               ),
               const SizedBox(height: AppTheme.s4),
-              _ExtraRoomExtras(index: index, draft: draft, room: room),
+              if (!hideExtras) _ExtraRoomExtras(index: index, draft: draft, room: room),
             ],
           ],
         ],
@@ -6087,6 +6186,110 @@ class _GuestSuggestions extends StatelessWidget {
 /// button beside them (48) all fit on one row.
 const _kGuestRowWide = 948.0;
 
+const _kPartyTagWidth = 104.0;
+
+/// Says which guest a row is — the web form's tag column. Beside the fields
+/// when there is room to keep them on one line, above them otherwise.
+class _PartyRow extends StatelessWidget {
+  final Widget tag;
+  final Widget child;
+
+  const _PartyRow({required this.tag, required this.child});
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      if (box.maxWidth < _kGuestRowWide + _kPartyTagWidth + AppTheme.s8) {
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            tag,
+            const SizedBox(height: AppTheme.s8),
+            child,
+          ],
+        );
+      }
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Lined up with the field boxes, below the label line.
+          Padding(
+            padding: const EdgeInsets.only(top: 24),
+            child: SizedBox(width: _kPartyTagWidth, child: tag),
+          ),
+          const SizedBox(width: AppTheme.s8),
+          Expanded(child: child),
+        ],
+      );
+    },
+  );
+}
+
+/// "Primary", "Make primary" (tappable) or plain "Adult"/"Child".
+class _PartyTag extends StatelessWidget {
+  final String label;
+  final bool filled;
+  final VoidCallback? onTap;
+
+  const _PartyTag(this.label, {this.filled = false, this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final color = filled
+        ? Colors.white
+        : onTap != null
+        ? AppTheme.sidebarBrand
+        : AppTheme.muted;
+    return Material(
+      color: filled
+          ? AppTheme.sidebarBrand
+          : onTap != null
+          ? AppTheme.sidebarBrandWash
+          : Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppTheme.rSmall),
+        side: BorderSide(
+          color: filled
+              ? AppTheme.sidebarBrand
+              : onTap != null
+              ? AppTheme.sidebarBrandWashEdge
+              : AppTheme.border,
+        ),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Container(
+          height: 40,
+          width: _kPartyTagWidth,
+          alignment: Alignment.center,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (onTap != null) ...[
+                Icon(Icons.swap_vert_rounded, size: 14, color: color),
+                const SizedBox(width: 2),
+              ],
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: color,
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// The square red delete button that ends a guest's single row of fields,
 /// lined up with the field boxes below the label line.
 class _GuestDeleteButton extends StatelessWidget {
@@ -6130,8 +6333,12 @@ class _GuestCard extends ConsumerStatefulWidget {
     required this.onRemove,
     required this.onChanged,
     this.optionalName = false,
+    this.addressColumn = false,
     this.bookingId,
   });
+
+  /// Leaves the primary guest's address column empty on this row.
+  final bool addressColumn;
 
   /// The stay being edited — where a co-guest's stored ID scan is read from.
   final int? bookingId;
@@ -6158,6 +6365,7 @@ class _GuestCardState extends ConsumerState<_GuestCard> {
     setState(() {
       _name.text = widget.guest.name = match.name;
       _phone.text = widget.guest.phone = match.phone ?? '';
+      widget.guest.address = match.address ?? '';
       _number.text = widget.guest.idProofNumber = match.idProofNumber ?? '';
       // A type with no number or photo is refused on save.
       widget.guest.idProofType = _number.text.isEmpty
@@ -6174,29 +6382,11 @@ class _GuestCardState extends ConsumerState<_GuestCard> {
     return NeuCard(
       shadow: AppTheme.subtle,
       padding: const EdgeInsets.all(AppTheme.s8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (widget.onMakePrimary != null)
-            Padding(
-              padding: const EdgeInsets.only(bottom: AppTheme.s4),
-              child: OutlinedButton.icon(
-                onPressed: widget.onMakePrimary,
-                icon: const Icon(Icons.swap_vert_rounded, size: 15),
-                label: const Text('Make primary'),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: AppTheme.sidebarBrand,
-                  side: const BorderSide(color: AppTheme.sidebarBrandWashEdge),
-                  backgroundColor: AppTheme.sidebarBrandWash,
-                  minimumSize: const Size(0, 28),
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
-                  shape: const StadiumBorder(),
-                ),
-              ),
-            ),
-          LayoutBuilder(
+      child: _PartyRow(
+        tag: widget.onMakePrimary != null
+            ? _PartyTag('Make primary', onTap: widget.onMakePrimary)
+            : _PartyTag(widget.optionalName ? 'Child' : 'Adult'),
+        child: LayoutBuilder(
         builder: (context, box) {
           // Wide: the delete button ends the single row of fields. Narrow:
           // it trails the "Name" label instead, where there is no spare width.
@@ -6255,6 +6445,7 @@ class _GuestCardState extends ConsumerState<_GuestCard> {
                   dense: true,
                 ),
               ),
+              if (widget.addressColumn && wide) const SizedBox.shrink(),
             ],
             type: widget.guest.idProofType,
             number: _number,
@@ -6301,8 +6492,7 @@ class _GuestCardState extends ConsumerState<_GuestCard> {
             ],
           );
         },
-          ),
-        ],
+        ),
       ),
     );
   }

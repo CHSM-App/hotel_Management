@@ -250,6 +250,7 @@ class _TapeChartState extends ConsumerState<TapeChart>
 
   /// First and last night currently on screen (desktop) — the toolbar shows
   /// it as "start – end" instead of just a month name.
+  bool _searchOpen = false;
   final _visibleRange = ValueNotifier<(DateTime, DateTime)?>(null);
 
   /// [BookingState.chartSections] regroups every booking on each read, and
@@ -849,9 +850,15 @@ class _TapeChartState extends ConsumerState<TapeChart>
     return Column(
       children: [
         _ChartToolbar(
+          searchOpen: _searchOpen || state.chartSearch.isNotEmpty,
+          onSearchToggle: (open) {
+            setState(() => _searchOpen = open);
+            if (!open) ref.read(bookingViewModelProvider.notifier).setChartSearch('');
+          },
           // Guest search, on the Windows app only.
           search: !kIsWeb && defaultTargetPlatform == TargetPlatform.windows
               ? _SearchBar(
+                  autofocus: _searchOpen,
                   value: state.chartSearch,
                   hitCount: state.chartSearchHits.length,
                   hitIndex: state.chartHitIndex,
@@ -1289,7 +1296,10 @@ class _SearchBar extends StatefulWidget {
   final Map<int, String> roomNumbers;
   final ValueChanged<TapeChartBooking> onPick;
 
+  final bool autofocus;
+
   const _SearchBar({
+    this.autofocus = false,
     required this.suggest,
     required this.roomNumbers,
     required this.onPick,
@@ -1509,6 +1519,7 @@ class _SearchBarState extends State<_SearchBar> {
             child: TextField(
               controller: _controller,
               focusNode: _focus,
+              autofocus: widget.autofocus,
               onSubmitted: (_) => onSubmitted(),
               onChanged: widget.onChanged,
               style: const TextStyle(color: AppTheme.heading, fontSize: 14),
@@ -3507,8 +3518,15 @@ class _ChartToolbar extends StatelessWidget {
 
   final Widget? search;
 
+  /// Narrow window only: the search field is standing in for the month
+  /// stepper and Today.
+  final bool searchOpen;
+  final ValueChanged<bool> onSearchToggle;
+
   const _ChartToolbar({
     this.search,
+    required this.searchOpen,
+    required this.onSearchToggle,
     required this.sections,
     required this.today,
     required this.from,
@@ -3579,69 +3597,112 @@ class _ChartToolbar extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
+          LayoutBuilder(builder: (context, box) {
+          // Too narrow for a search field beside full-size buttons: it becomes
+          // an icon, and opens over the month stepper and Today.
+          final inline = box.maxWidth >= 1000;
+          final iconSearch = !inline && search != null;
+          final open = iconSearch && searchOpen;
+          return Row(
             children: [
-              // Month stepper pill.
-              Container(
-                decoration: _pill(),
-                padding: const EdgeInsets.symmetric(horizontal: 4),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    IconButton(
-                      tooltip: 'Previous month',
-                      visualDensity: VisualDensity.compact,
-                      icon: const Icon(Icons.chevron_left_rounded),
-                      onPressed: onPrev,
+              Stack(
+                children: [
+                  // Hidden but still sized, so the field gets exactly this space.
+                  Visibility(
+                    visible: !open,
+                    maintainSize: true,
+                    maintainAnimation: true,
+                    maintainState: true,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                    // Month stepper pill.
+                    Container(
+                      decoration: _pill(),
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            tooltip: 'Previous month',
+                            visualDensity: VisualDensity.compact,
+                            icon: const Icon(Icons.chevron_left_rounded),
+                            onPressed: onPrev,
+                          ),
+                          SizedBox(
+                            // Narrower on a 1100-1300 px window (rail takes 240).
+                            width: MediaQuery.sizeOf(context).width < AppTheme.bpChartRoomy ? 210 : 250,
+                            child: ValueListenableBuilder<(DateTime, DateTime)?>(
+                              valueListenable: visibleRange,
+                              builder: (_, range, __) => Text(
+                                range == null
+                                    ? '${_DateHeader._months[from.month - 1]} ${from.year}'
+                                    : _rangeLabel(range.$1, range.$2),
+                                textAlign: TextAlign.center,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(color: AppTheme.heading, fontSize: 15, fontWeight: FontWeight.w700),
+                              ),
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: 'Next month',
+                            visualDensity: VisualDensity.compact,
+                            icon: const Icon(Icons.chevron_right_rounded),
+                            onPressed: onNext,
+                          ),
+                        ],
+                      ),
                     ),
-                    SizedBox(
-                      // Narrower on a 1100-1300 px window (rail takes 240).
-                      width: MediaQuery.sizeOf(context).width < AppTheme.bpChartRoomy ? 190 : 250,
-                      child: ValueListenableBuilder<(DateTime, DateTime)?>(
-                        valueListenable: visibleRange,
-                        builder: (_, range, __) => Text(
-                          range == null
-                              ? '${_DateHeader._months[from.month - 1]} ${from.year}'
-                              : _rangeLabel(range.$1, range.$2),
-                          textAlign: TextAlign.center,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(color: AppTheme.heading, fontSize: 15, fontWeight: FontWeight.w700),
+                    const SizedBox(width: AppTheme.s12),
+                    InkWell(
+                      onTap: onToday,
+                      borderRadius: BorderRadius.circular(999),
+                      child: Container(
+                        decoration: _pill(),
+                        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 11),
+                        child: const Text(
+                          'Today',
+                          style: TextStyle(color: AppTheme.heading, fontSize: 14, fontWeight: FontWeight.w700),
                         ),
                       ),
                     ),
-                    IconButton(
-                      tooltip: 'Next month',
-                      visualDensity: VisualDensity.compact,
-                      icon: const Icon(Icons.chevron_right_rounded),
-                      onPressed: onNext,
+                        if (iconSearch) ...[
+                          const SizedBox(width: AppTheme.s12),
+                          DecoratedBox(
+                            decoration: _pill(),
+                            child: IconButton(
+                              tooltip: 'Search guest, phone, ID',
+                              icon: const Icon(Icons.search_rounded, color: AppTheme.heading),
+                              onPressed: () => onSearchToggle(true),
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: AppTheme.s12),
-              InkWell(
-                onTap: onToday,
-                borderRadius: BorderRadius.circular(999),
-                child: Container(
-                  decoration: _pill(),
-                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 11),
-                  child: const Text(
-                    'Today',
-                    style: TextStyle(color: AppTheme.heading, fontSize: 14, fontWeight: FontWeight.w700),
                   ),
-                ),
+                  if (open)
+                    Positioned.fill(
+                      child: Row(
+                        children: [
+                          Expanded(child: search!),
+                          IconButton(
+                            tooltip: 'Close search',
+                            icon: const Icon(Icons.close_rounded),
+                            onPressed: () => onSearchToggle(false),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
               ),
-              if (search != null) ...[
+              if (inline && search != null) ...[
                 const SizedBox(width: AppTheme.s12),
-                SizedBox(
-                  width: MediaQuery.sizeOf(context).width < AppTheme.bpChartRoomy ? 220 : 340,
-                  child: search,
-                ),
-                const SizedBox(width: AppTheme.s12),
+                SizedBox(width: (box.maxWidth - 800).clamp(200.0, 340.0), child: search),
               ],
-              // The three actions right-aligned; they scale down together rather
-              // than overflow when large text or a narrow pane leaves no room.
+              const SizedBox(width: AppTheme.s12),
+              // The actions right-aligned; they scale down together rather
+              // than overflow when large text leaves no room.
               Expanded(
                 child: Align(
                   alignment: Alignment.centerRight,
@@ -3689,7 +3750,8 @@ class _ChartToolbar extends StatelessWidget {
                 ),
               ),
             ],
-          ),
+          );
+          }),
           const SizedBox(height: AppTheme.s8),
           Row(
             children: [

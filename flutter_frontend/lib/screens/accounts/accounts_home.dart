@@ -129,7 +129,7 @@ class _AccountsHomeState extends ConsumerState<AccountsHome> {
   Widget _stats(LedgerResponse? sales, LedgerResponse? money, LedgerResponse? expenses) {
     final soldAmount = sales?.totals['amount'] ?? 0;
     final spent = expenses?.totals['amount'] ?? 0;
-    void moneyPage() => _open('money', 'Money In & Out', 'Every payment');
+    void moneyPage() => _open('money', 'Income & Expense', 'Every payment');
     return AccGrid(children: [
       AccStat(
         label: 'Sales',

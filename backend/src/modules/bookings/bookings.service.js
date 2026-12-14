@@ -20,6 +20,7 @@ const draftsService = require('./drafts.service');
 const customersService = require('../customers/customers.service');
 const { allocateBookingNumber } = require('./bookingNumbers');
 const { snapshotOf, diffBookingEdit } = require('./editDiff');
+const { spreadOtaAmount, keptOtaNights, otaStay } = require('./otaStay');
 const lateCheckout = require('./lateCheckout');
 const { istDateOf } = require('./bookings.schema');
 const { apportionDiscount, mergeRoomNights, rollUpStatus } = require('./bookingRooms');
@@ -312,24 +313,6 @@ async function queueChannelPush(lodgeId, rooms) {
   }
 }
 
-// A stay an OTA already sold: its nightly amounts are the price, so no rate
-// card or season is applied on top.
-function otaStay(otaNights) {
-  const nights = otaNights.map((n) => ({
-    date: n.date,
-    lines: [{ label: 'OTA rate', amount: round2(n.amount), isBase: true }],
-    total: round2(n.amount),
-  }));
-  const grossTotal = round2(nights.reduce((sum, n) => sum + n.total, 0));
-  return {
-    nights,
-    charges: [{ label: 'OTA rate', amount: grossTotal, isBase: true }],
-    grossTotal,
-    discountAmount: 0,
-    totalPrice: grossTotal,
-  };
-}
-
 // Prices every room with the same code the simulator runs, then takes the
 // booking's concession off across them in proportion. Clamped, like priceStay,
 // because it also serves the live quote.
@@ -337,7 +320,11 @@ async function priceBooking(lodgeId, rooms, discountAmount = 0) {
   const quotes = [];
   for (const r of rooms) {
     if (r.otaNights) {
-      quotes.push(otaStay(r.otaNights));
+      // Anything the desk added on top of the platform's price is charged as usual.
+      const extras = r.switchableCharges?.length
+        ? await priceStay(lodgeId, r.roomId, r.checkInDate, r.checkOutDate, r.switchableCharges, null, 0, r.bedIds[0] ?? null, r.bedIds)
+        : null;
+      quotes.push(otaStay(r.otaNights, extras));
       continue;
     }
     quotes.push(
@@ -1129,7 +1116,10 @@ async function listBookings(lodgeId, { fromDate, toDate } = {}) {
 
   const result = await request.query(`
     SELECT b.id, b.booking_number, b.source, b.channel, b.external_booking_id, b.cm_booking_id, b.guest_name, b.guest_phone, b.num_guests, b.id_proof_type, b.id_proof_document,
-           b.id_proof_number,
+           b.id_proof_number, b.pah, b.ota_commission, b.ota_prepaid_amount,
+           b.ota_payout_amount, b.ota_payout_date, b.ota_payout_method, b.ota_payout_reference,
+           -- Desk-typed addresses only: an OTA's stays on the booking details.
+           CASE WHEN ISNULL(b.source, '') <> 'OTA' THEN b.guest_address END AS guest_address,
            b.check_in_date, b.check_out_date, b.status, b.total_price,
            b.actual_check_in_at, b.actual_check_out_at,
            r.room_number, c.name AS category_name,
@@ -1170,8 +1160,10 @@ async function listBookings(lodgeId, { fromDate, toDate } = {}) {
     // The platform's own numbers for this booking (what the OTA calls it).
     externalBookingId: row.external_booking_id ?? null,
     cmBookingId: row.cm_booking_id ?? null,
+    ...otaMoney(row),
     guestName: row.guest_name,
     guestPhone: row.guest_phone,
+    guestAddress: row.guest_address ?? null,
     numGuests: row.num_guests,
     idProofType: row.id_proof_type,
     idProofNumber: row.id_proof_number ?? null,
@@ -1437,6 +1429,21 @@ function nightlyLines(row) {
   return dates.map((date) => ({ date, amount: even }));
 }
 
+// A platform booking's money: what the guest paid online (the bill counts it as
+// paid), the platform's cut, and what it has since paid the property.
+function otaMoney(row) {
+  const num = (v) => (v == null ? null : Number(v));
+  return {
+    payAtHotel: row.pah == null ? null : Boolean(row.pah),
+    otaCommission: num(row.ota_commission),
+    otaPrepaidAmount: num(row.ota_prepaid_amount),
+    otaPayoutAmount: num(row.ota_payout_amount),
+    otaPayoutDate: row.ota_payout_date ? toIsoDate(row.ota_payout_date) : null,
+    otaPayoutMethod: row.ota_payout_method ?? null,
+    otaPayoutReference: row.ota_payout_reference ?? null,
+  };
+}
+
 function mapBooking(row, charges = [], guests = [], vehicles = [], extra = {}) {
   return {
     id: row.id,
@@ -1449,10 +1456,7 @@ function mapBooking(row, charges = [], guests = [], vehicles = [], extra = {}) {
     cmBookingId: row.cm_booking_id ?? null,
     // What the OTA sent with the booking. Null on a desk booking.
     specialRequests: row.special_requests ?? null,
-    payAtHotel: row.pah == null ? null : Boolean(row.pah),
-    otaCommission: row.ota_commission == null ? null : Number(row.ota_commission),
-    // What the guest already paid the OTA; the bill counts it as paid.
-    otaPrepaidAmount: row.ota_prepaid_amount == null ? null : Number(row.ota_prepaid_amount),
+    ...otaMoney(row),
     mealPlan: row.meal_plan ?? null,
     guestEmail: row.guest_email ?? null,
     guestAddress: row.guest_address ?? null,
@@ -1654,6 +1658,7 @@ async function searchGuests(lodgeId, query) {
     .query(`
       WITH matches AS (
         SELECT id, guest_name, guest_phone, id_proof_type, id_proof_number, id_proof_document, check_in_date,
+               CASE WHEN ISNULL(source, '') <> 'OTA' THEN guest_address END AS guest_address,
                -- What this stay was billed, from its issued invoice (0 until billed).
                (SELECT ISNULL(SUM(i.total_amount), 0) FROM dbo.invoices i
                 WHERE i.booking_id = bookings.id AND i.status = 'ISSUED') AS business
@@ -1689,7 +1694,7 @@ async function searchGuests(lodgeId, query) {
         ORDER BY last_stay DESC
       )
       SELECT r.id, r.guest_name, r.guest_phone, r.id_proof_type, r.id_proof_number, r.id_proof_document,
-             r.stay_count, r.last_stay, r.total_business, r.rn
+             r.stay_count, r.last_stay, r.total_business, r.rn, r.guest_address
       FROM ranked r
       JOIN people p ON p.guest_name = r.guest_name AND p.guest_phone = r.guest_phone
       -- Five deep: enough that one guest's tidied-up old document doesn't cost
@@ -1738,6 +1743,8 @@ async function searchGuests(lodgeId, query) {
       bookingId: chosen.id,
       name: chosen.guest_name,
       phone: chosen.guest_phone,
+      // The newest-first-ish run of their stays; the first that recorded one.
+      address: stays.find((s) => s.guest_address)?.guest_address ?? null,
       // Read off the stay whose document is being offered, so the type named
       // in the form is the type of the card that will actually be attached.
       idProofType: idSource.id_proof_type,
@@ -2228,10 +2235,19 @@ async function occupiedRoomMessage(pool, lodgeId, roomId, roomNumber, bedIds, ex
   return `Room ${roomNumber} is still occupied: ${stay.guest_name} checked in on ${since} and has not been checked out. Check out that guest first, then check in the new one.`;
 }
 
+// The unique (lodge, channel, platform booking id) index.
+const isRepeatedPlatformRef = (err) => String(err?.message ?? '').includes('ux_bookings_external');
+const repeatedRefMessage = (ota) => `Booking ${ota.externalBookingId} from this platform is already entered.`;
+
 async function createBooking(lodgeId, userId, input) {
   const pool = await getPool();
 
-  const rooms = normalizeRoomInputs(input);
+  // A platform booking typed at the desk carries one amount; the channel
+  // manager's carries its own per-night figures (rooms[].otaNights).
+  const deskOta = input.ota?.amount != null;
+  const rooms = deskOta ? spreadOtaAmount(normalizeRoomInputs(input), input.ota.amount) : normalizeRoomInputs(input);
+  // Platforms often hide the guest's number.
+  if (deskOta) input.guestPhone ??= '';
   const roomRows = await loadAndCheckRooms(pool, lodgeId, rooms);
 
   // Extras are per room. One list of everything asked for is enough to check
@@ -2319,6 +2335,7 @@ async function createBooking(lodgeId, userId, input) {
       .input('roomId', sql.BigInt, first.roomId)
       .input('guestName', sql.NVarChar, input.guestName)
       .input('guestPhone', sql.NVarChar, input.guestPhone)
+      .input('guestAddress', sql.NVarChar(500), input.guestAddress || null)
       .input('numGuests', sql.Int, input.numGuests)
       .input('numChildren', sql.Int, input.numChildren ?? input.guests.filter((g) => g.isChild).length)
       .input('idProofType', sql.NVarChar, input.idProofType ?? null)
@@ -2338,12 +2355,12 @@ async function createBooking(lodgeId, userId, input) {
         INSERT INTO dbo.bookings
           (lodge_id, booking_number, room_id, guest_name, guest_phone, num_guests, num_children, id_proof_type, id_proof_number, id_proof_document,
            check_in_date, check_out_date, total_price, discount_amount, nightly_breakdown, created_by,
-           advance_amount, advance_payment_method, advance_reference, base_price_override)
+           advance_amount, advance_payment_method, advance_reference, base_price_override, guest_address)
         OUTPUT inserted.id
         VALUES
           (@lodgeId, @bookingNumber, @roomId, @guestName, @guestPhone, @numGuests, @numChildren, @idProofType, @idProofNumber, @idProofDocument,
            @checkInDate, @checkOutDate, @totalPrice, @discountAmount, @nightlyBreakdown, @createdBy,
-           @advanceAmount, @advancePaymentMethod, @advanceReference, @basePriceOverride)
+           @advanceAmount, @advancePaymentMethod, @advanceReference, @basePriceOverride, @guestAddress)
       `);
 
     const bookingId = insertResult.recordset[0].id;
@@ -2429,7 +2446,7 @@ async function createBooking(lodgeId, userId, input) {
     // not wait on the provider. The notifier never rejects — it logs.
     // Skipped when the desk chose plain "Save" rather than "Save & send
     // WhatsApp" (input.sendWhatsApp === false).
-    if (input.sendWhatsApp !== false) void notifications.notifyStayBooked(lodgeId, bookingId);
+    if (input.sendWhatsApp !== false && input.guestPhone) void notifications.notifyStayBooked(lodgeId, bookingId);
 
     void push.notify(lodgeId, {
       title: 'New booking',
@@ -2441,6 +2458,8 @@ async function createBooking(lodgeId, userId, input) {
     return { id: bookingId, bookingNumber };
   } catch (err) {
     await transaction.rollback();
+    // The channel manager reads the raw duplicate-key error; the desk gets words.
+    if (deskOta && isRepeatedPlatformRef(err)) throw new ApiError(repeatedRefMessage(input.ota), 409);
     throw err;
   }
 }
@@ -2722,6 +2741,7 @@ async function checkIn(lodgeId, bookingId, input, userId = null, { roomId = null
       .input('idProofDocument', sql.NVarChar, input.idProofDocument ?? null)
       .input('numGuests', sql.Int, newNumGuests)
       .input('numChildren', sql.Int, newNumChildren)
+      .input('guestAddress', sql.NVarChar(500), input.guestAddress || null)
       .query(`
         UPDATE dbo.bookings
         SET num_guests = @numGuests,
@@ -2734,7 +2754,9 @@ async function checkIn(lodgeId, bookingId, input, userId = null, { roomId = null
             advance_reference = COALESCE(@advanceReference, advance_reference),
             id_proof_type = COALESCE(@idProofType, id_proof_type),
             id_proof_number = COALESCE(@idProofNumber, id_proof_number),
-            id_proof_document = COALESCE(@idProofDocument, id_proof_document)
+            id_proof_document = COALESCE(@idProofDocument, id_proof_document),
+            guest_address = CASE WHEN ISNULL(source, '') = 'OTA' THEN guest_address
+                                 ELSE COALESCE(@guestAddress, guest_address) END
         OUTPUT inserted.id
         WHERE id = @bookingId AND lodge_id = @lodgeId AND status IN ('BOOKED', 'CHECKED_IN')
       `);
@@ -3267,7 +3289,8 @@ async function updateBooking(lodgeId, bookingId, input, userId = null) {
     .input('lodgeId', sql.BigInt, lodgeId)
     .input('bookingId', sql.BigInt, bookingId)
     .query(`
-      SELECT status, num_guests, num_children, guest_name, guest_phone, discount_amount, advance_amount, total_price
+      SELECT status, num_guests, num_children, guest_name, guest_phone, guest_address, discount_amount, advance_amount, total_price,
+             source, pah, ota_payout_date
       FROM dbo.bookings WHERE id = @bookingId AND lodge_id = @lodgeId
     `);
   const bookingRow = bookingResult.recordset[0];
@@ -3309,7 +3332,7 @@ async function updateBooking(lodgeId, bookingId, input, userId = null) {
       .input('bookingId', sql.BigInt, bookingId)
       .query(`
         SELECT br.id, br.room_id, r.room_number, br.check_in_date, br.check_out_date, br.status,
-               br.base_price_override, br.rate_snapshot
+               br.base_price_override, br.rate_snapshot, br.nightly_breakdown
         FROM dbo.booking_rooms br
         JOIN dbo.rooms r ON r.id = br.room_id
         WHERE br.booking_id = @bookingId AND br.status <> 'CANCELLED'
@@ -3462,6 +3485,7 @@ async function updateBooking(lodgeId, bookingId, input, userId = null) {
       bedIds,
       moved,
       otaNights: d.otaNights ?? null,
+      storedNights: match?.nightly_breakdown ?? null,
       // Absent leaves the agreed rate as it is — a save that only moves the
       // dates must not quietly re-price the stay at rack rate. Blank arrives as
       // null and puts it back on the category's own price.
@@ -3634,7 +3658,30 @@ async function updateBooking(lodgeId, bookingId, input, userId = null) {
       ? Number(bookingRow.discount_amount ?? 0)
       : input.discountAmount;
 
-  const priced = await priceBooking(lodgeId, resolved, requestedDiscount);
+  // A platform booking is worth what the platform sold it for, not the hotel's
+  // rate card. `input.ota` is the desk correcting what it typed; otherwise what
+  // is on file is carried through, unless reception typed a rate of its own.
+  const isOta = bookingRow.source === 'OTA';
+  if (input.ota && !isOta) throw new ApiError('This booking was not made through an online platform.', 400);
+  if (input.ota && bookingRow.ota_payout_date) {
+    throw new ApiError('The platform’s payout is already recorded. Undo it in Indirect Sales before changing these details.', 409);
+  }
+  if (input.ota && !input.ota.pah && bookingRow.pah) {
+    const advance = input.advanceAmount === undefined ? bookingRow.advance_amount : input.advanceAmount;
+    if (Number(advance) > 0) throw new ApiError('Remove the advance first: a stay paid online takes none.', 400);
+  }
+  let toPrice = resolved;
+  if (input.ota) {
+    toPrice = spreadOtaAmount(resolved, input.ota.amount);
+  } else if (isOta) {
+    toPrice = resolved.map((r) =>
+      r.otaNights || r.basePriceOverride != null
+        ? r
+        : { ...r, otaNights: keptOtaNights(r.storedNights, r.checkInDate, r.checkOutDate) }
+    );
+  }
+
+  const priced = await priceBooking(lodgeId, toPrice, requestedDiscount);
   const { totalPrice, discountAmount, grossTotal } = priced;
 
   // Whether the invoice has to be restated: dates moved or the price changed.
@@ -3764,6 +3811,9 @@ async function updateBooking(lodgeId, bookingId, input, userId = null) {
       .input('numChildren', sql.Int, newNumChildren)
       .input('guestName', sql.NVarChar, newGuestName)
       .input('guestPhone', sql.NVarChar, newGuestPhone)
+      // Absent keeps the address, blank clears it. An OTA's own is never touched.
+      .input('setAddress', sql.Bit, input.guestAddress !== undefined ? 1 : 0)
+      .input('guestAddress', sql.NVarChar(500), input.guestAddress || null)
       // The advance is set to what was typed, not added to — an edit corrects
       // the record. Sending nothing leaves it alone; sending null clears it,
       // which is how a deposit keyed against the wrong stay is taken back off.
@@ -3789,11 +3839,29 @@ async function updateBooking(lodgeId, bookingId, input, userId = null) {
               CASE WHEN @setAdvance = 1 THEN @advanceReference ELSE advance_reference END,
             id_proof_type = COALESCE(@idProofType, id_proof_type),
             id_proof_number = COALESCE(@idProofNumber, id_proof_number),
-            id_proof_document = COALESCE(@idProofDocument, id_proof_document)
+            id_proof_document = COALESCE(@idProofDocument, id_proof_document),
+            guest_address = CASE WHEN @setAddress = 1 AND ISNULL(source, '') <> 'OTA'
+                                 THEN @guestAddress ELSE guest_address END
         WHERE id = @bookingId
       `);
 
     await syncBookingFromRooms(transaction, bookingId);
+
+    // Before the invoice is restated, which reads what was paid online.
+    if (input.ota) {
+      await new sql.Request(transaction)
+        .input('id', sql.BigInt, bookingId)
+        .input('channel', sql.NVarChar(50), input.ota.channel)
+        .input('externalId', sql.NVarChar(100), input.ota.externalBookingId)
+        .input('pah', sql.Bit, input.ota.pah ? 1 : 0)
+        .input('commission', sql.Decimal(10, 2), input.ota.commission ?? null)
+        .input('mealPlan', sql.NVarChar(10), input.ota.mealPlan ?? null)
+        .input('prepaid', sql.Decimal(10, 2), input.ota.pah ? null : input.ota.amount)
+        .query(`UPDATE dbo.bookings
+                SET channel = @channel, external_booking_id = @externalId, pah = @pah, ota_commission = @commission,
+                    meal_plan = @mealPlan, ota_prepaid_amount = @prepaid
+                WHERE id = @id`);
+    }
 
     if (restates) {
       revised = await billingService.reviseInvoice(transaction, lodgeId, userId, bookingId);
@@ -3815,6 +3883,7 @@ async function updateBooking(lodgeId, bookingId, input, userId = null) {
     ]);
   } catch (err) {
     await transaction.rollback();
+    if (input.ota && isRepeatedPlatformRef(err)) throw new ApiError(repeatedRefMessage(input.ota), 409);
     throw err;
   }
 
@@ -3846,7 +3915,7 @@ async function updateBooking(lodgeId, bookingId, input, userId = null) {
   try {
     const q = (text) => pool.request().input('bookingId', sql.BigInt, bookingId).query(text);
     const [b, r] = await Promise.all([
-      q('SELECT guest_name, guest_phone, num_guests, num_children, discount_amount, advance_amount, total_price FROM dbo.bookings WHERE id = @bookingId'),
+      q('SELECT guest_name, guest_phone, guest_address, num_guests, num_children, discount_amount, advance_amount, total_price FROM dbo.bookings WHERE id = @bookingId'),
       q(`SELECT rm.room_number, br.check_in_date, br.check_out_date FROM dbo.booking_rooms br
          JOIN dbo.rooms rm ON rm.id = br.room_id WHERE br.booking_id = @bookingId AND br.status <> 'CANCELLED' ORDER BY br.id`),
     ]);

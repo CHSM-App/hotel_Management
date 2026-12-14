@@ -255,6 +255,17 @@ async function listBookingEditsHandler(req, res, next) {
   }
 }
 
+// The platform details ride in the multipart form as a JSON object. Anything
+// unreadable is left for the schema to refuse.
+function parseOtaField(body) {
+  if (typeof body.ota !== 'string') return;
+  try {
+    body.ota = JSON.parse(body.ota);
+  } catch {
+    /* the schema says what is wrong */
+  }
+}
+
 function parseJsonArrayField(value) {
   if (typeof value !== 'string') return [];
   try {
@@ -342,6 +353,7 @@ async function createPastBookingHandler(req, res, next) {
     body.roomTimes = parseJsonArrayField(body.roomTimes);
     if (typeof body.bedIds === 'string') body.bedIds = parseJsonArrayField(body.bedIds);
     if (typeof body.rooms === 'string') body.rooms = parseJsonArrayField(body.rooms);
+    if (body.ota) throw new ApiError('A platform booking can’t be added as a past booking.', 400);
 
     const extras = pastBookingExtrasSchema.safeParse(body);
     if (!extras.success) throw new ApiError(extras.error.issues[0].message, 400);
@@ -389,6 +401,7 @@ async function createBookingHandler(req, res, next) {
     if (typeof body.bedIds === 'string') body.bedIds = parseJsonArrayField(body.bedIds);
     // The rooms list rides in the same multipart form, as a JSON array string.
     if (typeof body.rooms === 'string') body.rooms = parseJsonArrayField(body.rooms);
+    parseOtaField(body);
 
     const parsed = createBookingSchema.safeParse(body);
     if (!parsed.success) {
@@ -558,6 +571,7 @@ async function updateBookingHandler(req, res, next) {
     if (typeof body.bedIds === 'string') body.bedIds = parseJsonArrayField(body.bedIds);
     if (typeof body.rooms === 'string') body.rooms = parseJsonArrayField(body.rooms);
 
+    parseOtaField(body);
     const parsed = updateBookingSchema.safeParse(body);
     if (!parsed.success) {
       throw new ApiError(parsed.error.issues[0].message, 400);

@@ -2300,6 +2300,12 @@ class ApiService {
     return LedgerResponse.fromJson(_map(res.data));
   }
 
+  /// What is behind one ledger row.
+  Future<EntryDetail> accountEntry(String type, int id) async {
+    final res = await _dio.get('/accounts/entry', queryParameters: {'type': type, 'id': id});
+    return EntryDetail.fromJson(_map(res.data));
+  }
+
   Future<AccountVoucher> createAccountVoucher(Map<String, dynamic> body) async {
     final res = await _dio.post('/accounts/vouchers', data: body);
     return AccountVoucher.fromJson(_map(res.data)['voucher'] as Map<String, dynamic>);
@@ -2331,6 +2337,14 @@ class ApiService {
   /// A refund paid to, or money collected from, a guest after their bill.
   Future<void> recordGuestPayment(Map<String, dynamic> body) async {
     await _dio.post('/accounts/guest-payments', data: body);
+  }
+
+  Future<void> recordOtaPayouts(Map<String, dynamic> body) async {
+    await _dio.post('/accounts/ota-payouts', data: body);
+  }
+
+  Future<void> undoOtaPayout(int bookingId) async {
+    await _dio.delete('/accounts/ota-payouts/$bookingId');
   }
 
   Future<String?> booksLock() async => _map((await _dio.get('/accounts/lock')).data)['lockedUntil']?.toString();

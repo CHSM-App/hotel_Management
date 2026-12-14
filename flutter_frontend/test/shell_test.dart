@@ -479,6 +479,20 @@ void main() {
       // The price summary column is a wide-window thing.
       expect(find.text('PRICE SUMMARY'), size.width >= 1100 ? findsOneWidget : findsNothing);
       expect(tester.takeException(), isNull);
+
+      // The primary guest is tagged, and another adult can take that place.
+      expect(find.text('Primary', skipOffstage: false), findsOneWidget);
+      final addAdult = find.textContaining('dult', skipOffstage: false).last;
+      await tester.ensureVisible(addAdult);
+      await tester.pumpAndSettle();
+      await tester.tap(addAdult);
+      await tester.pumpAndSettle();
+      final swap = find.text('Make primary');
+      await tester.ensureVisible(swap);
+      await tester.pumpAndSettle();
+      await tester.tap(swap);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
     });
   }
 

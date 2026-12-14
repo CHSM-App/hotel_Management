@@ -149,6 +149,10 @@ class Booking {
 
   /// What the guest already paid the platform. The bill counts it as paid.
   final num? otaPrepaidAmount;
+
+  /// What the platform has since paid the property; all null until recorded.
+  final num? otaPayoutAmount;
+  final String? otaPayoutDate;
   final String? mealPlan;
   final String? guestEmail;
   final String? guestAddress;
@@ -225,6 +229,8 @@ class Booking {
     this.payAtHotel,
     this.otaCommission,
     this.otaPrepaidAmount,
+    this.otaPayoutAmount,
+    this.otaPayoutDate,
     this.mealPlan,
     this.guestEmail,
     this.guestAddress,
@@ -331,6 +337,8 @@ class Booking {
     payAtHotel: json['payAtHotel'] == null ? null : asBool(json['payAtHotel']),
     otaCommission: asNumOrNull(json['otaCommission']),
     otaPrepaidAmount: asNumOrNull(json['otaPrepaidAmount']),
+    otaPayoutAmount: asNumOrNull(json['otaPayoutAmount']),
+    otaPayoutDate: asStringOrNull(json['otaPayoutDate']),
     mealPlan: asStringOrNull(json['mealPlan']),
     guestEmail: asStringOrNull(json['guestEmail']),
     guestAddress: asStringOrNull(json['guestAddress']),

@@ -46,6 +46,7 @@ const STRINGS_EN = {
   onIssue: 'allocated on issue',
   name: 'Name',
   mobNo: 'Mob. No.',
+  address: 'Address',
   roomNo: 'Room No.',
   persons: 'Persons -',
   adult: 'Adult',
@@ -344,6 +345,13 @@ const AdvanceReceiptDocument = forwardRef(function AdvanceReceiptDocument({ rece
         <span className="memo__label">{T.mobNo}</span>
         <Filled narrow>{receipt.guestPhone}</Filled>
       </div>
+
+      {receipt.guestAddress && (
+        <div className="memo__row">
+          <span className="memo__label">{T.address}</span>
+          <Filled>{receipt.guestAddress}</Filled>
+        </div>
+      )}
 
       {/* The paper this replaces runs: received from — the sum of Rupees — by
           [method] — against Bill No. Kept in that order because the property's

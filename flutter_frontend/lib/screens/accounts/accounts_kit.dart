@@ -29,10 +29,13 @@ const TextStyle accTableHeader = TextStyle(
 
 // Table cells. Names and numbers you scan are semibold; the words around them
 // are regular in the body colour; amounts are semibold with lined-up digits.
-Widget accPrimary(String v, {Color? color}) => DeskText(v, size: 13, weight: FontWeight.w600, color: color);
-Widget accSecondary(String v) => DeskText(v, size: 13, weight: FontWeight.w400, color: AppTheme.text);
-Widget accAmount(String v, {Color? color, bool strong = false, double size = 13}) =>
-    DeskText(v, size: size, weight: strong ? FontWeight.w700 : FontWeight.w600, color: color, numeric: true);
+Widget accPrimary(String v, {Color? color}) => DeskText(v, size: 13, weight: FontWeight.w600, color: color, wrap: true);
+Widget accSecondary(String v) => DeskText(v, size: 13, weight: FontWeight.w400, color: AppTheme.text, wrap: true);
+// A figure is never cut or split: it shrinks a little if its column is narrow.
+Widget accAmount(String v, {Color? color, bool strong = false, double size = 13}) => FittedBox(
+      fit: BoxFit.scaleDown,
+      child: DeskText(v, size: size, weight: strong ? FontWeight.w700 : FontWeight.w600, color: color, numeric: true),
+    );
 
 enum AccTone { good, warn, bad, info, neutral }
 
@@ -315,16 +318,86 @@ class AccChipScroller extends StatelessWidget {
   }
 }
 
+/// The quick date ranges every Accounts list offers, the web's RANGE_PRESETS.
+const accRangePresets = ['Today', 'Yesterday', 'Last 7 days', 'This month', 'Last month'];
+
+/// The dates of one of [accRangePresets]; anything else reads as this month.
+(DateTime, DateTime) accPresetRange(String preset) {
+  final now = DateTime.now();
+  DateTime day(int back) => DateTime(now.year, now.month, now.day - back);
+  return switch (preset) {
+    'Today' => (day(0), day(0)),
+    'Yesterday' => (day(1), day(1)),
+    'Last 7 days' => (day(6), day(0)),
+    'Last month' => (DateTime(now.year, now.month - 1, 1), DateTime(now.year, now.month, 0)),
+    _ => (DateTime(now.year, now.month, 1), day(0)),
+  };
+}
+
+/// The quick range those two dates are, or 'Custom'.
+String accPresetOf(DateTime from, DateTime to) => accRangePresets.firstWhere((p) => accPresetRange(p) == (from, to), orElse: () => 'Custom');
+
 /// The date control of a toolbar: what is chosen, and the dates it covers.
 class AccDatePill extends StatelessWidget {
   final String label;
   final String dates;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
-  const AccDatePill({super.key, required this.label, required this.dates, required this.onTap});
+  /// With [options] the pill drops down its own list instead of calling [onTap].
+  final List<String> options;
+  final ValueChanged<String>? onSelected;
+
+  const AccDatePill({super.key, required this.label, required this.dates, this.onTap, this.options = const [], this.onSelected});
 
   @override
   Widget build(BuildContext context) {
+    if (options.isEmpty) return _pill(context, onTap);
+    return LayoutBuilder(
+      builder: (context, box) {
+        // As wide as a full-width (phone) pill, never narrower than the list needs.
+        final width = box.minWidth > 260 ? box.minWidth : 260.0;
+        return MenuAnchor(
+          alignmentOffset: const Offset(0, 6),
+          style: MenuStyle(
+            backgroundColor: const WidgetStatePropertyAll(AppTheme.card),
+            surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
+            elevation: const WidgetStatePropertyAll(8),
+            padding: const WidgetStatePropertyAll(EdgeInsets.all(8)),
+            shape: WidgetStatePropertyAll(
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: const BorderSide(color: AppTheme.border)),
+            ),
+          ),
+          menuChildren: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(12, 6, 12, 8),
+              child: Text('Show entries for', style: TextStyle(color: AppTheme.heading, fontSize: 15, fontWeight: FontWeight.w700)),
+            ),
+            for (final o in options) ...[
+              if (o == 'Custom') const Divider(height: 9, color: AppTheme.border),
+              _option(o, width - 16),
+            ],
+          ],
+          builder: (context, menu, _) => _pill(context, () => menu.isOpen ? menu.close() : menu.open(), open: menu.isOpen),
+        );
+      },
+    );
+  }
+
+  Widget _option(String o, double width) {
+    final on = o == label;
+    return MenuItemButton(
+      style: ButtonStyle(
+        minimumSize: WidgetStatePropertyAll(Size(width, 44)),
+        shape: WidgetStatePropertyAll(RoundedRectangleBorder(borderRadius: BorderRadius.circular(8))),
+      ),
+      leadingIcon: Icon(o == 'Custom' ? Icons.date_range_rounded : Icons.event_rounded, size: 18, color: on ? AppTheme.accent : AppTheme.muted),
+      trailingIcon: on ? const Icon(Icons.check_rounded, size: 20, color: AppTheme.accent) : null,
+      onPressed: () => onSelected?.call(o),
+      child: Text(o, style: TextStyle(color: AppTheme.heading, fontSize: 14, fontWeight: on ? FontWeight.w700 : FontWeight.w400)),
+    );
+  }
+
+  Widget _pill(BuildContext context, VoidCallback? onTap, {bool open = false}) {
     return Semantics(
       button: true,
       label: 'Date range, $label, $dates',
@@ -351,7 +424,7 @@ class AccDatePill extends StatelessWidget {
                 child: Text(dates, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppTheme.text, fontSize: 13)),
               ),
               const SizedBox(width: 4),
-              const Icon(Icons.keyboard_arrow_down_rounded, size: 18, color: AppTheme.muted),
+              Icon(open ? Icons.keyboard_arrow_up_rounded : Icons.keyboard_arrow_down_rounded, size: 18, color: AppTheme.muted),
             ],
           ),
         ),

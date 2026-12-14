@@ -90,10 +90,9 @@
   padding: 0;
   overflow: hidden;
   display: flex;
-  /* A little wider than the other modals: the guest rows are five columns
-     and the optional sections sit two-up, both of which read better with
-     the extra 60px than the height they'd otherwise cost. */
-  max-width: 960px;
+  /* Wider than the other modals: a guest is six fields on one line, and the
+     optional sections sit two-up. A narrower window just takes its full width. */
+  max-width: 1200px;
   container-type: inline-size;
   container-name: bookingmodal;
   /* Anchors the unsaved-details prompt, which covers the form rather than
@@ -776,6 +775,13 @@
 
 .bookings-panel__party-row--child {
   grid-template-columns: 88px 1.5fr 1.1fr 1.2fr auto auto;
+}
+
+/* Adult rows with the address on the line: one more column, before remove. */
+.bookings-panel__party-row--addr {
+  /* Floors for the columns that hold a placeholder or the two document buttons;
+     name and address share what is left. */
+  grid-template-columns: 88px minmax(0, 1.3fr) minmax(122px, 1fr) minmax(0, 1.5fr) minmax(112px, 0.9fr) minmax(196px, 1.4fr) auto;
 }
 
 /* An ID number and a scanned document answer one requirement between them, so
@@ -1708,7 +1714,7 @@
   position: absolute;
   top: 100%;
   left: 0;
-  margin-top: 3px;
+  margin-top: 6px;
 }
 
 /* Room for the tick to sit in, since it no longer occupies any of its own.
@@ -1716,7 +1722,7 @@
    file has been attached, and the error only when one has — so one allowance
    covers both. */
 .bookings-panel__party-row:has(.on-file) {
-  padding-bottom: 30px;
+  padding-bottom: 38px;
 }
 
 /* The add button and the note that explains a carried document, on one line.
@@ -1767,7 +1773,7 @@
     flex-wrap: wrap;
     margin-top: 8px;
   }
-  .bookings-panel__party-row:has(.guest-typeahead__summary) {
+  .bookings-panel__party-row:has(.guest-typeahead__summary):not(:has(.on-file)) {
     padding-bottom: 10px;
   }
 }
@@ -2004,17 +2010,28 @@
    names the field; whether the property already holds this guest's card is a
    fact about the guest, and sitting inside the label it read as part of the
    field name and went unnoticed. */
+/* As wide as the upload and camera buttons above it (44 + 8 + 44). */
 .on-file {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 5px;
-  margin-top: 5px;
+  width: 96px;
+  height: 24px;
+  margin-top: 6px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--color-success, #1a7f4b) 12%, transparent);
   white-space: nowrap;
-  font-size: 11.5px;
+  font-family: inherit;
+  font-size: 12px;
   font-weight: 700;
   line-height: 1;
   color: var(--color-success, #1a7f4b);
 }
+button.on-file { cursor: pointer; }
+button.on-file:hover { background: color-mix(in srgb, var(--color-success, #1a7f4b) 22%, transparent); }
 
 .on-file svg {
   width: 13px;
@@ -3202,7 +3219,8 @@
   display: flex;
   gap: 8px;
 }
-.booking-form__date-time > input[type='date'] {
+.booking-form__date-time > input[type='date'],
+.booking-form__date-time > input.stay-dates__box {
   flex: 1 1 auto;
   min-width: 0;
 }
@@ -3273,6 +3291,19 @@
   padding-right: 10px;
 }
 
+/* Too narrow for six fields on a line: the address goes under the others. */
+@container bookingmodal (min-width: 761px) and (max-width: 880px) {
+  .booking-form .bookings-panel__party-row--addr {
+    grid-template-columns: 88px 1.5fr 1.1fr 1fr 1.7fr auto;
+  }
+
+  .booking-form .bookings-panel__party-row--addr > :nth-child(4) { grid-column: 2 / -2; grid-row: 2; }
+  .booking-form .bookings-panel__party-row--addr > :nth-child(5) { grid-column: 4; grid-row: 1; }
+  .booking-form .bookings-panel__party-row--addr > :nth-child(6) { grid-column: 5; grid-row: 1; }
+  .booking-form .bookings-panel__party-row--addr > :nth-child(7) { grid-column: 6; grid-row: 1; }
+  .booking-form .bookings-panel__addr-spacer { display: none; }
+}
+
 @container bookingmodal (min-width: 761px) {
   .booking-form .bookings-panel__repeat-list > .bookings-panel__party-row:not(:first-child) .field > label {
     position: absolute;
@@ -3341,6 +3372,13 @@
   .booking-form .bookings-panel__party-row > :nth-child(4) { grid-column: 2; grid-row: 2; }
   .booking-form .bookings-panel__party-row > :nth-child(5) { grid-column: 3 / -1; grid-row: 2; }
   .booking-form .bookings-panel__party-row > :nth-child(6) { grid-column: 4; grid-row: 1; }
+
+  /* With the address, remove is the seventh cell and the address takes a third line. */
+  .booking-form .bookings-panel__party-row--addr > :nth-child(4) { grid-column: 2 / -1; grid-row: 3; }
+  .booking-form .bookings-panel__party-row--addr > :nth-child(5) { grid-column: 2; grid-row: 2; }
+  .booking-form .bookings-panel__party-row--addr > :nth-child(6) { grid-column: 3 / -1; grid-row: 2; }
+  .booking-form .bookings-panel__party-row--addr > :nth-child(7) { grid-column: 4; grid-row: 1; }
+  .booking-form .bookings-panel__addr-spacer { display: none; }
 
   /* A child has four separate fields rather than three plus a pair. */
   .booking-form .bookings-panel__party-row--child {

@@ -125,6 +125,17 @@ class _ReportRegisterPageState extends ConsumerState<ReportRegisterPage> {
     }
   }
 
+  void _pickPreset(String preset) {
+    if (preset == 'Custom') {
+      _pickRange();
+      return;
+    }
+    final (from, to) = accPresetRange(preset);
+    _from = from;
+    _to = to;
+    _load();
+  }
+
   Future<void> _pickRange() async {
     final now = DateTime.now();
     final r = await showAppDateRangePicker(
@@ -378,7 +389,7 @@ class _ReportRegisterPageState extends ConsumerState<ReportRegisterPage> {
           ),
         ),
         const SizedBox(width: AppTheme.s8),
-        AccDatePill(label: 'Dates', dates: _rangeText, onTap: _pickRange),
+        AccDatePill(label: accPresetOf(_from, _to), dates: _rangeText, options: const [...accRangePresets, 'Custom'], onSelected: _pickPreset),
       ]),
       const SizedBox(height: AppTheme.s8),
       Row(children: [

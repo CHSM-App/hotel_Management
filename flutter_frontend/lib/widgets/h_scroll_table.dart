@@ -144,6 +144,31 @@ class _TableScale extends InheritedWidget {
   bool updateShouldNotify(_TableScale old) => old.scale != scale;
 }
 
+/// Keeps [child] still, and no wider than the window, while the sheet around it
+/// scrolls sideways: the filters and totals above a table in an [HScrollTable].
+class TablePinned extends StatelessWidget {
+  final Widget child;
+
+  const TablePinned({super.key, required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    final viewport = context.dependOnInheritedWidgetOfExactType<_TableViewport>()?.width ?? 0;
+    final position = Scrollable.maybeOf(context, axis: Axis.horizontal)?.position;
+    if (position == null || viewport <= 0) return child;
+    return LayoutBuilder(
+      builder: (context, box) => Align(
+        alignment: Alignment.centerLeft,
+        child: AnimatedBuilder(
+          animation: position,
+          builder: (context, child) => Transform.translate(offset: Offset(position.hasPixels ? position.pixels : 0, 0), child: child),
+          child: SizedBox(width: box.maxWidth < viewport ? box.maxWidth : viewport, child: child),
+        ),
+      ),
+    );
+  }
+}
+
 /// The table's own sheet, in place of `SizedBox(width: <sum of columns>)`.
 ///
 /// Columns are laid out at fixed widths (a phone scrolls them sideways). On a

@@ -28,6 +28,7 @@ const STRINGS_EN = {
   onIssue: 'allocated on issue',
   name: 'Name',
   mobNo: 'Mob. No.',
+  address: 'Address',
   billNo: 'Bill No.',
   table: 'Order For',
   covers: 'Covers',
@@ -484,6 +485,12 @@ const BillDocument = forwardRef(function BillDocument({ invoice }, ref) {
           <Filled>{invoice.guestName}</Filled>
           <span className="bill-doc__fill-label">Mobile</span>
           <Filled narrow>{invoice.guestPhone}</Filled>
+        </div>
+      )}
+      {!isFoodBill && invoice.guestAddress && (
+        <div className="bill-doc__fill">
+          <span className="bill-doc__fill-label">Address</span>
+          <Filled>{invoice.guestAddress}</Filled>
         </div>
       )}
 
@@ -1007,6 +1014,13 @@ const BillDocument = forwardRef(function BillDocument({ invoice, lang = 'en' }, 
         <span className="memo__label">{T.mobNo}</span>
         <Filled narrow>{invoice.guestPhone}</Filled>
       </div>
+
+      {invoice.guestAddress && (
+        <div className="memo__row">
+          <span className="memo__label">{T.address}</span>
+          <Filled>{invoice.guestAddress}</Filled>
+        </div>
+      )}
 
       {/* The stay's own number, so a printed bill can be traced back to its
           booking. Null on food, function and service bills — they have no

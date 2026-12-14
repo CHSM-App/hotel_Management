@@ -149,21 +149,27 @@ Future<DateTimeRange?> showAppDateRangePicker({
   required DateTime firstDate,
   required DateTime lastDate,
   String? helpText,
+  /// A stay: tap arrival then departure (at least a night later) and it closes.
+  /// [pickEnd] opens with the arrival held, asking only for the departure.
+  bool stay = false,
+  bool pickEnd = false,
+  BuildContext? anchor,
 }) {
   DateTime clamp(DateTime d) =>
       d.isBefore(firstDate) ? firstDate : (d.isAfter(lastDate) ? lastDate : d);
   final now = DateUtils.dateOnly(DateTime.now());
   final start = clamp(DateUtils.dateOnly(initialDateRange?.start ?? now));
   final end = clamp(DateUtils.dateOnly(initialDateRange?.end ?? start));
-  final field = _fieldRect(null);
+  final field = _fieldRect(anchor);
   final picker = _CompactDatePickerDialog(
     initialDate: start,
     firstDate: DateUtils.dateOnly(firstDate),
     lastDate: DateUtils.dateOnly(lastDate),
     helpText: helpText,
     isRange: true,
+    stay: stay,
     initialRangeStart: start,
-    initialRangeEnd: end,
+    initialRangeEnd: pickEnd ? null : end,
     anchored: field != null,
   );
   if (field != null) {
@@ -182,6 +188,7 @@ class _CompactDatePickerDialog extends StatefulWidget {
   final DateTime lastDate;
   final String? helpText;
   final bool isRange;
+  final bool stay;
   final DateTime? initialRangeStart;
   final DateTime? initialRangeEnd;
 
@@ -195,6 +202,7 @@ class _CompactDatePickerDialog extends StatefulWidget {
     required this.lastDate,
     this.helpText,
     this.isRange = false,
+    this.stay = false,
     this.initialRangeStart,
     this.initialRangeEnd,
   });
@@ -283,6 +291,18 @@ class _CompactDatePickerDialogState extends State<_CompactDatePickerDialog> {
     if (!widget.isRange) {
       setState(() => _selected = date);
       if (widget.anchored) Navigator.of(context).pop(date);
+      return;
+    }
+    if (widget.stay) {
+      final start = _rangeStart;
+      if (start == null || _rangeEnd != null || !date.isAfter(start)) {
+        setState(() {
+          _rangeStart = date;
+          _rangeEnd = null;
+        });
+      } else {
+        Navigator.of(context).pop(DateTimeRange(start: start, end: date));
+      }
       return;
     }
     setState(() {
@@ -523,7 +543,8 @@ class _CompactDatePickerDialogState extends State<_CompactDatePickerDialog> {
                       style: TextStyle(fontWeight: FontWeight.w600),
                     ),
                   ),
-                  TextButton(
+                  // A stay closes itself on the second tap.
+                  if (!widget.stay) TextButton(
                     onPressed: widget.isRange && _rangeStart == null
                         ? null
                         : () => Navigator.of(context).pop(

@@ -19,6 +19,10 @@ const CHANNELS = {
   hostelworld: { name: 'Hostelworld', letter: 'H', color: '#e0701b' },
 };
 
+// What the desk can pick for a booking typed in by hand. Keep in step with the
+// app's kOtaPlatforms.
+export const OTA_PLATFORMS = ['booking.com', 'gommt', 'goibibo', 'agoda', 'airbnb', 'expedia', 'cleartrip', 'easemytrip', 'ctrip', 'hostelworld'];
+
 // A channel not listed still gets a chip: its first letter, in a neutral blue.
 export function channelInfo(channel) {
   const key = String(channel || '').toLowerCase();

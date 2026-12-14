@@ -1,14 +1,17 @@
 import { useEffect, useMemo, useState } from 'react';
 import { KpiCheck, KpiClock, KpiPie, KpiRupee } from '../../../components/KpiGlyphs';
-import { ApiError, apiGet } from '../../../lib/api';
+import { ApiError, apiDelete, apiGet } from '../../../lib/api';
 import { getSession } from '../../../lib/auth';
-import { TONE, handedRange, formatDay, formatRange, isoDate, presetRange, todayIso } from '../../../lib/accountsApi';
+import { RANGE_PRESETS, TONE, handedRange, formatDay, formatRange, isoDate, presetRange, todayIso } from '../../../lib/accountsApi';
 import { formatPrice } from '../priceFormat';
 import { channelInfo } from '../otaChannels';
 import OtaBadge from '../OtaBadge';
+import Bookings from '../Bookings';
+import OtaPayoutModal from './OtaPayoutModal';
 import { Chip, ChipRow, DateRangeBar, ExportButtons, Pill, Stat, StatRow } from './AccountsKit';
 
-const PRESETS = ['This month', 'Last month', 'Next month'];
+// The ledgers' ranges, plus next month for arrivals still to come.
+const PRESETS = [...RANGE_PRESETS, 'Next month'];
 const n = (v) => Number(v) || 0;
 const STATUS = { CHECKED_IN: ['Checked in', 'info'], CHECKED_OUT: ['Checked out', 'good'], CANCELLED: ['Cancelled', 'bad'] };
 const statusOf = (b) => STATUS[b.status] || ['Booked', 'low'];
@@ -31,6 +34,9 @@ function toSale(booking, bills) {
     // What the booking is worth: its bills once raised, its price until then.
     value: billed ? sales : n(booking.totalPrice),
     billNumbers: bills.map((i) => i.invoiceNumber).filter(Boolean).join(', '),
+    // Paid online by the guest and not yet paid on to the property.
+    payoutPending: booking.status !== 'CANCELLED' && n(booking.otaPrepaidAmount) > 0 && !booking.otaPayoutDate,
+    payoutDue: n(booking.otaPrepaidAmount) - n(booking.otaCommission),
   };
 }
 
@@ -55,9 +61,15 @@ function onlineSales(bookings, invoices, from, to, byBillDate) {
     .sort((a, b) => String(b.booking.checkInDate || '').localeCompare(String(a.booking.checkInDate || '')));
 }
 
-// Indirect sales: every booking that came through an online platform and what
-// was sold on it. Only listed for a property with online bookings switched on.
-export default function OnlineSalesPage({ lodge }) {
+const payoutText = (s) => {
+  const b = s.booking;
+  if (b.otaPayoutDate) return `${formatPrice(b.otaPayoutAmount)} · ${formatDay(b.otaPayoutDate)}`;
+  return s.payoutPending ? `Pending ${formatPrice(s.payoutDue)}` : '';
+};
+
+// Indirect sales: every booking that came through an online platform, what was
+// sold on it and whether the platform has paid.
+export default function OnlineSalesPage({ lodge, canBook = false }) {
   const token = getSession()?.token;
   const [handed] = useState(handedRange);
   const [range, setRange] = useState(() => handed || { preset: 'This month', ...presetRange('This month') });
@@ -65,6 +77,9 @@ export default function OnlineSalesPage({ lodge }) {
   const [byBillDate, setByBillDate] = useState(Boolean(handed));
   const [search, setSearch] = useState('');
   const [platform, setPlatform] = useState(null);
+  const [pendingOnly, setPendingOnly] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [paying, setPaying] = useState(false);
   const [all, setAll] = useState(null);
   const [error, setError] = useState('');
   const [reload, setReload] = useState(0);
@@ -109,13 +124,36 @@ export default function OnlineSalesPage({ lodge }) {
     }
     return [...map.entries()];
   }, [found]);
-  const rows = found.filter((s) => !platform || channelInfo(s.booking.channel).name === platform);
+  const onPlatform = found.filter((s) => !platform || channelInfo(s.booking.channel).name === platform);
+  const pending = onPlatform.filter((s) => s.payoutPending);
+  const rows = pendingOnly ? pending : onPlatform;
+  const due = pending.reduce((sum, s) => sum + s.payoutDue, 0);
+  const received = rows.reduce((sum, s) => sum + n(s.booking.otaPayoutAmount), 0);
   const live = rows.filter((s) => !s.cancelled);
   const value = live.reduce((sum, s) => sum + s.value, 0);
   // A cancelled stay can still carry a bill (a cancellation charge): that is a sale.
   const billed = rows.reduce((sum, s) => sum + s.sales, 0);
   const unbilled = live.filter((s) => !s.billed).reduce((sum, s) => sum + s.value, 0);
-  const filtered = Boolean(q) || platform != null;
+  const filtered = Boolean(q) || platform != null || pendingOnly;
+  const refresh = () => setReload((x) => x + 1);
+
+  const undoPayout = async (s) => {
+    if (!window.confirm(`Undo the payout of ${payoutText(s)} for ${s.booking.guestName}? It leaves the money ledger.`)) return;
+    try {
+      await apiDelete(`/accounts/ota-payouts/${s.booking.id}`, { token });
+      refresh();
+    } catch (err) {
+      window.alert(err instanceof ApiError ? err.message : 'Could not undo the payout.');
+    }
+  };
+  const payoutCell = (s) => (
+    <>
+      {payoutText(s)}
+      {s.booking.otaPayoutDate && (
+        <button type="button" className="bookings-panel__link-btn" style={{ marginLeft: 8 }} onClick={() => undoPayout(s)}>Undo</button>
+      )}
+    </>
+  );
 
   const getTable = () => ({
     title: 'Indirect Sales',
@@ -132,6 +170,7 @@ export default function OnlineSalesPage({ lodge }) {
       { label: 'Bill no.', flex: 120 },
       { label: 'Booking value', flex: 100, money: true },
       { label: 'Billed sales', flex: 100, money: true },
+      { label: 'Payout', flex: 140 },
     ],
     rows: rows.map((s) => [
       s.booking.checkInDate || '',
@@ -144,8 +183,9 @@ export default function OnlineSalesPage({ lodge }) {
       // Cancelled stays are not in the total, so they carry no value here.
       s.cancelled ? '' : s.value,
       s.billed ? s.sales : '',
+      payoutText(s),
     ]),
-    totals: ['Total', '', '', '', '', '', '', value, billed],
+    totals: ['Total', '', '', '', '', '', '', value, billed, ''],
   });
 
   return (
@@ -156,6 +196,12 @@ export default function OnlineSalesPage({ lodge }) {
           <p className="acc-heading__sub">Bookings that came through an online platform</p>
         </div>
         <div className="acc-heading__end">
+          {canBook && (
+            <button type="button" className="btn-accent" onClick={() => setAdding(true)}>Add OTA booking</button>
+          )}
+          {pending.length > 0 && (
+            <button type="button" className="btn-secondary" onClick={() => setPaying(true)}>Mark payout received</button>
+          )}
           <ExportButtons getTable={getTable} disabled={!rows.length} />
         </div>
       </div>
@@ -175,6 +221,7 @@ export default function OnlineSalesPage({ lodge }) {
       <ChipRow>
         <Chip on={!byBillDate} onClick={() => setByBillDate(false)}>By check-in date</Chip>
         <Chip on={byBillDate} onClick={() => setByBillDate(true)}>By bill date</Chip>
+        <Chip on={pendingOnly} count={pending.length} onClick={() => setPendingOnly((v) => !v)}>Payout pending</Chip>
       </ChipRow>
 
       {error ? (
@@ -201,6 +248,8 @@ export default function OnlineSalesPage({ lodge }) {
             <Stat label="Booking value" value={formatPrice(value)} glyph={KpiRupee} />
             <Stat label="Billed sales" value={formatPrice(billed)} glyph={KpiCheck} tone={TONE.in} />
             <Stat label="Not billed yet" value={formatPrice(unbilled)} glyph={KpiClock} tone={TONE.wait} />
+            <Stat label="Payout pending" value={formatPrice(due)} glyph={KpiClock} tone={TONE.wait} />
+            <Stat label="Payout received" value={formatPrice(received)} glyph={KpiRupee} tone={TONE.in} />
           </StatRow>
 
           {rows.length === 0 ? (
@@ -219,6 +268,7 @@ export default function OnlineSalesPage({ lodge }) {
                     <th>Bill no.</th>
                     <th className="is-right">Booking value</th>
                     <th className="is-right">Billed sales</th>
+                    <th>Payout</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -235,6 +285,7 @@ export default function OnlineSalesPage({ lodge }) {
                         <td>{s.billNumbers}</td>
                         <td className="is-right" style={s.cancelled ? { color: 'var(--text-muted)' } : undefined}>{formatPrice(s.value)}</td>
                         <td className="is-right">{s.billed ? formatPrice(s.sales) : ''}</td>
+                        <td>{payoutCell(s)}</td>
                       </tr>
                     );
                   })}
@@ -245,12 +296,22 @@ export default function OnlineSalesPage({ lodge }) {
                     <td colSpan={6} />
                     <td className="is-right">{formatPrice(value)}</td>
                     <td className="is-right">{formatPrice(billed)}</td>
+                    <td />
                   </tr>
                 </tfoot>
               </table>
             </div>
           )}
         </>
+      )}
+
+      {adding && <Bookings modalOnly otaEntry onModalClose={() => { setAdding(false); refresh(); }} />}
+      {paying && (
+        <OtaPayoutModal
+          pending={pending.map((s) => s.booking)}
+          onClose={() => setPaying(false)}
+          onSaved={() => { setPaying(false); refresh(); }}
+        />
       )}
     </div>
   );
