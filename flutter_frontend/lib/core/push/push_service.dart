@@ -72,7 +72,7 @@ class PushService {
         } else {
           await _local.initialize(
             settings: const InitializationSettings(
-              android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+              android: AndroidInitializationSettings('@drawable/ic_notification'),
             ),
             // Tap on one we drew ourselves (it arrived while the app was open).
             onDidReceiveNotificationResponse: (r) => _open(r.payload),

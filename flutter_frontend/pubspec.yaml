@@ -1,7 +1,7 @@
 name: checkin_karo
 description: Front desk for the lodge — bookings, billing and the kitchen, on a phone.
 publish_to: 'none'
-version: 1.0.20+22
+version: 1.0.20+23
 
 environment:
   sdk: ^3.10.0
