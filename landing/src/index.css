@@ -1,48 +1,58 @@
 @import "tailwindcss";
 
-/* Brand tokens come from the product itself: navy #0A3A6B, blue, gold dot of the logo. */
+/* Tokens: red and white lead, navy is the ink, gold appears only on the focus ring. */
 @theme {
-  --font-sans: "Inter", system-ui, sans-serif;
-  --font-display: "Fraunces", Georgia, serif;
-  --color-ink: #071e3a;
+  --font-sans: "Figtree", system-ui, sans-serif;
+  --font-display: "Bricolage Grotesque", "Figtree", sans-serif;
+  --color-red: #d61132;
+  --color-red-deep: #9d0b24;
+  --color-blush: #fff0f1;
   --color-navy: #0a3a6b;
-  --color-royal: #1657b0;
-  --color-crimson: #d61132;
+  --color-ink: #10233d;
+  --color-muted: #4d5b70;
   --color-gold: #f5b301;
-  --color-gold-soft: #ffd25e;
-  --color-paper: #f7f6f2;
-  --color-mist: #e9edf4;
-  --color-slate-body: #4a5870;
 }
 
 html { scroll-behavior: smooth; }
-body { font-family: var(--font-sans); background: var(--color-paper); color: var(--color-ink); -webkit-font-smoothing: antialiased; }
-:focus-visible { outline: 2px solid var(--color-gold); outline-offset: 3px; border-radius: 6px; }
+body { font-family: var(--font-sans); background: #fff; color: var(--color-ink); -webkit-font-smoothing: antialiased; }
+:focus-visible { outline: 3px solid var(--color-gold); outline-offset: 2px; }
+section[id] { scroll-margin-top: 4rem; }
 
-.font-display { font-family: var(--font-display); letter-spacing: -0.02em; }
+h1, h2, h3, .font-display { font-family: var(--font-display); letter-spacing: -0.025em; text-wrap: balance; }
 
-.grain::after {
-  content: ""; position: absolute; inset: 0; pointer-events: none; opacity: .07; mix-blend-mode: overlay;
-  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+/* Ambiance: a hotel in the evening. Warm lamp light on navy, soft washes on white. */
+.lamp {
+  position: absolute; pointer-events: none; border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(255,184,77,.42), rgba(255,150,60,.14) 55%, transparent);
+  mix-blend-mode: screen;
+  animation: breathe 7s ease-in-out infinite alternate;
 }
+@keyframes breathe { from { opacity: .65; transform: scale(.96); } to { opacity: 1; transform: scale(1.05); } }
 
-.btn-gold {
-  background: linear-gradient(180deg, var(--color-gold-soft), var(--color-gold));
-  color: var(--color-ink); font-weight: 600;
-  box-shadow: 0 1px 0 rgba(255,255,255,.5) inset, 0 8px 24px -8px rgba(245,179,1,.6);
+.evening {
+  background:
+    radial-gradient(60rem 32rem at 88% 0%, rgba(245,179,1,.16), transparent 70%),
+    radial-gradient(50rem 40rem at 0% 65%, rgba(214,17,50,.20), transparent 70%),
+    linear-gradient(180deg, #0a2f59, #08264a 45%, #061a34);
 }
-
-.btn-crimson {
-  background: var(--color-crimson); color: #fff; font-weight: 600;
-  box-shadow: 0 8px 24px -8px rgba(214,17,50,.7);
+.morning {
+  background:
+    radial-gradient(48rem 30rem at 100% 0%, rgba(255,184,77,.16), transparent 70%),
+    radial-gradient(40rem 30rem at 0% 100%, rgba(214,17,50,.06), transparent 70%);
 }
-.btn-crimson:hover { background: #b80e29; }
-
-@keyframes marquee { to { transform: translateX(-50%); } }
-.marquee { animation: marquee 38s linear infinite; }
-.marquee:hover { animation-play-state: paused; }
+.haze {
+  background:
+    radial-gradient(44rem 34rem at 0% 20%, rgba(10,58,107,.09), transparent 70%),
+    radial-gradient(40rem 30rem at 100% 90%, rgba(255,184,77,.13), transparent 70%),
+    linear-gradient(180deg, #fff, #f6f8fb 18%, #f6f8fb 82%, #fff);
+}
+.ember {
+  background:
+    radial-gradient(50rem 34rem at 85% 0%, rgba(255,160,90,.42), transparent 70%),
+    linear-gradient(160deg, #d61132 35%, #9d0b24);
+}
 
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
-  .marquee { animation: none; }
+  .lamp { animation: none; }
 }

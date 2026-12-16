@@ -290,27 +290,49 @@ class _OnlineSalesPageState extends ConsumerState<OnlineSalesPage> {
     );
     final dates = AccDatePill(label: _preset, dates: _rangeText, options: _presets, onSelected: _pick);
 
+    final dateBasis = AccChipScroller([
+      AccChip(label: 'By check-in date', selected: !_byBillDate, onTap: () => setState(() => _byBillDate = false)),
+      AccChip(label: 'By bill date', selected: _byBillDate, onTap: () => setState(() => _byBillDate = true)),
+    ]);
+    final exports = AccExportButtons(table: rows.isEmpty ? null : () => _exportTable(rows, value, billed));
+    final actions = <Widget>[
+      if (pending.isNotEmpty) NeuButton(onPressed: () => _markPayout(pending), child: const Text('Mark payout received')),
+    ];
+
     final toolbar = <Widget>[
-      if (phone) ...[search, const SizedBox(height: AppTheme.s8), SizedBox(width: double.infinity, child: dates)] else
+      if (phone) ...[
+        search,
+        const SizedBox(height: AppTheme.s8),
+        SizedBox(width: double.infinity, child: dates),
+        const SizedBox(height: AppTheme.s8),
+        dateBasis,
+        for (final a in actions) ...[const SizedBox(height: AppTheme.s8), a],
+        const SizedBox(height: AppTheme.s8),
+        exports,
+      ] else ...[
         Row(children: [Expanded(child: search), const SizedBox(width: AppTheme.s8), dates]),
-      const SizedBox(height: AppTheme.s8),
-      AccChipScroller([
-        AccChip(label: 'By check-in date', selected: !_byBillDate, onTap: () => setState(() => _byBillDate = false)),
-        AccChip(label: 'By bill date', selected: _byBillDate, onTap: () => setState(() => _byBillDate = true)),
-      ]),
-      const SizedBox(height: AppTheme.s8),
-      Wrap(
-        spacing: AppTheme.s8,
-        runSpacing: AppTheme.s8,
-        children: [
-          if (canBook)
-            NeuButton(primary: true, onPressed: _addBooking, child: const Text('Add OTA booking')),
-          if (pending.isNotEmpty)
-            NeuButton(onPressed: () => _markPayout(pending), child: const Text('Mark payout received')),
-        ],
-      ),
-      const SizedBox(height: AppTheme.s8),
-      AccExportButtons(table: rows.isEmpty ? null : () => _exportTable(rows, value, billed)),
+        const SizedBox(height: AppTheme.s8),
+        // One row: the date basis on the left, everything that acts on the right.
+        SizedBox(
+          width: double.infinity,
+          child: Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: AppTheme.s8,
+            runSpacing: AppTheme.s8,
+            children: [
+              dateBasis,
+              Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: AppTheme.s8,
+                runSpacing: AppTheme.s8,
+                // NeuButton and the export row otherwise stretch to the full width.
+                children: [IntrinsicWidth(child: exports), for (final a in actions) IntrinsicWidth(child: a)],
+              ),
+            ],
+          ),
+        ),
+      ],
       if (all != null) ...[
         if (counts.isNotEmpty) ...[
           const SizedBox(height: AppTheme.s12),
@@ -353,6 +375,17 @@ class _OnlineSalesPageState extends ConsumerState<OnlineSalesPage> {
 
     return Scaffold(
       backgroundColor: Colors.transparent,
+      // The same round "+" the Sales ledger has.
+      floatingActionButton: !canBook
+          ? null
+          : FloatingActionButton(
+              backgroundColor: AppTheme.ctaBg(context),
+              foregroundColor: AppTheme.ctaFg(context),
+              elevation: 2,
+              tooltip: 'Add OTA booking',
+              onPressed: _addBooking,
+              child: const Icon(Icons.add_rounded),
+            ),
       body: RefreshIndicator(
         onRefresh: () async => _refresh(),
         color: AppTheme.accent,
@@ -364,7 +397,7 @@ class _OnlineSalesPageState extends ConsumerState<OnlineSalesPage> {
               )
             : ListView(
                 physics: const AlwaysScrollableScrollPhysics(),
-                padding: EdgeInsets.fromLTRB(g, AppTheme.s16, g, AppTheme.s32),
+                padding: EdgeInsets.fromLTRB(g, AppTheme.s16, g, 88),
                 children: [...toolbar, body],
               ),
       ),
@@ -385,7 +418,7 @@ class _OnlineSalesPageState extends ConsumerState<OnlineSalesPage> {
         DeskColumn('Bill no.', 140),
         DeskColumn('Booking value', 120, align: TextAlign.right),
         DeskColumn('Billed sales', 120, align: TextAlign.right),
-        DeskColumn('Payout', 180),
+        DeskColumn('Payout', 210),
       ],
       rows: [
         for (final s in rows)

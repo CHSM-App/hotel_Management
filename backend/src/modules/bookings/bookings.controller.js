@@ -292,6 +292,7 @@ function attachGuestFiles(guests, files) {
     phone: guest.phone || null,
     idProofType: guest.idProofType || null,
     idProofNumber: guest.idProofNumber || null,
+    address: guest.address?.trim() || null,
     idProofDocument: guestFileByIndex.get(index) || null,
     isChild: Boolean(guest.isChild),
   }));

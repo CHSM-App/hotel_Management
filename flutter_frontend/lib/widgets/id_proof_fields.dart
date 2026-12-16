@@ -26,23 +26,7 @@ Future<XFile?> pickIdProofPhoto(BuildContext context) async {
   );
   if (source == null || !context.mounted) return null;
 
-  // image_picker has neither on Windows: our webcam dialog and the file dialog.
-  Future<XFile?> pickOne() async {
-    if (!Platform.isWindows) {
-      return ImagePicker().pickImage(
-        source: source,
-        imageQuality: 85,
-        maxWidth: 1600,
-      );
-    }
-    if (source == ImageSource.camera) {
-      final shots = await captureWithWindowsCamera(context);
-      return shots.isEmpty ? null : shots.first;
-    }
-    final r = await FilePicker.pickFiles(type: FileType.image);
-    final path = r?.files.single.path;
-    return path == null ? null : XFile(path);
-  }
+  Future<XFile?> pickOne() => pickFromSource(context, source, title: 'Capture ID');
 
   final front = await pickOne();
   if (front == null || !context.mounted) return front;
@@ -212,6 +196,10 @@ IconData _idProofIcon(String key) {
       return Icons.credit_card_outlined;
   }
 }
+
+/// Width at which [leading] fields plus the type, number and photo fit on one
+/// line: about 142px a flexible column (130 and its gap) and the 180px photo.
+double idProofOneLineWidth(int leading) => 142.0 * (leading + 2) + 180;
 
 /// The ID proof type/number/photo trio, used both for the primary guest on
 /// the booking form and for every additional guest row — here and at
@@ -575,7 +563,7 @@ class IdProofFields extends StatelessWidget {
         final w = constraints.maxWidth;
         const gap = SizedBox(width: AppTheme.s12);
         // Everything on one line: [leading…] type, number, photo.
-        if (leading.isNotEmpty && w >= 900) {
+        if (leading.isNotEmpty && w >= idProofOneLineWidth(leading.length)) {
           return Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -597,6 +585,10 @@ class IdProofFields extends StatelessWidget {
         // the document photo — so a guest's ID takes one line of the form
         // instead of a stack of them. All three always show: the number and
         // photo no longer wait for a type to be picked.
+        // Under a row of three fields (name, mobile, address) the trio takes
+        // three equal columns, so every box sits under the one above it
+        // instead of drifting by the fixed photo width.
+        final aligned = leading.length == 3;
         final Widget trio = w >= 560
             ? Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -606,10 +598,13 @@ class IdProofFields extends StatelessWidget {
                   Expanded(child: _numberPart(context)),
                   if (onFile != null) ...[
                     gap,
-                    SizedBox(
-                      width: _docWidth,
-                      child: _docPart(context, wide: true),
-                    ),
+                    if (aligned)
+                      Expanded(child: _docPart(context, wide: true))
+                    else
+                      SizedBox(
+                        width: _docWidth,
+                        child: _docPart(context, wide: true),
+                      ),
                   ],
                 ],
               )

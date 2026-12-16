@@ -7,7 +7,7 @@ import '../../presentation/providers/view_model_provider.dart';
 import '../../widgets/neu.dart';
 import '../rooms/room_form_pieces.dart';
 import '../theme.dart';
-import 'expense_combo_fields.dart' show CategoryComboField;
+import 'expense_combo_fields.dart' show CategoryComboField, ExpenseTitleField;
 
 /// Schedule or edit a recurring expense — its own full page rather than a
 /// dialog, the same treatment [ExpenseFormScreen] and the room/asset forms
@@ -76,6 +76,7 @@ class _RecurringTemplateFormScreenState extends ConsumerState<RecurringTemplateF
     _frequency = widget.template?.frequency ?? 'MONTHLY';
     Future.microtask(() => ref.read(expensesViewModelProvider.notifier).loadCatalogue());
     _category.addListener(_onCategoryChanged);
+    _title.addListener(_onCategoryChanged);
   }
 
   void _onCategoryChanged() {
@@ -177,23 +178,17 @@ class _RecurringTemplateFormScreenState extends ConsumerState<RecurringTemplateF
 
                       const SectionLabel('What repeats', number: 1, icon: Icons.repeat_rounded),
                       const SizedBox(height: AppTheme.s12),
-                      NeuField(
-                        dense: true,
+                      ExpenseTitleField(
                         key: _titleFieldKey,
                         controller: _title,
-                        label: 'Title',
-                        hint: 'Rent, electricity, lift AMC…',
-                        required: true,
-                        errorText: _titleError,
                         focusNode: _titleFocus,
-                        onChanged: (_) => setState(() {}),
-                        forceCapitalizeWords: true,
+                        errorText: _titleError,
                       ),
                       const SizedBox(height: AppTheme.s8),
                       CategoryComboField(
                         key: _categoryFieldKey,
                         controller: _category,
-                        options: {...state.categories.map((c) => c.name), ...kSuggestedExpenseCategories}.toList()..sort(),
+                        options: {...state.categories.map((c) => c.name), ...kSuggestedExpenseCategories}.where((c) => c != kSalaryCategory).toList()..sort(),
                         errorText: _categoryError,
                       ),
                       if (_categoryError == null)

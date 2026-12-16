@@ -167,7 +167,7 @@ void main() {
     // ── Offline: a walk-in guest ───────────────────────────────────────────
     final booked = await desk.createBooking(bookingForm());
     expect(booked.id, lessThan(0));
-    expect(booked.bookingNumber, startsWith('OFF-'));
+    expect(booked.bookingNumber, startsWith('PRV-'));
     expect(booked.totalPrice, 4600);
     expect(booked.advanceAmount, 1000);
     expect(booked.status, 'BOOKED');
@@ -202,7 +202,7 @@ void main() {
       'expectedDue': 3600,
     };
     final settled = await desk.settle(booked.id, body);
-    expect(settled.invoice!.invoiceNumber, startsWith('OFF-B-'));
+    expect(settled.invoice!.invoiceNumber, startsWith('PRV-B-'));
     expect(settled.invoice!.totalAmount, 4600);
     expect(settled.invoice!.isProvisional, isTrue);
     // The guest's copy renders, marked PROVISIONAL.

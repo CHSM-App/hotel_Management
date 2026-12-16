@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../screens/theme.dart';
+import 'windows_camera.dart';
 
 /// image_picker has no camera or gallery on Windows, so a desktop upload goes
 /// through the native file dialog instead and skips the camera-or-gallery
@@ -15,16 +16,50 @@ Future<XFile?> _windowsPick() async {
   return path == null ? null : XFile(path);
 }
 
-/// One photo from the camera or gallery (the file dialog on Windows).
+/// The server's own limit on a receipt or bill.
+const _kMaxAttachmentBytes = 5 * 1024 * 1024;
+
+/// What the chosen [source] gives back: the camera (the webcam dialog on
+/// Windows), or the device. [allowPdf] lets the device choice take a PDF too,
+/// for receipts and bills.
+Future<XFile?> pickFromSource(
+  BuildContext context,
+  ImageSource source, {
+  required String title,
+  bool allowPdf = false,
+}) async {
+  if (source == ImageSource.camera) {
+    if (!Platform.isWindows) return ImagePicker().pickImage(source: source, imageQuality: 85, maxWidth: 1600);
+    final shots = await captureWithWindowsCamera(context, title: title);
+    return shots.isEmpty ? null : shots.first;
+  }
+  if (!allowPdf) {
+    if (Platform.isWindows) return _windowsPick();
+    return ImagePicker().pickImage(source: source, imageQuality: 85, maxWidth: 1600);
+  }
+  final r = await FilePicker.pickFiles(type: FileType.custom, allowedExtensions: ['jpg', 'jpeg', 'png', 'webp', 'pdf']);
+  final path = r?.files.single.path;
+  return path == null ? null : XFile(path);
+}
+
+/// One photo (or, with [allowPdf], a document): asks camera or device first.
 Future<XFile?> pickPhoto(
   BuildContext context, {
   required String title,
   required String subtitle,
+  bool allowPdf = false,
 }) async {
-  if (Platform.isWindows) return _windowsPick();
   final source = await showPhotoSourceSheet(context, title: title, subtitle: subtitle);
-  if (source == null) return null;
-  return ImagePicker().pickImage(source: source, imageQuality: 85, maxWidth: 1600);
+  if (source == null || !context.mounted) return null;
+  final file = await pickFromSource(context, source, title: title, allowPdf: allowPdf);
+  // Said now rather than as a failed save.
+  if (allowPdf && file != null && await file.length() > _kMaxAttachmentBytes) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('The file must be 5 MB or smaller.')));
+    }
+    return null;
+  }
+  return file;
 }
 
 /// One photo from the gallery only — no camera choice to offer.
@@ -66,6 +101,14 @@ Future<ImageSource?> showPhotoSourceSheet(
     context: context,
     backgroundColor: Colors.transparent,
     isScrollControlled: true,
+    // Glides in and settles; leaves a little quicker. The reverse curve is read
+    // from 1 back to 0, so easeOut here is what makes the close speed up.
+    sheetAnimationStyle: const AnimationStyle(
+      duration: Duration(milliseconds: 380),
+      reverseDuration: Duration(milliseconds: 280),
+      curve: Curves.easeOutCubic,
+      reverseCurve: Curves.easeOutCubic,
+    ),
     builder: (ctx) => SafeArea(
       top: false,
       child: Container(
@@ -121,7 +164,7 @@ Future<ImageSource?> showPhotoSourceSheet(
             const SizedBox(height: AppTheme.s8),
             _PhotoSourceTile(
               icon: Icons.photo_library_outlined,
-              label: Platform.isWindows ? 'Choose from device' : 'Choose from gallery',
+              label: 'Choose from device',
               onTap: () => Navigator.of(ctx).pop(ImageSource.gallery),
             ),
             const SizedBox(height: AppTheme.s8),

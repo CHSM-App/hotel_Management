@@ -2104,6 +2104,10 @@ class ApiService {
     await _dio.post('/assets/vendors', data: body);
   }
 
+  Future<void> deleteAssetVendor(int id) async {
+    await _dio.delete('/assets/vendors/$id');
+  }
+
   Future<void> updateAssetVendor(int id, Map<String, dynamic> body) async {
     await _dio.patch('/assets/vendors/$id', data: body);
   }
@@ -2287,6 +2291,10 @@ class ApiService {
   Future<Vendor> createExpenseVendor(Map<String, dynamic> body) async {
     final res = await _dio.post('/expenses/vendors', data: body);
     return Vendor.fromJson(_map(res.data)['vendor'] as Map<String, dynamic>);
+  }
+
+  Future<void> deleteExpenseVendor(int id) async {
+    await _dio.delete('/expenses/vendors/$id');
   }
 
   Future<void> updateExpenseVendor(int id, Map<String, dynamic> body) async {

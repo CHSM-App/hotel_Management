@@ -147,6 +147,19 @@ class AssetsViewModel extends StateNotifier<AssetsState> {
     }
   }
 
+  Future<bool> deleteVendor(int id) async {
+    state = state.copyWith(submitting: true, clearError: true);
+    try {
+      await usecase.deleteVendor(id);
+      state = state.copyWith(submitting: false);
+      await loadCatalogue();
+      return true;
+    } catch (e) {
+      state = state.copyWith(submitting: false, error: apiErrorMessage(e), errorField: apiErrorField(e));
+      return false;
+    }
+  }
+
   Future<bool> saveVendor(Map<String, dynamic> body, {int? id}) async {
     state = state.copyWith(submitting: true, clearError: true);
     try {

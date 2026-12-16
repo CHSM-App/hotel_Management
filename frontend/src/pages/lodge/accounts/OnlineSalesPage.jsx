@@ -69,7 +69,7 @@ const payoutText = (s) => {
 
 // Indirect sales: every booking that came through an online platform, what was
 // sold on it and whether the platform has paid.
-export default function OnlineSalesPage({ lodge, canBook = false }) {
+export default function OnlineSalesPage({ lodge, canBook = false, onBillStay }) {
   const token = getSession()?.token;
   const [handed] = useState(handedRange);
   const [range, setRange] = useState(() => handed || { preset: 'This month', ...presetRange('This month') });
@@ -79,6 +79,7 @@ export default function OnlineSalesPage({ lodge, canBook = false }) {
   const [platform, setPlatform] = useState(null);
   const [pendingOnly, setPendingOnly] = useState(false);
   const [adding, setAdding] = useState(false);
+  const [openId, setOpenId] = useState(null);
   const [paying, setPaying] = useState(false);
   const [all, setAll] = useState(null);
   const [error, setError] = useState('');
@@ -150,7 +151,7 @@ export default function OnlineSalesPage({ lodge, canBook = false }) {
     <>
       {payoutText(s)}
       {s.booking.otaPayoutDate && (
-        <button type="button" className="bookings-panel__link-btn" style={{ marginLeft: 8 }} onClick={() => undoPayout(s)}>Undo</button>
+        <button type="button" className="bookings-panel__link-btn" style={{ marginLeft: 8 }} onClick={(e) => { e.stopPropagation(); undoPayout(s); }}>Undo</button>
       )}
     </>
   );
@@ -275,7 +276,7 @@ export default function OnlineSalesPage({ lodge, canBook = false }) {
                   {rows.map((s) => {
                     const [label, tone] = statusOf(s.booking);
                     return (
-                      <tr key={s.booking.id}>
+                      <tr key={s.booking.id} tabIndex={0} style={{ cursor: 'pointer' }} onClick={() => setOpenId(s.booking.id)} onKeyDown={(e) => e.key === 'Enter' && e.target === e.currentTarget && setOpenId(s.booking.id)}>
                         <td>{formatDay(s.booking.checkInDate)}</td>
                         <td><OtaBadge booking={s.booking} /></td>
                         <td className="acc-strong">{s.booking.guestName || ''}</td>
@@ -306,6 +307,7 @@ export default function OnlineSalesPage({ lodge, canBook = false }) {
       )}
 
       {adding && <Bookings modalOnly otaEntry onModalClose={() => { setAdding(false); refresh(); }} />}
+      {openId != null && <Bookings key={openId} modalOnly openBookingId={openId} onBillStay={onBillStay} onModalClose={() => { setOpenId(null); refresh(); }} />}
       {paying && (
         <OtaPayoutModal
           pending={pending.map((s) => s.booking)}

@@ -87,6 +87,7 @@ export default function ActionModal({
   error,
   busy = false,
   dismissOnBackdrop = true,
+  className = "",
   onConfirm,
   onCancel,
 }) {
@@ -125,7 +126,7 @@ export default function ActionModal({
             role="alertdialog"
             aria-modal="true"
             aria-labelledby="am-title"
-            className="glass-panel am"
+            className={`glass-panel am ${className}`}
             data-tone={tone}
             initial={reduce ? false : { opacity: 0, y: 18, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}

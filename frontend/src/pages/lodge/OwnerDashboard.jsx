@@ -369,6 +369,8 @@ export default function OwnerDashboard() {
   // open that bill straight away. Cleared on any sidebar move, so coming back to
   // billing later lands on the plain queue rather than reopening an old bill.
   const [billNowBookingId, setBillNowBookingId] = useState(null);
+  // Bookings the login popup flagged; the room chart rings them until the desk moves on.
+  const [attentionIds, setAttentionIds] = useState([]);
   // Set with it when that bill is also the guest's checkout (they are still
   // checked in): { roomId, onDone }. Null for a stay already out.
   const [billNowSettle, setBillNowSettle] = useState(null);
@@ -588,6 +590,7 @@ export default function OwnerDashboard() {
   // `range` ({ from, to }) carries the dates a report was showing into the page
   // its figure opens, so a ledger starts on the same period.
   const showSection = (key, range) => {
+    setAttentionIds([]);
     setBillNowBookingId(null);
     setBillNowEventId(null);
     setSearchParams(
@@ -768,6 +771,7 @@ export default function OwnerDashboard() {
         onOpenChart={() => {
           dismissOverstayConflicts();
           showSection('bookings');
+          setAttentionIds(overstayConflicts.flatMap((c) => [c.bookingId, c.nextBookingId]));
         }}
       />
       {confirmSignOut && (
@@ -1092,6 +1096,7 @@ export default function OwnerDashboard() {
                   // the exact moment a guest was standing at the desk — and
                   // left them to find their way back afterwards.
                   onBillStay={billStay}
+                  attentionIds={attentionIds}
                   onShowRegister={showRegisterWithStatus}
                   prefillEnquiry={pendingBookingEnquiry}
                   onPrefillConsumed={() => setPendingBookingEnquiry(null)}
@@ -1288,7 +1293,7 @@ export default function OwnerDashboard() {
                 <LedgerPage key="acc-expenses" kind="expenses" title="Expense book" hint="What you spent" lodge={me?.lodge} onOpenSection={showSection} onBillStay={billStay} onBillEvent={setBillNowEventId} />
               )}
 
-              {activeFeature && activeFeature.key === 'acc-online' && <OnlineSalesPage lodge={me?.lodge} canBook={canManageBookings} />}
+              {activeFeature && activeFeature.key === 'acc-online' && <OnlineSalesPage lodge={me?.lodge} canBook={canManageBookings} onBillStay={billStay} />}
 
               {activeFeature && activeFeature.key === 'acc-payroll' && (
                 <PayrollPanel lodge={me?.lodge} permissions={permissions} onOpenSection={showSection} />

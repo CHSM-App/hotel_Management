@@ -1,10 +1,13 @@
 import { useEffect, useState } from 'react';
 import { apiGet, ApiError } from '../../lib/api';
-import { formatPrice } from './priceFormat';
+import { formatPrice, floorLabel } from './priceFormat';
 import { isHiddenExtra, selectionOf, toggleSelection, withQuantity } from './chargeSelections';
 import PageLoader from '../../components/PageLoader';
 import QtyStepper from '../../components/QtyStepper';
 import StayDates from './StayDates';
+import CheckInRoomStatus from './CheckInRoomStatus';
+import Req from '../../components/RequiredMark';
+import { Ico, ICO_BED, ICO_PEOPLE, ICO_STAR, RoomBadge } from './roomIcons';
 
 // One further room of a multi-room booking: which room, its beds if it is a
 // dormitory, its extras, an optional agreed rate, and — when the booking's rooms
@@ -14,6 +17,10 @@ import StayDates from './StayDates';
 export default function ExtraRoomCard({
   room,
   index,
+  // How many rooms the booking holds, for "2 of 3".
+  total = 0,
+  // Today's date, to show housekeeping's status only for a room arriving today.
+  today = '',
   token,
   dates,
   sameDates,
@@ -138,171 +145,202 @@ export default function ExtraRoomCard({
     (r) => String(r.id) === String(room.roomId) || !takenRoomIds.has(String(r.id))
   );
 
+  // Room select + its notes: the column beside this room's own dates.
+  const roomField = error ? null : !sameDates ? (
+    <div className="field">
+      <label htmlFor={`extraRoom-${room.key}`}>
+        <Ico d={ICO_BED} size={15} /> Room
+        <Req />
+      </label>
+      <select
+        id={`extraRoom-${room.key}`}
+        value={room.roomId}
+        disabled={!rooms || settled}
+        onChange={(e) => {
+          setNote('');
+          onChange({ roomId: e.target.value, bedIds: [], switchableCharges: [], meta: null });
+        }}
+      >
+        <option value="">{rooms ? 'Choose a room' : 'Loading…'}</option>
+        {choices.map((r) => (
+          <option key={r.id} value={r.id}>
+            {r.roomNumber} — {r.categoryName}
+            {r.floor ? ` · ${floorLabel(r.floor)}` : ''}
+          </option>
+        ))}
+      </select>
+      {note ? (
+        <p className="field__error">{note}</p>
+      ) : (
+        errorFor?.(`extraRoom-${room.key}`) && <p className="field__error">{errorFor(`extraRoom-${room.key}`)}</p>
+      )}
+      {rooms && choices.length === 0 && !room.roomId && (
+        <p className="bookings-panel__hint">No more rooms are free for these dates.</p>
+      )}
+    </div>
+  ) : null;
+
   return (
-    <div className="booking-form__extra-room" data-testid={`extra-room-${index}`}>
-      <div className="booking-form__extra-room-head">
-        <strong>{selected || room.meta ? `Room ${selected?.roomNumber ?? room.meta.roomNumber}` : `Room ${index + 2}`}</strong>
-        {room.status && <span className="booking-form__chip">{room.status.replace('_', ' ').toLowerCase()}</span>}
+    <details className="room-card" open data-testid={`extra-room-${index}`}>
+      <summary className="room-card__head">
+        <RoomBadge />
+        <strong>{selected || room.meta ? `Room ${selected?.roomNumber ?? room.meta.roomNumber}` : 'Choose a room'}</strong>
+        {(selected || room.meta) && (
+          <span className="room-card__sub">{selected?.categoryName ?? room.meta.categoryName}</span>
+        )}
+        {/* Housekeeping's word on the room, as on the first room's card. */}
+        {validRange && room.roomId && dates.checkInDate === today && (
+          <CheckInRoomStatus
+            inline
+            token={token}
+            rooms={[{ roomId: room.roomId, roomNumber: selected?.roomNumber ?? room.meta?.roomNumber }]}
+          />
+        )}
+        {total > 1 && <span className="room-card__count">{index + 2} of {total}</span>}
+        {room.status && <span className="room-card__state">{room.status.replace('_', ' ').toLowerCase()}</span>}
         <button
           type="button"
-          className="booking-form__extra-room-remove"
-          onClick={onRemove}
+          className="room-card__remove"
+          onClick={(e) => {
+            // In the summary: this must not also fold the card.
+            e.preventDefault();
+            e.stopPropagation();
+            onRemove();
+          }}
           disabled={!removable}
           title={removable ? 'Take this room off the booking' : 'Only a room that has not checked in can be removed'}
         >
           Remove
         </button>
-      </div>
+        <span className="room-card__chev" aria-hidden="true" />
+      </summary>
+      <div className="room-card__body">
+        {!sameDates ? (
+          <StayDates
+            required
+            ids={[`extraIn-${room.key}`, `extraOut-${room.key}`]}
+            checkIn={room.checkInDate}
+            checkOut={room.checkOutDate}
+            lockIn={arrived}
+            disabled={settled}
+            aside={roomField}
+            outError={errorFor?.(`extraOut-${room.key}`) && <p className="field__error">{errorFor(`extraOut-${room.key}`)}</p>}
+            onChange={(checkInDate, checkOutDate) => onChange({ checkInDate, checkOutDate })}
+          />
+        ) : (
+          (note || errorFor?.(`extraRoom-${room.key}`)) && (
+            <p className="field__error">{note || errorFor(`extraRoom-${room.key}`)}</p>
+          )
+        )}
 
-      {!sameDates && (
-        <StayDates
-          ids={[`extraIn-${room.key}`, `extraOut-${room.key}`]}
-          checkIn={room.checkInDate}
-          checkOut={room.checkOutDate}
-          lockIn={arrived}
-          disabled={settled}
-          outError={errorFor?.(`extraOut-${room.key}`) && <p className="field__error">{errorFor(`extraOut-${room.key}`)}</p>}
-          onChange={(checkInDate, checkOutDate) => onChange({ checkInDate, checkOutDate })}
-        />
-      )}
-
-      {pastMode && (
-        <div className="field-row">
-          <div className="field">
-            <label htmlFor={`extraInTime-${room.key}`}>Checked in at</label>
-            <input
-              id={`extraInTime-${room.key}`}
-              type="time"
-              value={room.pastInTime ?? '14:00'}
-              onChange={(e) => onChange({ pastInTime: e.target.value })}
-            />
+        {pastMode && (
+          <div className="field-row">
+            <div className="field">
+              <label htmlFor={`extraInTime-${room.key}`}>Checked in at</label>
+              <input
+                id={`extraInTime-${room.key}`}
+                type="time"
+                value={room.pastInTime ?? '14:00'}
+                onChange={(e) => onChange({ pastInTime: e.target.value })}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor={`extraOutTime-${room.key}`}>Checked out at</label>
+              <input
+                id={`extraOutTime-${room.key}`}
+                type="time"
+                value={room.pastOutTime ?? '11:00'}
+                onChange={(e) => onChange({ pastOutTime: e.target.value })}
+              />
+              {errorFor?.(`extraOutTime-${room.key}`) && (
+                <p className="field__error">{errorFor(`extraOutTime-${room.key}`)}</p>
+              )}
+            </div>
           </div>
+        )}
+
+        {error && <div className="form-banner form-banner--error">{error}</div>}
+
+        {selected && (
+          <div className="booking-form__room-meta">
+            <div className="booking-form__chips">
+              <span className="booking-form__chip booking-form__chip--rate">
+                {formatPrice(selected.categoryBasePrice)}/night
+              </span>
+              {selected.maxOccupancy && (
+                <span className="booking-form__chip">
+                  <Ico d={ICO_PEOPLE} />
+                  Capacity: {selected.maxOccupancy}
+                </span>
+              )}
+            </div>
+          </div>
+        )}
+
+        {selected?.isDormitory && (
           <div className="field">
-            <label htmlFor={`extraOutTime-${room.key}`}>Checked out at</label>
-            <input
-              id={`extraOutTime-${room.key}`}
-              type="time"
-              value={room.pastOutTime ?? '11:00'}
-              onChange={(e) => onChange({ pastOutTime: e.target.value })}
-            />
-            {errorFor?.(`extraOutTime-${room.key}`) && (
-              <p className="field__error">{errorFor(`extraOutTime-${room.key}`)}</p>
+            <label>Bed{room.bedIds.length > 1 ? 's' : ''}</label>
+            {bedsError && <div className="form-banner form-banner--error">{bedsError}</div>}
+            {!beds && !bedsError && <PageLoader inline label="Loading beds" />}
+            {beds && (
+              <div className="booking-form__bed-grid">
+                {beds.beds.map((bed) => {
+                  const on = room.bedIds.some((id) => String(id) === String(bed.id));
+                  const disabled = (bed.isTaken && !on) || settled;
+                  return (
+                    <button
+                      type="button"
+                      key={bed.id}
+                      className={`booking-form__bed-option${on ? ' booking-form__bed-option--selected' : ''}${
+                        disabled ? ' booking-form__bed-option--disabled' : ''
+                      }`}
+                      disabled={disabled}
+                      aria-pressed={on}
+                      onClick={() => toggleBed(bed.id)}
+                    >
+                      <span className="booking-form__bed-label">{bed.bedLabel}</span>
+                      <span className="booking-form__bed-state">{on ? 'Selected' : bed.isTaken ? 'Taken' : 'Free'}</span>
+                    </button>
+                  );
+                })}
+              </div>
             )}
           </div>
-        </div>
-      )}
+        )}
 
-      {error && <div className="form-banner form-banner--error">{error}</div>}
-      {!error && (
-        <div className="field">
-          {/* With shared dates the room was ticked in the list above, so there is
-              nothing to choose here — the card is only for this room's details. */}
-          {!sameDates && (
-            <>
-              <label htmlFor={`extraRoom-${room.key}`}>Room</label>
-              <select
-                id={`extraRoom-${room.key}`}
-                value={room.roomId}
-                disabled={!rooms || settled}
-                onChange={(e) => {
-                  setNote('');
-                  onChange({ roomId: e.target.value, bedIds: [], switchableCharges: [], meta: null });
-                }}
-              >
-                <option value="">{rooms ? 'Choose a room' : 'Loading…'}</option>
-                {choices.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.roomNumber} — {r.categoryName}
-                    {r.floor ? ` · Floor ${r.floor}` : ''}
-                  </option>
-                ))}
-              </select>
-            </>
-          )}
-          {note ? (
-            <p className="field__error">{note}</p>
-          ) : (
-            errorFor?.(`extraRoom-${room.key}`) && (
-              <p className="field__error">{errorFor(`extraRoom-${room.key}`)}</p>
-            )
-          )}
-          {rooms && choices.length === 0 && !room.roomId && !sameDates && (
-            <p className="bookings-panel__hint">No more rooms are free for these dates.</p>
-          )}
-        </div>
-      )}
-
-      {selected && (
-        <div className="booking-form__chips">
-          <span className="booking-form__chip booking-form__chip--rate">
-            {formatPrice(selected.categoryBasePrice)}/night
-          </span>
-          <span className="booking-form__chip">{selected.categoryName}</span>
-          {selected.maxOccupancy && <span className="booking-form__chip">Sleeps {selected.maxOccupancy}</span>}
-        </div>
-      )}
-
-      {selected?.isDormitory && (
-        <div className="field">
-          <label>Bed{room.bedIds.length > 1 ? 's' : ''}</label>
-          {bedsError && <div className="form-banner form-banner--error">{bedsError}</div>}
-          {!beds && !bedsError && <PageLoader inline label="Loading beds" />}
-          {beds && (
-            <div className="booking-form__bed-grid">
-              {beds.beds.map((bed) => {
-                const on = room.bedIds.some((id) => String(id) === String(bed.id));
-                const disabled = (bed.isTaken && !on) || settled;
+        {!hideExtras && selected && !selected.isDormitory && selected.switchableCharges.length > 0 && (
+          <div className="field">
+            <label>
+              <Ico d={ICO_STAR} size={13} /> Extras
+            </label>
+            <div className="checkbox-grid checkbox-grid--fit">
+              {selected.switchableCharges.map((charge) => {
+                const selection = selectionOf(room.switchableCharges, charge.id);
+                if (isHiddenExtra(room.switchableCharges, charge)) return null;
                 return (
-                  <button
-                    type="button"
-                    key={bed.id}
-                    className={`booking-form__bed-option${on ? ' booking-form__bed-option--selected' : ''}${
-                      disabled ? ' booking-form__bed-option--disabled' : ''
-                    }`}
-                    disabled={disabled}
-                    aria-pressed={on}
-                    onClick={() => toggleBed(bed.id)}
-                  >
-                    <span className="booking-form__bed-label">{bed.bedLabel}</span>
-                    <span className="booking-form__bed-state">{on ? 'Selected' : bed.isTaken ? 'Taken' : 'Free'}</span>
-                  </button>
+                  <label className="checkbox-chip" key={charge.id}>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(selection)}
+                      onChange={() => onChange({ switchableCharges: toggleSelection(room.switchableCharges, charge.id, selected.switchableCharges) })}
+                    />
+                    {charge.name} ({formatPrice(charge.chargePerNight)}/night)
+                    {selection && charge.isCounter && (
+                      <QtyStepper
+                        label={charge.name}
+                        value={selection.quantity}
+                        onChange={(quantity) =>
+                          onChange({ switchableCharges: withQuantity(room.switchableCharges, charge.id, quantity) })
+                        }
+                      />
+                    )}
+                  </label>
                 );
               })}
             </div>
-          )}
-        </div>
-      )}
-
-      {!hideExtras && selected && !selected.isDormitory && selected.switchableCharges.length > 0 && (
-        <div className="field">
-          <label>Extras</label>
-          <div className="checkbox-grid checkbox-grid--fit">
-            {selected.switchableCharges.map((charge) => {
-              const selection = selectionOf(room.switchableCharges, charge.id);
-              if (isHiddenExtra(room.switchableCharges, charge)) return null;
-              return (
-                <label className="checkbox-chip" key={charge.id}>
-                  <input
-                    type="checkbox"
-                    checked={Boolean(selection)}
-                    onChange={() => onChange({ switchableCharges: toggleSelection(room.switchableCharges, charge.id, selected.switchableCharges) })}
-                  />
-                  {charge.name} ({formatPrice(charge.chargePerNight)}/night)
-                  {selection && charge.isCounter && (
-                    <QtyStepper
-                      label={charge.name}
-                      value={selection.quantity}
-                      onChange={(quantity) =>
-                        onChange({ switchableCharges: withQuantity(room.switchableCharges, charge.id, quantity) })
-                      }
-                    />
-                  )}
-                </label>
-              );
-            })}
           </div>
-        </div>
-      )}
-    </div>
+        )}
+      </div>
+    </details>
   );
 }

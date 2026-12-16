@@ -32,6 +32,9 @@ class ExpensesImpl implements ExpensesRepository {
   Future<Vendor> createVendor(Map<String, dynamic> body) => api.createExpenseVendor(body);
 
   @override
+  Future<void> deleteVendor(int id) => api.deleteExpenseVendor(id);
+
+  @override
   Future<void> updateVendor(int id, Map<String, dynamic> body) =>
       api.updateExpenseVendor(id, body);
 

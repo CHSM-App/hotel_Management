@@ -1147,6 +1147,7 @@ export default function EventForm({
               lines={advanceLines}
               onChange={setAdvanceLines}
               idPrefix="eventAdvance"
+              invalidId={fieldError?.field}
               maxLines={5}
               error={
                 <>

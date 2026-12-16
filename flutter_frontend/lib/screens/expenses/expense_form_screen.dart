@@ -1,5 +1,3 @@
-import 'dart:io';
-import '../food/menu_panel.dart' show showDishPhoto;
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart' as dio;
@@ -8,11 +6,13 @@ import '../../widgets/compact_date_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../../core/network/api_error_message.dart';
+import '../../domain/models/asset.dart' show Vendor;
 import '../../domain/models/expense.dart';
 import '../../presentation/providers/view_model_provider.dart';
+import '../../widgets/attachment_field.dart';
 import '../../widgets/format.dart';
 import '../../widgets/neu.dart';
-import '../../widgets/photo_source_sheet.dart';
 import '../bookings/id_proof_viewer_screen.dart';
 import '../rooms/room_form_pieces.dart';
 import '../theme.dart';
@@ -61,6 +61,13 @@ class _ExpenseFormScreenState extends ConsumerState<ExpenseFormScreen> {
 
   late final _category = TextEditingController(text: widget.expense?.categoryName ?? widget.loggingTemplate?.categoryName ?? '');
   late final _vendor = TextEditingController(text: widget.expense?.vendorName ?? '');
+  late final _vendorContact = TextEditingController();
+  late final _vendorPhone = TextEditingController();
+  late final _vendorAltPhone = TextEditingController();
+  late final _vendorEmail = TextEditingController();
+  late final _vendorSpecialty = TextEditingController();
+  // The vendor taken from the suggestions (or already on the expense).
+  Vendor? _picked;
   String _paymentMethod = 'CASH';
   String _paymentStatus = 'PAID';
   late final _amountPaid = TextEditingController();
@@ -88,8 +95,47 @@ class _ExpenseFormScreenState extends ConsumerState<ExpenseFormScreen> {
     return (amount == null || amount < 0) ? 'Enter a valid amount.' : null;
   }
 
-  String? get _dateError =>
-      (_submitAttempted && _expenseDate.text.trim().isEmpty) ? 'Enter the expense date.' : null;
+  String? get _dateError {
+    if (!_submitAttempted) return null;
+    final date = _expenseDate.text.trim();
+    if (date.isEmpty) return 'Enter the expense date.';
+    return date.compareTo(_isoToday()) > 0 ? 'Expense date cannot be in the future.' : null;
+  }
+
+  String? _mobileError(TextEditingController c) =>
+      (_submitAttempted && c.text.isNotEmpty && !RegExp(r'^[6-9]\d{9}$').hasMatch(c.text))
+          ? 'Enter a valid 10-digit mobile number.'
+          : null;
+
+  void _fillVendor(Vendor v) {
+    _picked = v;
+    _vendorContact.text = v.contactPerson;
+    _vendorPhone.text = v.phone;
+    _vendorAltPhone.text = v.altPhone;
+    _vendorEmail.text = v.email;
+    _vendorSpecialty.text = v.specialty;
+    setState(() {});
+  }
+
+  void _onVendorChanged() {
+    // Typing over a picked vendor must not hand their details to a new one.
+    if (_picked != null && _vendor.text != _picked!.name) {
+      _picked = null;
+      for (final c in [_vendorContact, _vendorPhone, _vendorAltPhone, _vendorEmail, _vendorSpecialty]) {
+        c.clear();
+      }
+    }
+    setState(() {});
+  }
+
+  Future<void> _loadCatalogue() async {
+    await ref.read(expensesViewModelProvider.notifier).loadCatalogue();
+    final id = widget.expense?.vendorId;
+    if (!mounted || id == null) return;
+    for (final v in ref.read(expensesViewModelProvider).vendors) {
+      if (v.id == id && _vendor.text == v.name) return _fillVendor(v);
+    }
+  }
 
   // Keyed so a failed Save can scroll straight to whichever required field
   // is empty — this form runs long enough that an error message left where
@@ -154,7 +200,9 @@ class _ExpenseFormScreenState extends ConsumerState<ExpenseFormScreen> {
     if (widget.expense?.amountPaid != null) {
       _amountPaid.text = widget.expense!.amountPaid.toString();
     }
-    Future.microtask(() => ref.read(expensesViewModelProvider.notifier).loadCatalogue());
+    Future.microtask(_loadCatalogue);
+    _vendor.addListener(_onVendorChanged);
+    _title.addListener(_onCategoryChanged);
     if (_isEdit) _loadPayments();
     // CategoryComboField has no onChanged of its own — its error only clears
     // live (rather than waiting for the next Save press) if this screen
@@ -181,6 +229,11 @@ class _ExpenseFormScreenState extends ConsumerState<ExpenseFormScreen> {
     _category.removeListener(_onCategoryChanged);
     _category.dispose();
     _vendor.dispose();
+    _vendorContact.dispose();
+    _vendorPhone.dispose();
+    _vendorAltPhone.dispose();
+    _vendorEmail.dispose();
+    _vendorSpecialty.dispose();
     _amountPaid.dispose();
     _referenceNumber.dispose();
     _title.dispose();
@@ -297,11 +350,6 @@ class _ExpenseFormScreenState extends ConsumerState<ExpenseFormScreen> {
     );
   }
 
-  Future<void> _pickBillPhoto() async {
-    final photo = await pickPhoto(context, title: 'Add the receipt', subtitle: 'Take a photo or pick one from your gallery');
-    if (photo != null) setState(() => _billPhoto = photo);
-  }
-
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(expensesViewModelProvider);
@@ -314,10 +362,19 @@ class _ExpenseFormScreenState extends ConsumerState<ExpenseFormScreen> {
           maxLines: 1,
         ),
       ),
+      // Pinned, so Save is reachable without scrolling to the end of a long form.
+      bottomNavigationBar: _viewMode
+          ? null
+          : _SaveBar(
+              label: _isEdit ? 'Save changes' : (_isLogging ? 'Log this occurrence' : 'Log expense'),
+              submitting: state.submitting,
+              onSave: _submit,
+            ),
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 640),
+            // The form takes two columns on a desktop; the read-only summary stays narrow.
+            constraints: BoxConstraints(maxWidth: _viewMode ? 640 : _kFormWidth),
             child: ListView(
               padding: const EdgeInsets.fromLTRB(AppTheme.s16, AppTheme.s16, AppTheme.s16, AppTheme.s32),
               children: [
@@ -409,7 +466,9 @@ class _ExpenseFormScreenState extends ConsumerState<ExpenseFormScreen> {
                 _ErrorBanner(_error!),
                 const SizedBox(height: AppTheme.s12),
               ],
-              NeuCard(
+              _FormColumns(
+                left: [
+                  NeuCard(
                 radius: AppTheme.rLarge,
                 shadow: AppTheme.elevated,
                 child: Column(
@@ -417,49 +476,118 @@ class _ExpenseFormScreenState extends ConsumerState<ExpenseFormScreen> {
                   children: [
                     const SectionLabel('What was this for', number: 1, icon: Icons.receipt_rounded),
                     const SizedBox(height: AppTheme.s12),
-                    NeuField(dense: true, 
+                    ExpenseTitleField(
                       key: _titleFieldKey,
                       controller: _title,
-                      label: 'Title',
-                      hint: 'Electricity bill · August',
-                      required: true,
-                      errorText: _titleError,
                       focusNode: _titleFocus,
-                      onChanged: (_) => setState(() {}),
-                      forceCapitalizeWords: true,
+                      errorText: _titleError,
                     ),
                     const SizedBox(height: AppTheme.s12),
                     CategoryComboField(
                       key: _categoryFieldKey,
                       controller: _category,
-                      options: {...state.categories.map((c) => c.name), ...kSuggestedExpenseCategories}.toList()..sort(),
+                      options: {...state.categories.map((c) => c.name), ...kSuggestedExpenseCategories}.where((c) => c != kSalaryCategory).toList()..sort(),
                       errorText: _categoryError,
                     ),
                     if (_categoryError == null)
                       const Padding(
                         padding: EdgeInsets.only(top: 4),
-                        child: Text("Pick from the list or type a new one — it's added the first time it's used.", style: TextStyle(color: AppTheme.muted, fontSize: 12)),
+                        child: Text('Pick one or type a new one.', style: TextStyle(color: AppTheme.muted, fontSize: 12)),
                       ),
-                    const SizedBox(height: AppTheme.s12),
-                    VendorComboField(controller: _vendor, vendors: state.vendors, label: 'Vendor'),
                   ],
                 ),
               ),
-              const SizedBox(height: AppTheme.s12),
-              NeuCard(
+                  NeuCard(
+                radius: AppTheme.rLarge,
+                shadow: AppTheme.elevated,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const SectionLabel('Vendor', number: 2, icon: Icons.storefront_rounded),
+                    const SizedBox(height: AppTheme.s12),
+                    _Pair(
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          VendorComboField(controller: _vendor, vendors: state.vendors, label: 'Vendor', onPick: _fillVendor),
+                          Padding(
+                            padding: const EdgeInsets.only(top: 4),
+                            child: Text(
+                              _picked != null
+                                  ? 'Existing vendor — details are theirs on file.'
+                                  : _vendor.text.trim().isEmpty
+                                      ? 'Search by name or phone, or type a new vendor.'
+                                      : state.vendors.any((v) => v.name.toLowerCase() == _vendor.text.trim().toLowerCase())
+                                          ? 'Existing vendor.'
+                                          : 'No match — this will be added as a new vendor.',
+                              style: const TextStyle(color: AppTheme.muted, fontSize: 12),
+                            ),
+                          ),
+                        ],
+                      ),
+                      NeuField(dense: true, controller: _vendorContact, label: 'Contact person', forceCapitalizeWords: true),
+                    ),
+                    const SizedBox(height: AppTheme.s12),
+                    _Pair(
+                      NeuField(
+                        dense: true,
+                        controller: _vendorPhone,
+                        label: 'Phone',
+                        hint: '10-digit mobile',
+                        keyboardType: TextInputType.phone,
+                        errorText: _mobileError(_vendorPhone),
+                        onChanged: (_) => setState(() {}),
+                      ),
+                      NeuField(
+                        dense: true,
+                        controller: _vendorAltPhone,
+                        label: 'Alternate phone',
+                        hint: 'Optional',
+                        keyboardType: TextInputType.phone,
+                        errorText: _mobileError(_vendorAltPhone),
+                        onChanged: (_) => setState(() {}),
+                      ),
+                    ),
+                    const SizedBox(height: AppTheme.s12),
+                    _Pair(
+                      NeuField(dense: true, controller: _vendorEmail, label: 'Email', keyboardType: TextInputType.emailAddress),
+                      NeuField(dense: true, controller: _vendorSpecialty, label: 'Specialty', hint: 'AC service, Electrical…'),
+                    ),
+                  ],
+                ),
+              ),
+                ],
+                right: [
+                  NeuCard(
                 radius: AppTheme.rLarge,
                 shadow: AppTheme.elevated,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const SectionLabel('Amount & payment', number: 2, icon: Icons.payments_rounded),
+                    const SectionLabel('Amount & payment', number: 3, icon: Icons.payments_rounded),
                     const SizedBox(height: AppTheme.s12),
-                    _AmountField(
-                      fieldKey: _amountFieldKey,
-                      controller: _amount,
-                      errorText: _amountError,
-                      focusNode: _amountFocus,
-                      onChanged: (_) => setState(() {}),
+                    _Pair(
+                      NeuField(
+                        dense: true,
+                        key: _amountFieldKey,
+                        controller: _amount,
+                        label: 'Amount (₹)',
+                        keyboardType: TextInputType.number,
+                        required: true,
+                        errorText: _amountError,
+                        focusNode: _amountFocus,
+                        onChanged: (_) => setState(() {}),
+                      ),
+                      NeuField(
+                        dense: true,
+                        key: _dateFieldKey,
+                        controller: _expenseDate,
+                        label: 'Date',
+                        readOnly: true,
+                        onTap: _pickDate,
+                        required: true,
+                        errorText: _dateError,
+                      ),
                     ),
                     // Status/method/reference/amountPaid only make sense
                     // while logging a new expense — mirrors ExpensesPanel.jsx,
@@ -469,24 +597,37 @@ class _ExpenseFormScreenState extends ConsumerState<ExpenseFormScreen> {
                     // exist).
                     if (!_isEdit) ...[
                       const SizedBox(height: AppTheme.s12),
-                      const RequiredLabel('Payment status'),
-                      const SizedBox(height: AppTheme.s8),
-                      OptionDropdown(
-                        values: kPaymentStatuses,
-                        labels: _paymentStatusOptionLabel,
-                        selected: _paymentStatus,
-                        onSelect: (v) => setState(() => _paymentStatus = v),
+                      _Pair(
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            const RequiredLabel('Payment status'),
+                            const SizedBox(height: AppTheme.s8),
+                            OptionDropdown(
+                              values: kPaymentStatuses,
+                              labels: _paymentStatusOptionLabel,
+                              selected: _paymentStatus,
+                              onSelect: (v) => setState(() => _paymentStatus = v),
+                            ),
+                          ],
+                        ),
+                        _paymentStatus == 'PENDING'
+                            ? const SizedBox.shrink()
+                            : Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            const RequiredLabel('Paid via'),
+                            const SizedBox(height: AppTheme.s8),
+                            OptionDropdown(
+                              values: kPaymentMethods,
+                              labels: kPaymentMethodLabel,
+                              selected: _paymentMethod,
+                              onSelect: (v) => setState(() => _paymentMethod = v),
+                            ),
+                          ],
+                        ),
                       ),
                       if (_paymentStatus != 'PENDING') ...[
-                        const SizedBox(height: AppTheme.s12),
-                        const RequiredLabel('Paid via'),
-                        const SizedBox(height: AppTheme.s8),
-                        OptionDropdown(
-                          values: kPaymentMethods,
-                          labels: kPaymentMethodLabel,
-                          selected: _paymentMethod,
-                          onSelect: (v) => setState(() => _paymentMethod = v),
-                        ),
                         if (kPaymentReferenceLabel[_paymentMethod] != null) ...[
                           const SizedBox(height: AppTheme.s12),
                           NeuField(dense: true, controller: _referenceNumber, label: kPaymentReferenceLabel[_paymentMethod]!),
@@ -497,40 +638,49 @@ class _ExpenseFormScreenState extends ConsumerState<ExpenseFormScreen> {
                         NeuField(dense: true, controller: _amountPaid, label: 'Amount paid so far', keyboardType: TextInputType.number),
                       ],
                     ],
-                    const SizedBox(height: AppTheme.s12),
-                    NeuField(dense: true, 
-                      key: _dateFieldKey,
-                      controller: _expenseDate,
-                      label: 'Date',
-                      readOnly: true,
-                      onTap: _pickDate,
-                      required: true,
-                      errorText: _dateError,
-                    ),
                   ],
                 ),
               ),
-              const SizedBox(height: AppTheme.s12),
-              NeuCard(
+                  NeuCard(
                 radius: AppTheme.rLarge,
                 shadow: AppTheme.elevated,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const SectionLabel('Notes & receipt', number: 3, icon: Icons.attachment_rounded),
+                    const SectionLabel('Notes & receipt', number: 4, icon: Icons.attachment_rounded),
                     const SizedBox(height: AppTheme.s12),
                     NeuField(dense: true, controller: _description, label: 'Notes', maxLength: 400),
                     const SizedBox(height: AppTheme.s12),
-                    _ReceiptPicker(
-                      billPhoto: _billPhoto,
-                      hasExistingBill: _isEdit && widget.expense!.hasBillDocument,
-                      onPick: _pickBillPhoto,
+                    AttachmentField(
+                      file: _billPhoto,
+                      title: 'Add the receipt / bill',
+                      hasExisting: _isEdit && widget.expense!.hasBillDocument,
+                      onPicked: (f) => setState(() => _billPhoto = f),
                     ),
                   ],
                 ),
               ),
+                  if (_isEdit) _PaymentsSection(
+                amount: num.tryParse(_amount.text.trim()) ?? 0,
+                amountPaid: _currentAmountPaid,
+                remaining: _remaining,
+                payments: _payments,
+                loading: _loadingPayments,
+                onDeletePayment: _deletePayment,
+                paymentError: _paymentError,
+                newAmount: _newPaymentAmount,
+                newMethod: _newPaymentMethod,
+                newDate: _newPaymentDate,
+                newReference: _newPaymentReference,
+                addingPayment: _addingPayment,
+                onMethodChanged: (v) => setState(() => _newPaymentMethod = v),
+                onPickDate: () => _pickDateInto(_newPaymentDate),
+                onAddPayment: _addPayment,
+              ),
+                ],
+              ),
             ],
-            if (_isEdit) ...[
+            if (_viewMode && _isEdit) ...[
               const SizedBox(height: AppTheme.s12),
               _PaymentsSection(
                 amount: num.tryParse(_amount.text.trim()) ?? 0,
@@ -572,15 +722,6 @@ class _ExpenseFormScreenState extends ConsumerState<ExpenseFormScreen> {
                   ),
                 ],
               )
-            else
-              NeuButton(
-                primary: true,
-                expand: true,
-                onPressed: state.submitting ? null : _submit,
-                child: state.submitting
-                    ? const SizedBox(height: 18, width: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                    : Text(_isEdit ? 'Save changes' : (_isLogging ? 'Log this occurrence' : 'Log expense')),
-              ),
               ],
             ),
           ),
@@ -595,7 +736,12 @@ class _ExpenseFormScreenState extends ConsumerState<ExpenseFormScreen> {
       _submitAttempted = true;
     });
     final amount = num.tryParse(_amount.text.trim());
-    if (_titleError != null || _categoryError != null || _amountError != null || _dateError != null) {
+    if (_titleError != null ||
+        _categoryError != null ||
+        _amountError != null ||
+        _dateError != null ||
+        _mobileError(_vendorPhone) != null ||
+        _mobileError(_vendorAltPhone) != null) {
       _scrollToFirstError();
       return;
     }
@@ -605,10 +751,21 @@ class _ExpenseFormScreenState extends ConsumerState<ExpenseFormScreen> {
     int? vendorId;
     try {
       categoryId = await vm.resolveCategoryId(_category.text);
-      vendorId = await vm.resolveVendorId(_vendor.text);
+      vendorId = await vm.resolveVendorId(
+        _vendor.text,
+        pickedId: _picked?.id,
+        details: {
+          'contactPerson': _vendorContact.text.trim(),
+          'phone': _vendorPhone.text.trim(),
+          'altPhone': _vendorAltPhone.text.trim(),
+          'email': _vendorEmail.text.trim(),
+          'specialty': _vendorSpecialty.text.trim(),
+        },
+      );
     } catch (e) {
       if (!mounted) return;
-      setState(() => _error = 'Could not save this expense.');
+      // The server's own words, e.g. a phone number another vendor already has.
+      setState(() => _error = apiErrorMessage(e));
       return;
     }
 
@@ -640,128 +797,101 @@ class _ExpenseFormScreenState extends ConsumerState<ExpenseFormScreen> {
   }
 }
 
-/// The Amount field, given a bit more visual weight than a plain [NeuField]
-/// since it's the one number everything else on this form is justifying —
-/// same field well, with a ₹ badge standing in for a currency prefix
-/// [NeuField] itself doesn't support.
-class _AmountField extends StatelessWidget {
-  final Key fieldKey;
-  final TextEditingController controller;
-  final String? errorText;
-  final FocusNode focusNode;
-  final ValueChanged<String> onChanged;
+const _kFormWidth = 1120.0;
 
-  const _AmountField({
-    required this.fieldKey,
-    required this.controller,
-    required this.errorText,
-    required this.focusNode,
-    required this.onChanged,
-  });
+/// One column on a phone or tablet; details and vendor beside money and notes
+/// once there is room for two.
+class _FormColumns extends StatelessWidget {
+  final List<Widget> left, right;
+  const _FormColumns({required this.left, required this.right});
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.end,
+    Widget column(List<Widget> items) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Container(
-          width: 48,
-          height: 48,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: AppTheme.accent.withValues(alpha: 0.1),
-            borderRadius: BorderRadius.circular(AppTheme.rSmall),
-          ),
-          child: const Text('₹', style: TextStyle(color: AppTheme.accent, fontSize: 20, fontWeight: FontWeight.w700)),
-        ),
-        const SizedBox(width: AppTheme.s8),
-        Expanded(
-          child: NeuField(dense: true, 
-            key: fieldKey,
-            controller: controller,
-            label: 'Amount',
-            keyboardType: TextInputType.number,
-            required: true,
-            errorText: errorText,
-            focusNode: focusNode,
-            onChanged: onChanged,
-          ),
-        ),
+        for (final (i, item) in items.indexed) ...[
+          if (i > 0) const SizedBox(height: AppTheme.s12),
+          item,
+        ],
       ],
+    );
+    return LayoutBuilder(
+      builder: (context, box) => box.maxWidth < 960
+          ? column([...left, ...right])
+          : Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: column(left)),
+                const SizedBox(width: AppTheme.s12),
+                Expanded(child: column(right)),
+              ],
+            ),
     );
   }
 }
 
-/// The receipt/bill upload zone — a dashed-feel drop target instead of a
-/// bare thumbnail-and-button row, so the one optional attachment on this
-/// form reads as its own inviting target rather than an afterthought beside
-/// a small button.
-class _ReceiptPicker extends StatelessWidget {
-  final XFile? billPhoto;
-  final bool hasExistingBill;
-  final VoidCallback onPick;
-
-  const _ReceiptPicker({required this.billPhoto, required this.hasExistingBill, required this.onPick});
+class _SaveBar extends StatelessWidget {
+  final String label;
+  final bool submitting;
+  final VoidCallback onSave;
+  const _SaveBar({required this.label, required this.submitting, required this.onSave});
 
   @override
   Widget build(BuildContext context) {
-    final hasPreview = billPhoto != null || hasExistingBill;
-    return InkWell(
-      onTap: onPick,
-      borderRadius: BorderRadius.circular(AppTheme.rMedium),
-      child: Container(
-        padding: const EdgeInsets.all(AppTheme.s12),
-        decoration: BoxDecoration(
-          color: AppTheme.accent.withValues(alpha: 0.05),
-          borderRadius: BorderRadius.circular(AppTheme.rMedium),
-          border: Border.all(color: AppTheme.accent.withValues(alpha: 0.35)),
-        ),
-        child: Row(
-          children: [
-            if (billPhoto != null)
-              GestureDetector(
-                onTap: () => showDishPhoto(context, 'Bill', FileImage(File(billPhoto!.path))),
-                child: ClipRRect(
-                borderRadius: BorderRadius.circular(AppTheme.rSmall),
-                child: Image.file(File(billPhoto!.path), width: 44, height: 44, fit: BoxFit.cover),
-              ),
-              )
-            else
-              Container(
-                width: 44,
-                height: 44,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(color: AppTheme.card, borderRadius: BorderRadius.circular(AppTheme.rSmall)),
-                child: Icon(
-                  hasExistingBill ? Icons.receipt_long_rounded : Icons.add_a_photo_outlined,
-                  color: AppTheme.accent,
-                  size: 20,
+    final phone = MediaQuery.sizeOf(context).width < 600;
+    return Container(
+      decoration: const BoxDecoration(color: AppTheme.card, border: Border(top: BorderSide(color: AppTheme.border))),
+      // Rides above the on-screen keyboard.
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: AppTheme.s16, vertical: AppTheme.s8),
+          child: Center(
+            heightFactor: 1,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: _kFormWidth - AppTheme.s32),
+              child: Align(
+                alignment: Alignment.centerRight,
+                heightFactor: 1,
+                child: SizedBox(
+                  width: phone ? double.infinity : 240,
+                  // A bottom bar is offered the whole screen's height, and the
+                  // button would take all of it.
+                  height: 44,
+                  child: NeuButton(
+                    primary: true,
+                    expand: true,
+                    onPressed: submitting ? null : onSave,
+                    child: submitting
+                        ? const SizedBox(height: 18, width: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                        : Text(label),
+                  ),
                 ),
               ),
-            const SizedBox(width: AppTheme.s12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    hasPreview ? (billPhoto != null ? 'Receipt attached' : 'Receipt on file') : 'Add the receipt / bill',
-                    style: const TextStyle(color: AppTheme.heading, fontSize: 14, fontWeight: FontWeight.w600),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    hasPreview ? 'Tap to replace it' : 'Photo or PDF, tap to choose',
-                    style: const TextStyle(color: AppTheme.muted, fontSize: 12),
-                  ),
-                ],
-              ),
             ),
-            const Icon(Icons.chevron_right_rounded, color: AppTheme.muted, size: 20),
-          ],
+          ),
         ),
       ),
     );
   }
+}
+
+/// Two fields side by side where there is room, stacked on a phone.
+class _Pair extends StatelessWidget {
+  final Widget first, second;
+  const _Pair(this.first, this.second);
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) => box.maxWidth < 440
+        ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [first, const SizedBox(height: AppTheme.s12), second])
+        : Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [Expanded(child: first), const SizedBox(width: AppTheme.s12), Expanded(child: second)],
+          ),
+  );
 }
 
 /// A compact icon/label/value tile — two sit side by side under the hero

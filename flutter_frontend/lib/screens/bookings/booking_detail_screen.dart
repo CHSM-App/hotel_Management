@@ -517,13 +517,20 @@ class _BookingDetailScreenState extends ConsumerState<BookingDetailScreen> {
             child: const Text('Check in'),
           )
         else
-          NeuButton(
-            expand: true,
-            padding: pairedPadding,
-            onPressed: null,
-            child: Text(
-              'Opens ${formatIsoDate(booking.checkInDate)}',
-              style: const TextStyle(fontSize: 13),
+          // Looks disabled but stays tappable, so the tap can say why.
+          Opacity(
+            opacity: 0.5,
+            child: NeuButton(
+              expand: true,
+              padding: pairedPadding,
+              onPressed: () => ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text(
+                    'This stay is reserved for ${formatIsoDate(booking.checkInDate)} — check-in opens on that date.',
+                  ),
+                ),
+              ),
+              child: const Text('Check in'),
             ),
           )
       else

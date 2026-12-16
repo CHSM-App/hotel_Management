@@ -24,6 +24,8 @@ class ExpensesUsecase {
 
   Future<Vendor> createVendor(Map<String, dynamic> body) => repository.createVendor(body);
 
+  Future<void> deleteVendor(int id) => repository.deleteVendor(id);
+
   Future<void> updateVendor(int id, Map<String, dynamic> body) =>
       repository.updateVendor(id, body);
 

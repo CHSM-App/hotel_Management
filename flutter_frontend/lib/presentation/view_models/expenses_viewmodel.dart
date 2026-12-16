@@ -158,18 +158,40 @@ class ExpensesViewModel extends StateNotifier<ExpensesState> {
   /// Same idea as [resolveCategoryId]: a vendor picked from the suggestion
   /// list already carries an id, so this only reaches the network for a
   /// name typed fresh. Mirrors resolveVendorId in ExpensesPanel.jsx.
-  Future<int?> resolveVendorId(String name, {int? pickedId}) async {
+  /// [details] are the vendor boxes of the expense form (contactPerson,
+  /// phone, altPhone, email, specialty): they create a new vendor, or are
+  /// written back to the matched one when they differ.
+  Future<int?> resolveVendorId(String name, {int? pickedId, required Map<String, String> details}) async {
     final trimmed = name.trim();
     if (trimmed.isEmpty) return null;
-    if (pickedId != null) return pickedId;
     final existing = state.vendors.firstWhere(
-      (v) => v.name.toLowerCase() == trimmed.toLowerCase(),
+      (v) => pickedId != null ? v.id == pickedId : v.name.toLowerCase() == trimmed.toLowerCase(),
       orElse: () => const Vendor(id: 0),
     );
-    if (existing.id != 0) return existing.id;
-    final created = await usecase.createVendor({'name': trimmed});
-    await loadCatalogue();
-    return created.id;
+    if (existing.id == 0) {
+      if (pickedId != null) return pickedId;
+      final created = await usecase.createVendor({'name': trimmed, ...details});
+      await loadCatalogue();
+      return created.id;
+    }
+
+    final old = {
+      'contactPerson': existing.contactPerson,
+      'phone': existing.phone,
+      'altPhone': existing.altPhone,
+      'email': existing.email,
+      'specialty': existing.specialty,
+    };
+    // Picked: the boxes are their record, so a cleared one clears. Only typed:
+    // a blank means "no change". All blank is left alone either way.
+    final next = {
+      for (final e in details.entries) e.key: pickedId != null || e.value.isNotEmpty ? e.value : old[e.key]!,
+    };
+    if (details.values.any((v) => v.isNotEmpty) && next.entries.any((e) => e.value != old[e.key])) {
+      await usecase.updateVendor(existing.id, {'name': existing.name, 'notes': existing.notes, ...next});
+      await loadCatalogue();
+    }
+    return existing.id;
   }
 
   // ── Categories & vendors ─────────────────────────────────────────────
@@ -225,6 +247,19 @@ class ExpensesViewModel extends StateNotifier<ExpensesState> {
       return true;
     } catch (e) {
       state = state.copyWith(error: apiErrorMessage(e), errorField: apiErrorField(e));
+      return false;
+    }
+  }
+
+  Future<bool> deleteVendor(int id) async {
+    state = state.copyWith(submitting: true, clearError: true);
+    try {
+      await usecase.deleteVendor(id);
+      state = state.copyWith(submitting: false);
+      await loadCatalogue();
+      return true;
+    } catch (e) {
+      state = state.copyWith(submitting: false, error: apiErrorMessage(e), errorField: apiErrorField(e));
       return false;
     }
   }

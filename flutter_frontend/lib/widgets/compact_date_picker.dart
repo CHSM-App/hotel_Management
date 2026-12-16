@@ -356,6 +356,16 @@ class _CompactDatePickerDialogState extends State<_CompactDatePickerDialog> {
               ),
               const SizedBox(height: 6),
             ],
+            // A stay shows both of its dates as they are tapped, and says
+            // which one is wanted next.
+            if (widget.isRange && widget.stay) ...[
+              _StaySummary(
+                start: _rangeStart,
+                end: _rangeEnd,
+                monthLabels: _monthLabels,
+              ),
+              const SizedBox(height: 8),
+            ],
             Row(
               children: [
                 Expanded(
@@ -745,6 +755,50 @@ class _DayCell extends StatelessWidget {
               ),
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// "16 Dec → 17 Dec · 1 night" over the calendar of a stay, or the next tap
+/// asked for while the dates are not both chosen yet.
+class _StaySummary extends StatelessWidget {
+  final DateTime? start;
+  final DateTime? end;
+  final List<String> monthLabels;
+
+  const _StaySummary({
+    required this.start,
+    required this.end,
+    required this.monthLabels,
+  });
+
+  String _short(DateTime d) => '${d.day} ${monthLabels[d.month - 1].substring(0, 3)}';
+
+  @override
+  Widget build(BuildContext context) {
+    final s = start;
+    final e = end;
+    final nights = (s != null && e != null) ? e.difference(s).inDays : 0;
+    final text = s == null
+        ? 'Tap the check-in day'
+        : e == null
+        ? '${_short(s)} → tap the check-out day'
+        : '${_short(s)} → ${_short(e)} · $nights night${nights == 1 ? '' : 's'}';
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: AppTheme.accent.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Text(
+        text,
+        style: const TextStyle(
+          color: AppTheme.accent,
+          fontSize: 12.5,
+          fontWeight: FontWeight.w700,
         ),
       ),
     );

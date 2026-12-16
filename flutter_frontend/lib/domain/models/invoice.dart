@@ -1231,10 +1231,12 @@ class Invoice {
   ];
 
   /// A bill written on a device with no network. It carries a number of the
-  /// device's own (OFF-B-0001), not one from the gapless series — the real
+  /// device's own (PRV-B-0001), not one from the gapless series — the real
   /// invoice is issued when the settlement reaches the server — so it is handed
   /// over marked PROVISIONAL and is not a tax invoice.
-  bool get isProvisional => invoiceNumber?.startsWith('OFF-') ?? false;
+  bool get isProvisional =>
+      (invoiceNumber?.startsWith('PRV-') ?? false) ||
+      (invoiceNumber?.startsWith('OFF-') ?? false); // legacy prefix still on devices
 
   bool get isVoid => status == 'VOID';
 

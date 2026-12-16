@@ -14,6 +14,8 @@ abstract class AssetsRepository {
 
   Future<void> createVendor(Map<String, dynamic> body);
 
+  Future<void> deleteVendor(int id);
+
   Future<void> updateVendor(int id, Map<String, dynamic> body);
 
   Future<List<Asset>> assets({bool includeInactive = false});

@@ -105,7 +105,7 @@ class _BarRegisterPageState extends ConsumerState<BarRegisterPage> {
     final r = await showAppDateRangePicker(
       context: context,
       firstDate: DateTime(now.year - 5),
-      lastDate: now,
+      lastDate: DateTime(now.year, now.month + 1, 0),
       initialDateRange: DateTimeRange(start: _from, end: _to),
     );
     if (r == null) return;

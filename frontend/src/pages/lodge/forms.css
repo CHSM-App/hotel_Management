@@ -1384,3 +1384,28 @@
   font-size: 13px;
   color: #7a4b00;
 }
+
+/* A failed submit pointed at this field: red border and ring, kept even
+   while focused so the problem stays visible. */
+.pay-lines select[aria-invalid='true'],
+.pay-lines input[aria-invalid='true'],
+.pay-lines select[aria-invalid='true']:focus-visible,
+.pay-lines input[aria-invalid='true']:focus-visible {
+  border-color: var(--danger);
+  box-shadow: var(--shadow-inset), 0 0 0 2px rgba(220, 38, 38, 0.22);
+}
+
+/* The ID type and payment method dropdowns lost their arrow: their `background:`
+   shorthand above wipes the chevron index.css gives every <select>, leaving a
+   box of text that doesn't read as a dropdown. Put it back, !important for the
+   same reason as the rules above. */
+.booking-form .field select,
+.bookings-panel__party-row select,
+.pay-lines__row select {
+  background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5 6 6.5l5-5' fill='none' stroke='%235b6670' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") !important;
+  background-repeat: no-repeat !important;
+  background-position: right 12px center !important;
+  background-size: 12px 8px !important;
+  padding-right: 34px;
+  cursor: pointer;
+}

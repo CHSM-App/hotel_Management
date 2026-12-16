@@ -317,7 +317,7 @@ class OfflineDesk {
     final room = ref.roomJson(roomId)!;
     final seq = await store.nextSeq('booking');
     final localId = -seq;
-    final number = 'OFF-${seq.toString().padLeft(4, '0')}';
+    final number = 'PRV-${seq.toString().padLeft(4, '0')}';
 
     final advance = num.tryParse(f['advanceAmount'] ?? '') ?? 0;
     final lines = _jsonList(f['advanceLines']);
@@ -646,7 +646,7 @@ class OfflineDesk {
     final side = (ref.isGstRegistered ? preview['gst'] : preview['nonGst']) as Map<String, dynamic>;
 
     final billSeq = await store.nextSeq('bill');
-    final number = 'OFF-B-${billSeq.toString().padLeft(4, '0')}';
+    final number = 'PRV-B-${billSeq.toString().padLeft(4, '0')}';
     final now = _nowIso();
     final me = (await store.cachedGet('/me')) as Map?;
     final lodge = (me?['lodge'] as Map?)?.cast<String, dynamic>() ?? const {};
@@ -770,7 +770,7 @@ class OfflineDesk {
     return [
       AdvanceReceipt.fromJson({
         'id': id * 1000 - seq,
-        'receiptNumber': 'OFF-A-${(id.abs()).toString().padLeft(4, '0')}',
+        'receiptNumber': 'PRV-A-${(id.abs()).toString().padLeft(4, '0')}',
         'billingSide': (ref?.isGstRegistered ?? false) ? 'GST' : 'NON_GST',
         'amountReceived': advance,
         'cgstAmount': 0,

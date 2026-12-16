@@ -65,6 +65,11 @@ export default function PaymentLines({
   error,
   required = false,
   lockedTotal = null,
+  // The id of the field a failed submit pointed at, if it is one of these.
+  invalidId = null,
+  // Optional: id -> message node, shown right under the row it belongs to
+  // instead of once under the whole editor.
+  errorFor = null,
 }) {
   const id = (kind, index) => paymentFieldId(idPrefix, kind, index);
   const only = lines.length === 1;
@@ -94,6 +99,7 @@ export default function PaymentLines({
             <div className="pay-lines__row">
               <select
                 id={id('Method', index)}
+                aria-invalid={invalidId === id('Method', index) || undefined}
                 className={unanswered(line) ? 'pay-lines__method--needed' : undefined}
                 value={line.method}
                 onChange={(e) => update(index, { method: e.target.value })}
@@ -103,6 +109,7 @@ export default function PaymentLines({
               </select>
               <input
                 id={id('Amount', index)}
+                aria-invalid={invalidId === id('Amount', index) || undefined}
                 type="number"
                 min="0"
                 step="1"
@@ -136,11 +143,14 @@ export default function PaymentLines({
                 <TrashIcon />
               </button>
             </div>
+            {errorFor?.(id('Method', index))}
+            {errorFor?.(id('Amount', index))}
             {/* Only for money that left a trail — what the settlement statement
                 gets matched against at month end. */}
             {needsPaymentReference(line.method) && (
               <input
                 id={id('Reference', index)}
+                aria-invalid={invalidId === id('Reference', index) || undefined}
                 className="pay-lines__ref"
                 value={line.reference}
                 maxLength={64}
@@ -149,6 +159,7 @@ export default function PaymentLines({
                 onChange={(e) => update(index, { reference: e.target.value })}
               />
             )}
+            {errorFor?.(id('Reference', index))}
           </div>
         ))}
       </div>

@@ -22,6 +22,7 @@ export default function OverstayConflictsModal({ conflicts, onOpenChart, onDismi
     <ActionModal
       open={conflicts.length > 0}
       tone="warning"
+      className="oc-modal"
       title={many ? `${conflicts.length} rooms needed for new guests` : 'Room needed for a new guest'}
       message="The current guest has not checked out, but the next guest is due. Check the guest out, or move the new booking to another room."
       confirmLabel="Open room chart"
@@ -35,30 +36,25 @@ export default function OverstayConflictsModal({ conflicts, onOpenChart, onDismi
           const a = arrival(c.nextCheckInDate);
           return (
             <li key={c.bookingRoomId} className="oc-card">
-              <div className="oc-card__room">
-                <span className="oc-card__room-label">Room</span>
-                <span className="oc-card__room-no">{c.roomNumber}</span>
+              <div className="oc-card__head">
+                <span className="oc-card__room">Room {c.roomNumber}</span>
+                <span className={`oc-chip oc-chip--${a.tone}`}>{a.chip}</span>
               </div>
-              <div className="oc-card__rows">
-                <div className="oc-row">
-                  <span className="oc-row__dot oc-row__dot--out" aria-hidden="true" />
-                  <div className="oc-row__text">
-                    <span className="oc-row__label">Still in the room</span>
-                    <strong className="oc-row__name">{c.guestName}</strong>
-                    <span className="oc-row__meta">
-                      Check-out was {formatDateLong(c.checkOutDate)} · {c.overstayNights} extra night
-                      {c.overstayNights === 1 ? '' : 's'}
-                    </span>
-                  </div>
+              <div className="oc-card__body">
+                <div className="oc-col">
+                  <span className="oc-col__label oc-col__label--out">Still in the room</span>
+                  <strong className="oc-col__name">{c.guestName}</strong>
+                  <span className="oc-col__meta">
+                    Check-out was {formatDateLong(c.checkOutDate)}
+                  </span>
+                  <span className="oc-col__extra">
+                    +{c.overstayNights} extra night{c.overstayNights === 1 ? '' : 's'}
+                  </span>
                 </div>
-                <div className="oc-row">
-                  <span className="oc-row__dot oc-row__dot--in" aria-hidden="true" />
-                  <div className="oc-row__text">
-                    <span className="oc-row__label">Booked next</span>
-                    <strong className="oc-row__name">{c.nextGuestName}</strong>
-                    <span className="oc-row__meta">{a.text}</span>
-                  </div>
-                  <span className={`oc-chip oc-chip--${a.tone}`}>{a.chip}</span>
+                <div className="oc-col">
+                  <span className="oc-col__label oc-col__label--in">Booked next</span>
+                  <strong className="oc-col__name">{c.nextGuestName}</strong>
+                  <span className="oc-col__meta">{a.text}</span>
                 </div>
               </div>
             </li>

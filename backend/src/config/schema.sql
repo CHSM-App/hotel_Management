@@ -439,6 +439,10 @@ IF OBJECT_ID('dbo.bookings', 'U') IS NOT NULL AND COL_LENGTH('dbo.bookings', 'id
 IF OBJECT_ID('dbo.booking_guests', 'U') IS NOT NULL AND COL_LENGTH('dbo.booking_guests', 'id_proof_number') IS NULL
     ALTER TABLE dbo.booking_guests ADD id_proof_number NVARCHAR(50) NULL;
 
+-- An additional guest's postal address (optional), as on dbo.bookings.guest_address.
+IF OBJECT_ID('dbo.booking_guests', 'U') IS NOT NULL AND COL_LENGTH('dbo.booking_guests', 'address') IS NULL
+    ALTER TABLE dbo.booking_guests ADD address NVARCHAR(500) NULL;
+
 -- The returning-guest suggestions offered while a name is being typed into the
 -- booking form, which run a debounced query per keystroke against one lodge's
 -- history. The search matches anywhere in the name, so this can't seek on the

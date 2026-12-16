@@ -721,6 +721,7 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
               id: g.id,
               name: g.name,
               phone: g.phone ?? '',
+              address: g.address ?? '',
               idProofType: g.idProofType,
               idProofNumber: g.idProofNumber ?? '',
               isChild: g.isChild,
@@ -1994,13 +1995,6 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
                   child: _AdvanceCard(
                     lines: _advance,
                     errorText: _advanceError,
-                    // Mirrors the web form's own hint under the advance
-                    // rows once what's typed in happens to add up to the
-                    // stay total — nothing forced it, so nothing undoes
-                    // it either; the desk just edits the rows further.
-                    hintText: _paidInFull && _stayTotal != null
-                        ? 'Full payment of ${formatPrice(_stayTotal!)} is being collected at booking.'
-                        : null,
                     // An edit sets the advance as one figure, same as the
                     // web form, so it can't be split here.
                     canAdd: !_editing,
@@ -2203,15 +2197,13 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  const Text(
-                                    'Room 1',
-                                    style: TextStyle(
-                                      color: AppTheme.heading,
-                                      fontWeight: FontWeight.w700,
-                                      fontSize: 14,
-                                    ),
+                                  _RoomCardHead(
+                                    title: state.room != null
+                                        ? 'Room ${state.room!.roomNumber}'
+                                        : 'Room 1',
+                                    subtitle: state.room?.categoryName,
+                                    count: '1 of ${1 + state.extraRooms.length}',
                                   ),
-                                  const SizedBox(height: AppTheme.s4),
                                   ..._buildDatesAndRoomPicker(state),
                                   if (state.room != null)
                                     ..._buildRoomFacts(state),
@@ -2444,12 +2436,17 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
                               trailing: '${1 + adults.length}',
                             ),
                             const SizedBox(height: AppTheme.s4),
-                            NeuCard(
+                            // Name, mobile and (unless an OTA stay) address lead the ID trio.
+                            Builder(builder: (context) {
+                            final primaryLeading =
+                                (widget.editBooking?.isOta ?? false) ? 2 : 3;
+                            return NeuCard(
                               shadow: AppTheme.subtle,
                               padding: const EdgeInsets.all(AppTheme.s8),
                               child: Column(
                                 children: [
                                   _PartyRow(
+                                    leading: primaryLeading,
                                     tag: const _PartyTag('Primary', filled: true),
                                     child: LayoutBuilder(
                                     builder: (context, box) {
@@ -2610,7 +2607,7 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
                                       // be removed too: the next adult takes over.
                                       if (_editing ||
                                           adults.isEmpty ||
-                                          box.maxWidth < _kGuestRowWide) {
+                                          box.maxWidth < _guestRowWide(primaryLeading)) {
                                         return fields;
                                       }
                                       return Row(
@@ -2669,7 +2666,8 @@ class _TakeBookingScreenState extends ConsumerState<TakeBookingScreen> {
                                     ),
                                 ],
                               ),
-                            ),
+                            );
+                            }),
                             for (final i in adults)
                               Padding(
                                 padding: const EdgeInsets.only(
@@ -3436,21 +3434,9 @@ class _DatesRow extends ConsumerWidget {
     this.outTime,
   });
 
-  Widget _withTime(Widget date, Widget? time) => time == null
-      ? date
-      : Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(child: date),
-            const SizedBox(width: AppTheme.s8),
-            SizedBox(width: 124, child: time),
-          ],
-        );
-
   Future<void> _pick(
     BuildContext context,
     WidgetRef ref, {
-    required bool isCheckIn,
     BuildContext? anchor,
   }) async {
     final now = DateTime.now();
@@ -3477,12 +3463,7 @@ class _DatesRow extends ConsumerWidget {
         booking != null &&
         (booking.rooms.firstOrNull?.status ?? booking.status) != 'BOOKED';
     if (arrived && state.checkIn != null) {
-      if (isCheckIn) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('The guest has checked in — the check-in date is fixed.')),
-        );
-        return;
-      }
+      // The arrival can't change: only the departure is asked for.
       final checkOut = await _pickDeparture(context, state.checkIn!, state.checkOut, anchor);
       if (checkOut == null) return;
       await ref.read(bookingViewModelProvider.notifier).setDates(state.checkIn!, checkOut);
@@ -3492,7 +3473,6 @@ class _DatesRow extends ConsumerWidget {
         context: context,
         anchor: anchor,
         stay: true,
-        pickEnd: !isCheckIn && state.checkIn != null,
         firstDate: firstDate,
         lastDate: lastDate,
         initialDateRange: DateTimeRange(start: from, end: state.checkOut ?? from.add(const Duration(days: 1))),
@@ -3515,47 +3495,51 @@ class _DatesRow extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final checkIn = _withTime(
-      _DateBox(
-        label: 'Check-in',
-        required: required,
-        value: state.checkIn,
-        onTap: (a) => _pick(context, ref, isCheckIn: true, anchor: a),
-      ),
-      inTime,
-    );
-    final checkOut = _withTime(
-      _DateBox(
-        label: 'Check-out',
-        required: required,
-        value: state.checkOut,
-        onTap: (a) => _pick(context, ref, isCheckIn: false, anchor: a),
-      ),
-      outTime,
+    // One box for the stay: both dates, one calendar, two taps.
+    final stay = _StayBox(
+      label: 'Check-in – Check-out',
+      required: required,
+      checkIn: state.checkIn,
+      checkOut: state.checkOut,
+      onTap: (a) => _pick(context, ref, anchor: a),
     );
     const gap = SizedBox(width: AppTheme.s12);
     const vgap = SizedBox(height: AppTheme.s8);
 
-    // With the time boxes in, the row needs more width: all four plus the
-    // room on one line when wide, the room on its own line when medium, and
-    // each date-with-time stacked when narrow.
+    // The past-booking time boxes sit beside the stay when there is width for
+    // them and under it when there is not; the room goes on its own line
+    // below a wide-enough row only when it would crowd the rest.
+    final times = [
+      if (inTime != null) SizedBox(width: 124, child: inTime),
+      if (outTime != null) SizedBox(width: 124, child: outTime),
+    ];
     return LayoutBuilder(
       builder: (context, box) {
         final w = box.maxWidth;
-        final hasTimes = inTime != null || outTime != null;
+        final hasTimes = times.isNotEmpty;
         final roomOnOwnLine = hasTimes && trailing != null && w < 1000;
         final stacked = hasTimes && w < 560;
         final pair = stacked
             ? Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [checkIn, vgap, checkOut],
+                children: [
+                  stay,
+                  vgap,
+                  Row(
+                    children: [
+                      for (final (i, t) in times.indexed) ...[
+                        if (i > 0) gap,
+                        Expanded(child: t),
+                      ],
+                    ],
+                  ),
+                ],
               )
             : Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Expanded(child: checkIn),
-                  gap,
-                  Expanded(child: checkOut),
+                  Expanded(flex: 2, child: stay),
+                  for (final t in times) ...[gap, t],
                   if (trailing != null && !roomOnOwnLine) ...[
                     gap,
                     Expanded(child: trailing!),
@@ -3686,6 +3670,79 @@ class _DateBox extends StatelessWidget {
                         fontSize: RoomyForm.on(context) ? 15.5 : null,
                       ),
                       overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Check-in and check-out in one box: "Tue, 16 Dec → Wed, 17 Dec · 1 night".
+class _StayBox extends StatelessWidget {
+  final String label;
+  final DateTime? checkIn;
+  final DateTime? checkOut;
+  final ValueChanged<BuildContext> onTap;
+  final bool required;
+
+  const _StayBox({
+    required this.label,
+    required this.checkIn,
+    required this.checkOut,
+    required this.onTap,
+    this.required = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final i = checkIn;
+    final o = checkOut;
+    final nights = (i != null && o != null) ? o.difference(i).inDays : 0;
+    final value = i == null
+        ? null
+        : o == null || nights < 1
+        ? '${formatDate(i)} → Check-out'
+        : '${formatDate(i)} → ${formatDate(o)} · $nights night${nights == 1 ? '' : 's'}';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        required
+            ? _RequiredLabel(label)
+            : Text(label, style: AppTheme.fieldLabel(context)),
+        const SizedBox(height: AppTheme.s4),
+        // Builder: the field's own context, so the calendar can open under it.
+        Builder(
+          builder: (field) => GestureDetector(
+            onTap: () => onTap(field),
+            child: NeuPressed(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppTheme.s12,
+                vertical: AppTheme.s4,
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.date_range_rounded,
+                    color: AppTheme.accent,
+                    size: RoomyForm.fs(context, 16) + 2,
+                  ),
+                  const SizedBox(width: AppTheme.s8),
+                  Expanded(
+                    child: Text(
+                      value ?? 'Choose check-in and check-out',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                        color: value == null
+                            ? AppTheme.muted
+                            : AppTheme.heading,
+                        fontSize: RoomyForm.on(context) ? 15.5 : null,
+                      ),
                     ),
                   ),
                 ],
@@ -4458,6 +4515,91 @@ class _RoomChoiceTile extends StatelessWidget {
 /// date pickers and its own room dropdown (scoped to rooms free over those
 /// dates); in the same-dates path the room was already chosen via
 /// [_RoomChooser], so only the room's own beds/extras/rate show.
+/// Header shared by every room card: title, category, "n of N" and any
+/// actions, ruled off from the fields below so each card reads the same.
+class _RoomCardHead extends StatelessWidget {
+  final String title;
+  final String? subtitle;
+  final String count;
+  final List<Widget> trailing;
+
+  const _RoomCardHead({
+    required this.title,
+    required this.count,
+    this.subtitle,
+    this.trailing = const [],
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppTheme.s12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text.rich(
+                  TextSpan(
+                    text: title,
+                    style: const TextStyle(
+                      color: AppTheme.heading,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 15,
+                    ),
+                    children: [
+                      if (subtitle != null)
+                        TextSpan(
+                          text: '   $subtitle',
+                          style: TextStyle(
+                            color: AppTheme.muted,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                    ],
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              // Extra actions (a status chip) sit before the count; the last
+              // one takes a fixed slot so the count lines up on every card.
+              if (trailing.length > 1) ...trailing.take(trailing.length - 1),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                margin: const EdgeInsets.only(left: AppTheme.s8),
+                decoration: BoxDecoration(
+                  color: AppTheme.card,
+                  borderRadius: BorderRadius.circular(99),
+                  border: Border.all(color: AppTheme.border2),
+                ),
+                child: Text(
+                  count,
+                  style: TextStyle(
+                    color: AppTheme.muted,
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              const SizedBox(width: AppTheme.s8),
+              SizedBox(
+                width: 28,
+                height: 28,
+                child: trailing.isEmpty ? null : Center(child: trailing.last),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppTheme.s8),
+          Divider(height: 1, color: AppTheme.border2),
+        ],
+      ),
+    );
+  }
+}
+
 class _ExtraRoomCard extends ConsumerWidget {
   final int index;
   final ExtraRoomDraft draft;
@@ -4495,7 +4637,6 @@ class _ExtraRoomCard extends ConsumerWidget {
   Future<void> _pickDate(
     BuildContext context,
     WidgetRef ref, {
-    required bool isCheckIn,
     BuildContext? anchor,
   }) async {
     final now = DateTime.now();
@@ -4503,7 +4644,6 @@ class _ExtraRoomCard extends ConsumerWidget {
     final pastOpen =
         ref.read(authViewModelProvider).me?.lodge.canAddPastBookings ?? false;
     if (draft.status != 'BOOKED' && draft.checkIn != null) {
-      if (isCheckIn) return;
       final checkOut = await _pickDeparture(context, draft.checkIn!, draft.checkOut, anchor);
       if (checkOut == null || !context.mounted) return;
       await ref.read(bookingViewModelProvider.notifier).setExtraRoomDates(index, draft.checkIn!, checkOut);
@@ -4514,7 +4654,6 @@ class _ExtraRoomCard extends ConsumerWidget {
       context: context,
       anchor: anchor,
       stay: true,
-      pickEnd: !isCheckIn && draft.checkIn != null,
       firstDate: pastOpen ? today.subtract(const Duration(days: 365)) : earliestCheckIn(),
       lastDate: today.add(const Duration(days: 365)),
       initialDateRange: DateTimeRange(start: from, end: draft.checkOut ?? from.add(const Duration(days: 1))),
@@ -4542,20 +4681,11 @@ class _ExtraRoomCard extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  room != null
-                      ? 'Room ${room.roomNumber}'
-                      : 'Room ${index + 2}',
-                  style: const TextStyle(
-                    color: AppTheme.heading,
-                    fontWeight: FontWeight.w700,
-                    fontSize: 14,
-                  ),
-                ),
-              ),
+          _RoomCardHead(
+            title: room != null ? 'Room ${room.roomNumber}' : 'Room ${index + 2}',
+            subtitle: room?.categoryName,
+            count: '${index + 2} of ${ref.watch(bookingViewModelProvider).extraRooms.length + 1}',
+            trailing: [
               if (draft.status != 'BOOKED')
                 Padding(
                   padding: const EdgeInsets.only(right: AppTheme.s8),
@@ -4564,6 +4694,7 @@ class _ExtraRoomCard extends ConsumerWidget {
               IconButton(
                 icon: const Icon(Icons.delete_outline, size: 20),
                 color: removable ? AppTheme.danger : AppTheme.muted,
+                tooltip: 'Remove room',
                 onPressed: removable ? () => vm.removeExtraRoom(index) : null,
                 padding: EdgeInsets.zero,
                 constraints: const BoxConstraints(),
@@ -4571,49 +4702,77 @@ class _ExtraRoomCard extends ConsumerWidget {
               ),
             ],
           ),
-          const SizedBox(height: AppTheme.s4),
 
           if (showDatePickers) ...[
-            Row(
-              children: [
-                Expanded(
-                  child: _DateBox(
-                    label: 'Check-in',
-                    value: draft.checkIn,
-                    onTap: (a) =>
-                        _pickDate(context, ref, isCheckIn: true, anchor: a),
+            Builder(builder: (context) {
+              final stay = _StayBox(
+                label: 'Check-in – Check-out',
+                checkIn: draft.checkIn,
+                checkOut: draft.checkOut,
+                onTap: (a) => _pickDate(context, ref, anchor: a),
+              );
+              if (draft.checkIn == null || draft.checkOut == null) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    stay,
+                    const SizedBox(height: AppTheme.s8),
+                    const Text(
+                      'Choose dates to see available rooms.',
+                      style: TextStyle(color: AppTheme.muted, fontSize: 12),
+                    ),
+                  ],
+                );
+              }
+              // Same layout as room 1: dates and room share a row on desktop,
+              // stacked (room under a label) elsewhere.
+              final room = Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const _RequiredLabel('Available rooms'),
+                  const SizedBox(height: AppTheme.s4),
+                  _ExtraRoomPicker(
+                    index: index,
+                    draft: draft,
+                    onRoomsChanged: onRoomsChanged,
                   ),
-                ),
-                const SizedBox(width: AppTheme.s12),
-                Expanded(
-                  child: _DateBox(
-                    label: 'Check-out',
-                    value: draft.checkOut,
-                    onTap: (a) =>
-                        _pickDate(context, ref, isCheckIn: false, anchor: a),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: AppTheme.s8),
-            if (draft.checkIn == null || draft.checkOut == null)
-              const Text(
-                'Choose dates to see available rooms.',
-                style: TextStyle(color: AppTheme.muted, fontSize: 12),
-              )
-            else
-              _ExtraRoomPicker(
-                index: index,
-                draft: draft,
-                onRoomsChanged: onRoomsChanged,
-              ),
+                  // Under the field, like room 1's inline status.
+                  if (draft.room != null && _isCheckInToday(context, ref, draft))
+                    CheckInRoomStatus(
+                      inline: true,
+                      rooms: [
+                        CheckInRoomStatusEntry(
+                          roomId: draft.room!.id,
+                          roomNumber: draft.room!.roomNumber,
+                        ),
+                      ],
+                    ),
+                ],
+              );
+              if (AppTheme.isDesktop(context)) {
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(flex: 2, child: stay),
+                    const SizedBox(width: AppTheme.s12),
+                    Expanded(child: room),
+                  ],
+                );
+              }
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [stay, const SizedBox(height: AppTheme.s8), room],
+              );
+            }),
             const SizedBox(height: AppTheme.s4),
           ],
 
           if (room != null) ...[
             // Commented out for now, not deleted — see _buildRoomFacts.
             // _RoomChips(room: room),
-            if (_isCheckInToday(context, ref, draft))
+            // The status shows under the room field (above) once dates are
+            // chosen; only fall back to a card when there is no date row.
+            if (!showDatePickers && _isCheckInToday(context, ref, draft))
               CheckInRoomStatus(
                 rooms: [
                   CheckInRoomStatusEntry(
@@ -4692,7 +4851,10 @@ class _ExtraRoomPicker extends ConsumerWidget {
           padding: const EdgeInsets.symmetric(horizontal: AppTheme.s12),
           radius: AppTheme.rMedium,
           focused: draft.room != null,
-          child: DropdownButtonHideUnderline(
+          // Same closed-field height as room 1's picker (44 desktop / 56).
+          child: SizedBox(
+           height: AppTheme.isDesktop(context) ? 44 : 56,
+           child: DropdownButtonHideUnderline(
             child: DropdownButton<int>(
               value: draft.room?.id,
               isExpanded: true,
@@ -4773,6 +4935,7 @@ class _ExtraRoomPicker extends ConsumerWidget {
                     .then((_) => onRoomsChanged?.call());
               },
             ),
+           ),
           ),
         );
       },
@@ -5188,11 +5351,18 @@ class _ExtrasLayout extends StatelessWidget {
         ],
       );
     }
-    return Wrap(
-      spacing: AppTheme.s8,
-      runSpacing: AppTheme.s8,
-      children: [for (final c in children) SizedBox(width: 200, child: c)],
-    );
+    // Tiles share the row evenly: as many 200px-minimum columns as fit, each
+    // stretched so the last tile ends flush with the edge.
+    return LayoutBuilder(builder: (context, box) {
+      const gap = AppTheme.s8;
+      final cols = ((box.maxWidth + gap) / (200 + gap)).floor().clamp(1, 6);
+      final w = (box.maxWidth - gap * (cols - 1)) / cols;
+      return Wrap(
+        spacing: gap,
+        runSpacing: gap,
+        children: [for (final c in children) SizedBox(width: w, child: c)],
+      );
+    });
   }
 }
 
@@ -5383,13 +5553,21 @@ class _PartyCounts extends StatelessWidget {
         children: [
           Icon(icon, size: 18, color: AppTheme.accent),
           const SizedBox(width: AppTheme.s8),
+          // One line always: FittedBox shrinks the label instead of letting
+          // "Adults"/"Children" break across lines in a narrow window.
           Expanded(
-            child: Text(
-              label,
-              style: const TextStyle(
-                color: AppTheme.heading,
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(
+                label,
+                maxLines: 1,
+                softWrap: false,
+                style: const TextStyle(
+                  color: AppTheme.heading,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
           ),
@@ -5463,7 +5641,7 @@ class _PartyCounts extends StatelessWidget {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  'Including the primary guest · $split',
+                  'Total Guests : $total · $split',
                   style: const TextStyle(color: AppTheme.muted, fontSize: 12),
                 ),
               ],
@@ -5524,7 +5702,7 @@ class _PartyCounts extends StatelessWidget {
                   vertical: AppTheme.s4,
                 ),
                 // Medium: the two counters side by side under the head count.
-                child: constraints.maxWidth >= 460
+                child: constraints.maxWidth >= 520
                     ? Row(
                         children: [
                           Expanded(child: adultsRow),
@@ -5947,15 +6125,6 @@ class _QuoteCard extends ConsumerWidget {
                 ],
               ),
             ),
-          const SizedBox(height: AppTheme.s4),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: Text(
-              'Every figure is the server’s. GST is worked out on the bill, '
-              'night by night, when it is issued.',
-              style: const TextStyle(color: AppTheme.muted, fontSize: 11),
-            ),
-          ),
         ],
       ),
     );
@@ -6182,9 +6351,10 @@ class _GuestSuggestions extends StatelessWidget {
 
 // ── The rest of the party ───────────────────────────────────────────────────
 
-/// Width of a guest card at which the fields (needing 900) and the delete
-/// button beside them (48) all fit on one row.
-const _kGuestRowWide = 948.0;
+/// Width of a guest card at which its [leading] fields plus the ID trio and
+/// the delete button beside them (48) all fit on one row. More leading fields
+/// (an address) need more room, so the single row starts later.
+double _guestRowWide(int leading) => idProofOneLineWidth(leading) + 48;
 
 const _kPartyTagWidth = 104.0;
 
@@ -6194,16 +6364,32 @@ class _PartyRow extends StatelessWidget {
   final Widget tag;
   final Widget child;
 
-  const _PartyRow({required this.tag, required this.child});
+  /// Ends the tag line when the tag stacks above the fields (a guest's
+  /// delete button) — beside the fields there is a column for it instead.
+  final Widget? trailing;
+
+  /// How many fields lead the ID trio on the row: sets when the tag may sit
+  /// beside them rather than above.
+  final int leading;
+
+  const _PartyRow({
+    required this.tag,
+    required this.child,
+    this.trailing,
+    this.leading = 3,
+  });
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
-      if (box.maxWidth < _kGuestRowWide + _kPartyTagWidth + AppTheme.s8) {
+      if (box.maxWidth < _guestRowWide(leading) + _kPartyTagWidth + AppTheme.s8) {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            tag,
+            if (trailing == null)
+              tag
+            else
+              Row(children: [tag, const Spacer(), trailing!]),
             const SizedBox(height: AppTheme.s8),
             child,
           ],
@@ -6295,11 +6481,14 @@ class _PartyTag extends StatelessWidget {
 class _GuestDeleteButton extends StatelessWidget {
   final VoidCallback onPressed;
 
-  const _GuestDeleteButton({required this.onPressed});
+  /// Gap above, to sit level with the field boxes under their labels.
+  final double top;
+
+  const _GuestDeleteButton({required this.onPressed, this.top = 24});
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(top: 24),
+    padding: EdgeInsets.only(top: top),
     child: IconButton(
       icon: const Icon(Icons.delete_outline, size: 20),
       color: AppTheme.danger,
@@ -6351,9 +6540,11 @@ class _GuestCardState extends ConsumerState<_GuestCard> {
   late final _name = TextEditingController(text: widget.guest.name);
   late final _phone = TextEditingController(text: widget.guest.phone);
   late final _number = TextEditingController(text: widget.guest.idProofNumber);
+  late final _address = TextEditingController(text: widget.guest.address);
 
   @override
   void dispose() {
+    _address.dispose();
     _name.dispose();
     _phone.dispose();
     _number.dispose();
@@ -6365,7 +6556,7 @@ class _GuestCardState extends ConsumerState<_GuestCard> {
     setState(() {
       _name.text = widget.guest.name = match.name;
       _phone.text = widget.guest.phone = match.phone ?? '';
-      widget.guest.address = match.address ?? '';
+      _address.text = widget.guest.address = match.address ?? '';
       _number.text = widget.guest.idProofNumber = match.idProofNumber ?? '';
       // A type with no number or photo is refused on save.
       widget.guest.idProofType = _number.text.isEmpty
@@ -6382,15 +6573,27 @@ class _GuestCardState extends ConsumerState<_GuestCard> {
     return NeuCard(
       shadow: AppTheme.subtle,
       padding: const EdgeInsets.all(AppTheme.s8),
-      child: _PartyRow(
+      child: LayoutBuilder(
+        builder: (context, outer) {
+        final leading = widget.addressColumn ? 3 : 2;
+        // Same test _PartyRow makes: the tag stacks above the fields.
+        final stacked =
+            outer.maxWidth <
+            _guestRowWide(leading) + _kPartyTagWidth + AppTheme.s8;
+        return _PartyRow(
+        leading: leading,
         tag: widget.onMakePrimary != null
             ? _PartyTag('Make primary', onTap: widget.onMakePrimary)
             : _PartyTag(widget.optionalName ? 'Child' : 'Adult'),
+        // Stacked: the delete button ends the tag line, top right of the card.
+        trailing: stacked
+            ? _GuestDeleteButton(onPressed: widget.onRemove, top: 0)
+            : null,
         child: LayoutBuilder(
         builder: (context, box) {
-          // Wide: the delete button ends the single row of fields. Narrow:
-          // it trails the "Name" label instead, where there is no spare width.
-          final wide = box.maxWidth >= _kGuestRowWide;
+          // Beside the tag the delete button ends the single row of fields;
+          // stacked, it is up on the tag line instead.
+          final wide = !stacked && box.maxWidth >= _guestRowWide(leading);
           final fields = _IdProofFields(
             leading: [
               _GuestSuggestField(
@@ -6410,22 +6613,6 @@ class _GuestCardState extends ConsumerState<_GuestCard> {
                 },
                 forceCapitalizeWords: true,
                 dense: true,
-                // 16px tall so the label row is no taller than its
-                // neighbour's (a 20px icon pushed Name's box lower).
-                labelAction: wide
-                    ? null
-                    : SizedBox(
-                        height: 16,
-                        width: 20,
-                        child: IconButton(
-                          icon: const Icon(Icons.delete_outline, size: 16),
-                          color: AppTheme.danger,
-                          tooltip: 'Remove guest',
-                          onPressed: widget.onRemove,
-                          padding: EdgeInsets.zero,
-                          constraints: const BoxConstraints(),
-                        ),
-                      ),
                 ),
               ),
               _GuestSuggestField(
@@ -6445,7 +6632,14 @@ class _GuestCardState extends ConsumerState<_GuestCard> {
                   dense: true,
                 ),
               ),
-              if (widget.addressColumn && wide) const SizedBox.shrink(),
+              if (widget.addressColumn)
+                NeuField(
+                  controller: _address,
+                  label: 'Address',
+                  maxLength: 500,
+                  onChanged: (v) => widget.guest.address = v,
+                  dense: true,
+                ),
             ],
             type: widget.guest.idProofType,
             number: _number,
@@ -6493,6 +6687,8 @@ class _GuestCardState extends ConsumerState<_GuestCard> {
           );
         },
         ),
+        );
+        },
       ),
     );
   }
@@ -6771,10 +6967,6 @@ class _AdvanceCard extends StatelessWidget {
   final VoidCallback? onAmountEdited;
   final String? errorText;
 
-  /// The web form's own note once the rows already add up to the stay
-  /// total — shown instead of the error, never alongside it.
-  final String? hintText;
-
   final bool canAdd;
 
   const _AdvanceCard({
@@ -6785,7 +6977,6 @@ class _AdvanceCard extends StatelessWidget {
     required this.onChanged,
     this.onAmountEdited,
     this.errorText,
-    this.hintText,
   });
 
   @override
@@ -6815,14 +7006,6 @@ class _AdvanceCard extends StatelessWidget {
               child: Text(
                 errorText!,
                 style: const TextStyle(color: AppTheme.danger, fontSize: 12),
-              ),
-            )
-          else if (hintText != null)
-            Padding(
-              padding: const EdgeInsets.only(bottom: AppTheme.s4),
-              child: Text(
-                hintText!,
-                style: const TextStyle(color: AppTheme.vacant, fontSize: 12),
               ),
             ),
           if (canAdd && lines.length < 5)

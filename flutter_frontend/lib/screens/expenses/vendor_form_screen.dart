@@ -18,6 +18,37 @@ Future<void> showVendorFormScreen(BuildContext context, {Vendor? vendor}) {
   );
 }
 
+/// Asks, then deletes a vendor, from whichever screen offers it. True once gone.
+Future<bool> deleteVendorFlow(BuildContext context, WidgetRef ref, Vendor vendor, {bool fromAssets = false}) async {
+  final sure = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text('Delete ${vendor.name}?'),
+      content: Text(fromAssets
+          ? "Assets, work orders and coverage already linked to them keep the vendor's name."
+          : "Expenses already logged against them keep the vendor's name."),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+        TextButton(
+          onPressed: () => Navigator.pop(ctx, true),
+          style: TextButton.styleFrom(foregroundColor: AppTheme.danger),
+          child: const Text('Delete vendor'),
+        ),
+      ],
+    ),
+  );
+  if (sure != true || !context.mounted) return false;
+  final messenger = ScaffoldMessenger.of(context);
+  final ok = fromAssets
+      ? await ref.read(assetsViewModelProvider.notifier).deleteVendor(vendor.id)
+      : await ref.read(expensesViewModelProvider.notifier).deleteVendor(vendor.id);
+  if (!ok) {
+    final error = fromAssets ? ref.read(assetsViewModelProvider).error : ref.read(expensesViewModelProvider).error;
+    messenger.showSnackBar(SnackBar(content: Text(error ?? 'Could not delete that vendor.')));
+  }
+  return ok;
+}
+
 class VendorFormScreen extends ConsumerStatefulWidget {
   final Vendor? vendor;
   const VendorFormScreen({super.key, this.vendor});
@@ -32,6 +63,7 @@ class _VendorFormScreenState extends ConsumerState<VendorFormScreen> {
   late final _name = TextEditingController(text: widget.vendor?.name ?? '');
   late final _contact = TextEditingController(text: widget.vendor?.contactPerson ?? '');
   late final _phone = TextEditingController(text: widget.vendor?.phone ?? '');
+  late final _altPhone = TextEditingController(text: widget.vendor?.altPhone ?? '');
   late final _email = TextEditingController(text: widget.vendor?.email ?? '');
   late final _specialty = TextEditingController(text: widget.vendor?.specialty ?? '');
   late final _notes = TextEditingController(text: widget.vendor?.notes ?? '');
@@ -55,6 +87,7 @@ class _VendorFormScreenState extends ConsumerState<VendorFormScreen> {
     _name.dispose();
     _contact.dispose();
     _phone.dispose();
+    _altPhone.dispose();
     _email.dispose();
     _specialty.dispose();
     _notes.dispose();
@@ -77,6 +110,7 @@ class _VendorFormScreenState extends ConsumerState<VendorFormScreen> {
       'name': _name.text.trim(),
       'contactPerson': _contact.text.trim(),
       'phone': _phone.text.trim(),
+      'altPhone': _altPhone.text.trim(),
       'email': _email.text.trim(),
       'specialty': _specialty.text.trim(),
       'notes': _notes.text.trim(),
@@ -103,6 +137,10 @@ class _VendorFormScreenState extends ConsumerState<VendorFormScreen> {
     }
   }
 
+  Future<void> _delete() async {
+    if (await deleteVendorFlow(context, ref, widget.vendor!) && mounted) Navigator.pop(context);
+  }
+
   @override
   Widget build(BuildContext context) {
     final submitting = ref.watch(expensesViewModelProvider).submitting;
@@ -113,6 +151,14 @@ class _VendorFormScreenState extends ConsumerState<VendorFormScreen> {
           overflow: TextOverflow.ellipsis,
           maxLines: 1,
         ),
+        actions: [
+          if (_isEdit)
+            IconButton(
+              tooltip: 'Delete vendor',
+              icon: const Icon(Icons.delete_outline, color: AppTheme.danger),
+              onPressed: submitting ? null : _delete,
+            ),
+        ],
       ),
       body: SafeArea(
         child: Align(
@@ -161,6 +207,8 @@ class _VendorFormScreenState extends ConsumerState<VendorFormScreen> {
                         focusNode: _phoneFocus,
                         onChanged: (_) => setState(() {}),
                       ),
+                      const SizedBox(height: AppTheme.s8),
+                      NeuField(dense: true, controller: _altPhone, label: 'Alternate phone', keyboardType: TextInputType.phone),
                       const SizedBox(height: AppTheme.s8),
                       NeuField(dense: true, controller: _email, label: 'Email', keyboardType: TextInputType.emailAddress),
 

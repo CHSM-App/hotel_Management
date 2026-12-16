@@ -37,7 +37,7 @@ class ReportLinks extends InheritedWidget {
   /// The sidebar's own name for a section, with its group where that helps.
   static String title(String key) {
     for (final f in kFeatures) {
-      if (f.key == key) return f.group == 'Accounts' ? 'Accounts · ${f.title}' : f.title;
+      if (f.key == key) return f.group == 'Accounting Ledgers' ? 'Accounting Ledgers · ${f.title}' : f.title;
     }
     return key;
   }

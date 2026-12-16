@@ -36,7 +36,10 @@ export function presetRange(name, now = new Date()) {
       };
     case 'This month':
     default:
-      return { from: isoDate(new Date(today.getFullYear(), today.getMonth(), 1)), to: isoDate(today) };
+      return {
+        from: isoDate(new Date(today.getFullYear(), today.getMonth(), 1)),
+        to: isoDate(new Date(today.getFullYear(), today.getMonth() + 1, 0)),
+      };
   }
 }
 

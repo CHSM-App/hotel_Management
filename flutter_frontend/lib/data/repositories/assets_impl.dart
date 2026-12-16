@@ -27,6 +27,9 @@ class AssetsImpl implements AssetsRepository {
   Future<void> createVendor(Map<String, dynamic> body) => api.createAssetVendor(body);
 
   @override
+  Future<void> deleteVendor(int id) => api.deleteAssetVendor(id);
+
+  @override
   Future<void> updateVendor(int id, Map<String, dynamic> body) => api.updateAssetVendor(id, body);
 
   @override

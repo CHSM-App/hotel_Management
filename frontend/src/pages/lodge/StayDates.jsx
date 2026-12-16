@@ -1,5 +1,6 @@
-// Check-in and check-out as two fields sharing one calendar: the first day
-// tapped is the arrival, the second the departure. Two months side by side, one on a phone.
+// Check-in and check-out as one field over one calendar: the first day tapped
+// is the arrival, the second the departure, and the stay is drawn as the
+// pointer moves. Two months side by side, one on a phone.
 // Dates are 'YYYY-MM-DD' strings throughout, so they compare as text.
 import { useEffect, useRef, useState } from 'react';
 import Req from '../../components/RequiredMark';
@@ -14,6 +15,13 @@ const shiftMonth = (month, by) => {
 };
 const show = (iso) =>
   iso ? at(iso).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '';
+// 'Tue, 16 Dec' — the year only when it is not this one.
+const brief = (iso) => {
+  if (!iso) return '';
+  const y = at(iso).getUTCFullYear() !== new Date().getFullYear();
+  return at(iso).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', ...(y && { year: 'numeric' }), timeZone: 'UTC' });
+};
+const nightsBetween = (a, b) => Math.round((at(b) - at(a)) / 864e5);
 const today = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 
 export default function StayDates({
@@ -38,6 +46,8 @@ export default function StayDates({
   outAfter,
   inError,
   outError,
+  // Another field sharing the row (the room), in the column beside the dates.
+  aside,
   onChange,
 }) {
   const [open, setOpen] = useState(null); // 'in' | 'out'
@@ -47,6 +57,7 @@ export default function StayDates({
   const [fresh, setFresh] = useState(false);
   const root = useRef(null);
   const pop = useRef(null);
+  const boxRef = useRef(null);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -56,11 +67,12 @@ export default function StayDates({
     return () => document.removeEventListener('pointerdown', away);
   }, [open]);
 
-  const openAt = (which) => {
+  // With the arrival fixed (the guest is in), only the departure is asked for.
+  const openAt = () => {
     setHover('');
     setFresh(false);
     setMonth((checkIn || today()).slice(0, 7));
-    setOpen(which);
+    setOpen(lockIn ? 'out' : 'in');
   };
 
   const earliestOut = outMin || (checkIn ? shift(checkIn, 1) : '');
@@ -71,17 +83,24 @@ export default function StayDates({
     return Boolean((min && day < min) || (max && day >= max));
   };
 
-  // While the departure is being chosen, the stay follows the pointer. After a
-  // fresh arrival nothing is drawn until then; otherwise the departure on file.
+  // What tapping `day` as an arrival would give as a departure.
+  const departureFor = (day) => {
+    const nights = keepLength && checkIn && checkOut > checkIn ? nightsBetween(checkIn, checkOut) : 1;
+    const out = checkOut > day ? checkOut : shift(day, nights);
+    return max && out > max ? max : out;
+  };
+
+  // Nothing follows the pointer until an arrival has been tapped: then, with
+  // the departure being chosen, hovering a later day shows the stay ending
+  // there. Before that the calendar only shows the stay on file. After a fresh
+  // arrival nothing is drawn past it until a departure is hovered.
+  const start = checkIn;
   const end = open !== 'out' ? checkOut : checkIn && hover > checkIn ? hover : fresh ? '' : checkOut;
 
   const pick = (day) => {
     setHover('');
     if (!lockIn && (open === 'in' || !checkIn || day <= checkIn)) {
-      const nights = keepLength && checkIn && checkOut > checkIn ? Math.round((at(checkOut) - at(checkIn)) / 864e5) : 1;
-      let out = checkOut > day ? checkOut : shift(day, nights);
-      if (max && out > max) out = max;
-      onChange(day, out);
+      onChange(day, departureFor(day));
       setFresh(true);
       setOpen('out');
     } else {
@@ -90,36 +109,9 @@ export default function StayDates({
     }
   };
 
-  const box = (which, id, label, value, off, invalid, after, error) => (
-    <div className="field">
-      <label htmlFor={id}>
-        {label}
-        {required && <Req />}
-      </label>
-      <div className="booking-form__date-time">
-        <input
-          id={id}
-          className={`stay-dates__box${open === which ? ' is-open' : ''}`}
-          readOnly
-          value={show(value)}
-          placeholder="Choose a date"
-          disabled={off}
-          aria-invalid={invalid}
-          aria-haspopup="dialog"
-          aria-expanded={open === which}
-          onClick={() => openAt(which)}
-          onKeyDown={(e) => {
-            if (e.key !== 'Enter' && e.key !== ' ') return;
-            e.preventDefault();
-            e.stopPropagation();
-            openAt(which);
-          }}
-        />
-        {after}
-      </div>
-      {error}
-    </div>
-  );
+  const summary = checkIn
+    ? `${brief(checkIn)} → ${checkOut > checkIn ? `${brief(checkOut)} · ${nightsBetween(checkIn, checkOut)} night${nightsBetween(checkIn, checkOut) === 1 ? '' : 's'}` : 'Check-out'}`
+    : '';
 
   const grid = (m) => {
     const first = at(`${m}-01`);
@@ -136,10 +128,10 @@ export default function StayDates({
           {Array.from({ length: count }, (_, i) => {
             const day = `${m}-${String(i + 1).padStart(2, '0')}`;
             const cls = [
-              day === checkIn && 'is-start',
-              day === checkIn && !(end > checkIn) && 'is-alone',
+              day === start && 'is-start',
+              day === start && !(end > start) && 'is-alone',
               day === end && 'is-end',
-              checkIn && day > checkIn && day < end && 'is-between',
+              start && day > start && day < end && 'is-between',
               day === today() && 'is-today',
             ].filter(Boolean).join(' ');
             return (
@@ -172,8 +164,55 @@ export default function StayDates({
         setOpen(null);
       }}
     >
-      {box('in', ids[0], 'Check-in', checkIn, disabled || lockIn, invalidIn, inAfter, inError)}
-      {box('out', ids[1], 'Check-out', checkOut, disabled, invalidOut, outAfter, outError)}
+      <div className="field">
+        <div className="booking-form__date-time">
+          <div className="field stay-dates__col">
+            <label htmlFor={ids[0]}>
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M8 3v4M16 3v4M4 9h16M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z" />
+              </svg>{' '}
+              Check-in &ndash; Check-out
+              {required && <Req />}
+            </label>
+            <input
+              id={ids[0]}
+              ref={boxRef}
+              className={`stay-dates__box${open ? ' is-open' : ''}`}
+              readOnly
+              value={summary}
+              placeholder="Choose check-in and check-out"
+              disabled={disabled}
+              aria-invalid={invalidIn || invalidOut}
+              aria-haspopup="dialog"
+              aria-expanded={Boolean(open)}
+              onClick={openAt}
+              onKeyDown={(e) => {
+                if (e.key !== 'Enter' && e.key !== ' ') return;
+                e.preventDefault();
+                e.stopPropagation();
+                openAt();
+              }}
+            />
+          </div>
+          {inAfter && (
+            <div className="field stay-dates__col stay-dates__col--time">
+              <label htmlFor={inAfter.props.id}>Check-in time</label>
+              {inAfter}
+            </div>
+          )}
+          {outAfter && (
+            <div className="field stay-dates__col stay-dates__col--time">
+              <label htmlFor={outAfter.props.id}>Check-out time</label>
+              {outAfter}
+            </div>
+          )}
+        </div>
+        {/* The check-out id still resolves, so a message about it focuses the field. */}
+        <span id={ids[1]} tabIndex={-1} className="stay-dates__sentinel" onFocus={() => boxRef.current?.focus()} />
+        {inError}
+        {outError}
+      </div>
+      {aside}
       {open && (
         <div
           className="stay-dates__pop"
@@ -202,7 +241,8 @@ export default function StayDates({
           </button>
           {grid(month)}
           {grid(shiftMonth(month, 1))}
-          <p className="stay-dates__hint">{open === 'in' && !lockIn ? 'Choose the check-in date' : 'Choose the check-out date'}</p>
+          <p className="stay-dates__hint">{open === 'in' && !lockIn ? 'Choose the check-in date' : 'Choose the check-out date'}
+            {start && end > start && ` · ${nightsBetween(start, end)} night${nightsBetween(start, end) === 1 ? '' : 's'}`}</p>
         </div>
       )}
     </div>

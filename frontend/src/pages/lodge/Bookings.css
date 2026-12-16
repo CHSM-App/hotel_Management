@@ -183,6 +183,12 @@
   margin-bottom: 6px;
 }
 
+/* One control height for the form: the ID document buttons and the guest tag
+   read it, so they sit level with the text boxes beside them. */
+.booking-form {
+  --ctl-h: 40px;
+}
+
 .booking-form .field input,
 .booking-form .field select,
 .booking-form .bookings-panel__vehicle-row input,
@@ -1185,6 +1191,10 @@
 
   /* Density comes back off on a phone — 38px controls are a fine mouse
      target but a poor thumb one, and the width saved is width nobody has. */
+  .booking-form {
+    --ctl-h: 44px;
+  }
+
   .booking-form .field input,
   .booking-form .field select,
   .booking-form .bookings-panel__vehicle-row input,
@@ -3248,7 +3258,7 @@ button.on-file:hover { background: color-mix(in srgb, var(--color-success, #1a7f
 .party-tag-cell {
   display: flex;
   align-items: center;
-  min-height: 38px;
+  min-height: var(--ctl-h, 38px);
 }
 
 .party-tag {
@@ -3578,4 +3588,608 @@ button.on-file:hover { background: color-mix(in srgb, var(--color-success, #1a7f
 .booking-form .formc-section .formc-group .field input,
 .booking-form .formc-section .formc-group .field select {
   background: var(--surface, #fff);
+}
+
+/* ── Stay & room, compact ────────────────────────────────────────────────────
+   One tight card: dates and room on a row, then a single slim strip for the
+   housekeeping status, the room facts and the extras. Everything that can turn
+   up later (past-booking times, banners, bed picker, errors, a second room) is
+   a full-width block or a wrapping item, so showing one never squeezes the
+   fields beside it. */
+.booking-form .booking-form__extra-room {
+  gap: 8px;
+  margin: 6px 0;
+  padding: 10px 12px;
+}
+.booking-form .booking-form__extra-room-head strong { font-size: 13.5px; }
+
+/* Past-booking times drop under the date box rather than squeezing it. */
+.booking-form__date-time { flex-wrap: wrap; }
+.booking-form__date-time > input[type='date'],
+.booking-form__date-time > input.stay-dates__box { flex: 1 1 220px; }
+.booking-form__date-time > input[type='time'] { flex: 1 1 110px; max-width: 150px; }
+
+/* Housekeeping status: one line, not a card with a title above a row. */
+.booking-form .hk-ci {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 12px;
+  margin: 0 0 8px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  box-shadow: none;
+}
+.booking-form .hk-ci .hk-ci__title { margin: 0; font-size: 11px; }
+.booking-form .hk-ci .hk-ci__row { display: inline-flex; align-items: center; gap: 8px; margin: 0; }
+
+/* Room facts: smaller chips, hugging the row above. */
+.booking-form .booking-form__room-meta { margin: 0 0 8px; }
+.booking-form .booking-form__chips { gap: 4px; }
+.booking-form .booking-form__chip { padding: 2px 8px; font-size: 11px; box-shadow: none; border-color: var(--border); }
+.booking-form .booking-form__chip--rate { border-color: var(--brand); }
+
+/* Extras: a small caption and slim toggles that wrap. */
+.booking-form .field:has(> .checkbox-grid--fit) > label {
+  margin-bottom: 4px;
+  font-size: 11.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+.booking-form .checkbox-grid--fit { gap: 6px; }
+.booking-form .checkbox-grid--fit .checkbox-chip {
+  min-height: 32px;
+  padding: 4px 10px;
+  font-size: 12.5px;
+  border-radius: 8px;
+}
+.booking-form .checkbox-grid--fit .checkbox-chip input { width: 15px; height: 15px; }
+
+/* The date and room fields keep a steady rhythm whether or not the row grew a
+   message or time box under it. */
+.booking-form .stay-dates { margin-bottom: 8px; row-gap: 8px; }
+
+/* ── Room card (layout of the Stay & room step) ──────────────────────────────
+   A header with the room's icon, name and housekeeping badge that folds the
+   card away; under it the dates and room, the facts as one strip, the extras. */
+.booking-form .room-card {
+  margin: 6px 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: var(--shadow-raised);
+}
+.booking-form .room-card__head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  cursor: pointer;
+  list-style: none;
+  border-radius: 14px;
+}
+.booking-form .room-card__head::-webkit-details-marker { display: none; }
+.booking-form .room-card__head strong { font-size: 15px; color: var(--ink); }
+.booking-form .room-card__icon {
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--brand);
+  color: #fff;
+}
+/* The status badge hangs off the name behind a hairline. */
+.booking-form .room-card__head .hk-status {
+  margin-left: 2px;
+  padding-left: 12px;
+  border-left: 1px solid var(--border);
+}
+.booking-form .room-card__chev {
+  margin-left: auto;
+  width: 9px;
+  height: 9px;
+  border-right: 2px solid var(--text-muted);
+  border-bottom: 2px solid var(--text-muted);
+  transform: rotate(-135deg) translate(-2px, -2px);
+  transition: transform 160ms ease;
+}
+.booking-form .room-card:not([open]) .room-card__chev { transform: rotate(45deg); }
+.booking-form .room-card__body { padding: 2px 14px 12px; }
+
+/* Labels carry a small icon; the date box carries a calendar at its end. */
+.booking-form .stay-dates .field > label,
+.booking-form .room-card__body .field > label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.booking-form .stay-dates .field > label svg,
+.booking-form .room-card__body .field > label svg { color: var(--brand); flex: none; }
+.booking-form input.stay-dates__box {
+  padding-right: 38px;
+  background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='%235b6670' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 3v4M16 3v4M4 9h16M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z'/%3E%3C/svg%3E") !important;
+  background-repeat: no-repeat !important;
+  background-position: right 12px center !important;
+}
+
+/* Room facts as one rounded strip, rate first. */
+.booking-form .room-card .booking-form__room-meta {
+  margin: 2px 0 10px;
+  padding: 6px 8px;
+  border-radius: 999px;
+  background: var(--brand-wash, var(--paper));
+}
+.booking-form .room-card .booking-form__chips { gap: 0; align-items: center; }
+.booking-form .room-card .booking-form__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 12px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  font-size: 12px;
+  font-weight: 600;
+}
+.booking-form .room-card .booking-form__chip + .booking-form__chip { border-left: 1px solid var(--border); }
+.booking-form .room-card .booking-form__chip svg { color: var(--brand); }
+.booking-form .room-card .booking-form__chip--rate {
+  background: var(--brand);
+  color: #fff;
+  border-radius: 999px;
+  margin-right: 8px;
+}
+.booking-form .room-card .booking-form__chip--rate + .booking-form__chip { border-left: 0; }
+.booking-form .room-card__body .field > label svg { vertical-align: -2px; }
+
+/* "Add another room": full width and dashed, like an empty slot. */
+.booking-form .booking-form__rooms-bar { margin-top: 4px; }
+.booking-form .booking-form__rooms-bar .bookings-panel__add-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  padding: 9px 12px;
+  border: 1.5px dashed var(--brand);
+  border-radius: 10px;
+  background: var(--brand-wash, transparent);
+  color: var(--brand);
+  font-weight: 700;
+  box-shadow: none;
+}
+
+@media (max-width: 640px) {
+  .booking-form .room-card .booking-form__room-meta { border-radius: 14px; }
+  .booking-form .room-card .booking-form__chip + .booking-form__chip { border-left: 0; }
+}
+
+/* The housekeeping tones are only defined inside .hk-board, which the header
+   badge is not in — so it came out as plain grey text. Same tones, as a pill. */
+.booking-form .room-card__head .hk-status {
+  margin-left: 4px;
+  padding: 3px 11px;
+  border-left: 0;
+  border-radius: 999px;
+  font-size: 12px;
+  color: var(--hk-tone);
+  background: var(--hk-tint);
+}
+.booking-form .room-card__head .hk-status::before { width: 6px; height: 6px; }
+.booking-form .room-card__head .hk-status--dirty { --hk-tone: var(--accent-ink); --hk-tint: color-mix(in srgb, var(--accent) 16%, var(--surface)); }
+.booking-form .room-card__head .hk-status--cleaning { --hk-tone: var(--brand-ink); --hk-tint: var(--brand-wash); }
+.booking-form .room-card__head .hk-status--ready { --hk-tone: var(--success); --hk-tint: var(--success-bg); }
+.booking-form .room-card__head .hk-status--occupied { --hk-tone: var(--text); --hk-tint: var(--neu-sunken); }
+.booking-form .room-card__head .hk-status--ooo { --hk-tone: var(--danger); --hk-tint: var(--danger-bg); }
+
+.booking-form .room-card__sub { font-size: 12.5px; font-weight: 500; color: var(--text-muted); }
+.booking-form .room-card__count {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--brand-wash);
+  color: var(--brand-ink);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+/* The rooms added after the first wear the same card; its header also carries
+   a state label and a Remove button. */
+.booking-form .room-card__state {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--neu-sunken, var(--paper));
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: capitalize;
+}
+.booking-form .room-card__remove {
+  margin-left: auto;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--danger);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.booking-form .room-card__remove:disabled { color: var(--text-muted); cursor: not-allowed; opacity: 0.6; }
+.booking-form .room-card__remove + .room-card__chev { margin-left: 4px; }
+.booking-form .room-card + .room-card { margin-top: 10px; }
+
+/* Room facts as separate chips (rate filled, the rest outlined), not one strip. */
+.booking-form .room-card .booking-form__room-meta {
+  margin: 2px 0 10px;
+  padding: 0;
+  border-radius: 0;
+  background: none;
+}
+.booking-form .room-card .booking-form__chips { gap: 6px; flex-wrap: wrap; }
+.booking-form .room-card .booking-form__chip,
+.booking-form .room-card .booking-form__chip + .booking-form__chip {
+  padding: 4px 11px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--brand-wash, var(--surface));
+  color: var(--brand-ink, var(--text));
+}
+.booking-form .room-card .booking-form__chip--rate,
+.booking-form .room-card .booking-form__chip--rate + .booking-form__chip {
+  margin-right: 0;
+}
+.booking-form .room-card .booking-form__chip--rate {
+  border-color: var(--brand);
+  background: var(--brand);
+  color: #fff;
+}
+
+/* ── Simpler, quieter room cards ─────────────────────────────────────────────
+   One idea per card: who (header), when and where (one row), what it has
+   (chips), what to add (extras). Less border, less height. */
+.booking-form .room-card { margin: 8px 0; border-radius: 12px; box-shadow: none; }
+.booking-form .room-card__head { padding: 8px 12px; gap: 8px; }
+.booking-form .room-card__icon { width: 30px; height: 30px; }
+.booking-form .room-card__icon svg { width: 17px; height: 17px; }
+.booking-form .room-card__head strong { font-size: 14.5px; }
+.booking-form .room-card__body { padding: 0 12px 10px; }
+
+/* Rate, bathroom and sleeps: small, quiet chips; the rate stays the one filled. */
+.booking-form .room-card .booking-form__room-meta { margin: 0 0 6px; }
+.booking-form .room-card .booking-form__chip,
+.booking-form .room-card .booking-form__chip + .booking-form__chip {
+  padding: 2px 9px;
+  font-size: 11.5px;
+  font-weight: 600;
+  background: transparent;
+  border-color: var(--border);
+  color: var(--text);
+}
+.booking-form .room-card .booking-form__chip--rate { background: var(--brand); border-color: var(--brand); color: #fff; }
+
+/* Extras: one slim row of toggles, a little lighter than the form's other controls. */
+.booking-form .room-card .checkbox-grid--fit { gap: 5px; }
+.booking-form .room-card .checkbox-grid--fit .checkbox-chip {
+  min-height: 28px;
+  padding: 2px 9px;
+  gap: 6px;
+  font-size: 12px;
+  background: transparent;
+}
+.booking-form .room-card .checkbox-grid--fit .checkbox-chip:has(input:checked) { background: var(--brand-wash); border-color: var(--brand); }
+.booking-form .room-card__body .field { margin-bottom: 6px; }
+
+/* ── Room cards: plain and readable ──────────────────────────────────────────
+   No boxes inside the box. The header says which room; one row says when and
+   where; one line of plain text says what the room has; extras are ordinary
+   tick boxes. Icons are dropped from labels and facts — they added noise, not
+   meaning. Last in the sheet so it wins over the earlier room-card rules. */
+.booking-form .room-card { border: 1px solid var(--border); background: var(--surface); }
+.booking-form .room-card__head { padding: 12px 16px 6px; gap: 10px; }
+.booking-form .room-card__head strong { font-size: 16px; color: var(--ink); }
+.booking-form .room-card__sub { font-size: 13.5px; color: var(--text-muted); }
+.booking-form .room-card__count {
+  padding: 0;
+  background: none;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+.booking-form .room-card__head .hk-status { font-size: 12.5px; padding: 3px 10px; }
+.booking-form .room-card__remove { border: 0; padding: 4px 6px; font-size: 13px; font-weight: 600; }
+.booking-form .room-card__body { padding: 6px 16px 14px; }
+
+/* Labels: plain, a touch larger; no icons. */
+.booking-form .room-card__body .field > label,
+.booking-form .stay-dates .field > label {
+  margin-bottom: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.booking-form .room-card__body .field > label svg,
+.booking-form .stay-dates .field > label svg { display: none; }
+.booking-form .room-card .stay-dates { row-gap: 12px; column-gap: 16px; margin-bottom: 12px; }
+.booking-form .room-card input,
+.booking-form .room-card select { font-size: 14px; }
+
+/* What the room has: one line of text, the rate in bold. */
+.booking-form .room-card .booking-form__room-meta { margin: 0 0 14px; }
+.booking-form .room-card .booking-form__chips { gap: 0 10px; align-items: baseline; }
+.booking-form .room-card .booking-form__chip,
+.booking-form .room-card .booking-form__chip + .booking-form__chip {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--text);
+}
+.booking-form .room-card .booking-form__chip svg { display: none; }
+.booking-form .room-card .booking-form__chip + .booking-form__chip::before {
+  content: '·';
+  margin-right: 10px;
+  color: var(--text-muted);
+}
+.booking-form .room-card .booking-form__chip--rate,
+.booking-form .room-card .booking-form__chip--rate + .booking-form__chip {
+  border: 0;
+  background: none;
+}
+.booking-form .room-card .booking-form__chip--rate { color: var(--ink); font-weight: 700; font-size: 14.5px; }
+.booking-form .room-card .booking-form__chip--rate + .booking-form__chip::before { content: '·'; }
+
+/* Extras: a plain list of tick boxes. */
+.booking-form .room-card .field:has(> .checkbox-grid--fit) > label {
+  font-size: 12px;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+}
+.booking-form .room-card .checkbox-grid--fit { gap: 8px 22px; }
+.booking-form .room-card .checkbox-grid--fit .checkbox-chip,
+.booking-form .room-card .checkbox-grid--fit .checkbox-chip:has(input:checked) {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  font-size: 13.5px;
+  font-weight: 500;
+}
+.booking-form .room-card .checkbox-grid--fit .checkbox-chip:has(input:checked) { font-weight: 700; color: var(--brand-ink); }
+.booking-form .room-card .checkbox-grid--fit .checkbox-chip input { width: 17px; height: 17px; }
+
+/* ── Room card: final, tokenised pass ────────────────────────────────────────
+   One spacing scale (4 / 8 / 12 / 16) and one type scale (12 caption, 13 label,
+   14 body, 16 title) for every part of the card. Sections are told apart by a
+   header band and hairlines, not by boxes: header → when & where → what the
+   room has → extras. Appended last, so it wins over the earlier room-card rules. */
+.booking-form .room-card {
+  --rc-pad: 16px;
+  --rc-gap: 16px;
+  --rc-radius: 12px;
+  --rc-ctl: 40px;
+  margin: 12px 0;
+  border: 1px solid var(--border);
+  border-radius: var(--rc-radius);
+  background: var(--surface);
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04);
+  overflow: hidden;
+}
+
+/* Header: a tinted band with the identity of the room, status and actions. */
+.booking-form .room-card__head {
+  gap: 12px;
+  min-height: 56px;
+  padding: 12px var(--rc-pad);
+  background: var(--paper);
+  border-radius: 0;
+}
+.booking-form .room-card[open] > .room-card__head { border-bottom: 1px solid var(--border); }
+.booking-form .room-card__icon { width: 32px; height: 32px; }
+.booking-form .room-card__head strong { font-size: 16px; font-weight: 700; line-height: 1.2; }
+.booking-form .room-card__sub { font-size: 13px; }
+.booking-form .room-card__count { font-size: 12px; }
+.booking-form .room-card__head .hk-status { margin-left: 0; font-size: 12px; font-weight: 700; }
+.booking-form .room-card__remove { font-size: 13px; border-radius: 8px; }
+.booking-form .room-card__remove:hover:not(:disabled) { background: var(--danger-bg, rgba(220, 38, 38, 0.08)); }
+
+/* Body: one rhythm between sections. */
+.booking-form .room-card__body {
+  display: grid;
+  gap: var(--rc-gap);
+  padding: var(--rc-pad);
+}
+.booking-form .room-card__body > * { margin: 0; }
+.booking-form .room-card__body .field { margin: 0; }
+
+/* Dates and room: two equal columns, equal control height. */
+.booking-form .room-card .stay-dates { column-gap: var(--rc-gap); row-gap: 12px; margin: 0; }
+.booking-form .room-card__body .field > label,
+.booking-form .room-card .stay-dates .field > label {
+  margin-bottom: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+.booking-form .room-card input,
+.booking-form .room-card select { min-height: var(--rc-ctl); font-size: 14px; }
+
+/* What the room has: a quiet panel with the rate leading. */
+.booking-form .room-card .booking-form__room-meta {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--paper);
+}
+.booking-form .room-card .booking-form__chips { gap: 4px 12px; }
+.booking-form .room-card .booking-form__chip,
+.booking-form .room-card .booking-form__chip + .booking-form__chip { font-size: 13px; line-height: 1.4; color: var(--text); }
+.booking-form .room-card .booking-form__chip--rate { font-size: 14px; }
+.booking-form .room-card .booking-form__chip + .booking-form__chip::before { margin-right: 12px; }
+
+/* Extras: a tidy grid under a hairline, each option a full-height target that
+   lights up when ticked. */
+.booking-form .room-card .field:has(> .checkbox-grid--fit) {
+  padding-top: var(--rc-gap);
+  border-top: 1px solid var(--border);
+}
+.booking-form .room-card .field:has(> .checkbox-grid--fit) > label {
+  margin-bottom: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.booking-form .room-card .checkbox-grid--fit {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 8px;
+}
+.booking-form .room-card .checkbox-grid--fit .checkbox-chip,
+.booking-form .room-card .checkbox-grid--fit .checkbox-chip:has(input:checked) {
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text);
+}
+.booking-form .room-card .checkbox-grid--fit .checkbox-chip:hover { background: var(--paper); }
+.booking-form .room-card .checkbox-grid--fit .checkbox-chip:has(input:checked) {
+  border-color: var(--brand);
+  background: var(--brand-wash);
+  font-weight: 600;
+  color: var(--brand-ink);
+}
+.booking-form .room-card .checkbox-grid--fit .checkbox-chip input { width: 16px; height: 16px; }
+
+@media (max-width: 640px) {
+  .booking-form .room-card { --rc-pad: 12px; --rc-gap: 12px; }
+  .booking-form .room-card__head { flex-wrap: wrap; }
+}
+
+/* ── Room card: premium finish ───────────────────────────────────────────────
+   Depth, a brand accent and clearer states on top of the tokenised pass.
+   Only paint changes (shadow, gradient, border, colour); layout is untouched. */
+.booking-form .room-card {
+  position: relative;
+  border-color: color-mix(in srgb, var(--border) 85%, var(--brand) 15%);
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.05), 0 6px 18px -8px rgba(16, 24, 40, 0.14);
+  transition: box-shadow 0.2s ease, border-color 0.2s ease;
+}
+.booking-form .room-card:hover,
+.booking-form .room-card:focus-within {
+  border-color: color-mix(in srgb, var(--border) 60%, var(--brand) 40%);
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 10px 26px -10px rgba(16, 24, 40, 0.2);
+}
+
+/* Header: soft gradient band, icon badge with a ring. */
+.booking-form .room-card__head {
+  background: linear-gradient(180deg, var(--surface) 0%, var(--paper) 100%);
+}
+.booking-form .room-card__icon {
+  border-radius: 10px;
+  background: var(--brand-wash);
+  color: var(--brand-ink);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--brand) 30%, transparent);
+}
+.booking-form .room-card__head:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: -2px;
+}
+.booking-form .room-card__count {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--border);
+  font-weight: 600;
+}
+
+/* Facts panel: lifted off the card with a hairline and a brand-tinted rate. */
+.booking-form .room-card .booking-form__room-meta {
+  border: 1px solid var(--border);
+  background: linear-gradient(180deg, var(--paper), var(--surface));
+}
+.booking-form .room-card .booking-form__chip--rate { color: var(--brand-ink); font-weight: 700; }
+
+/* Extras: compact tiles, a clear ticked state, visible keyboard focus. */
+.booking-form .room-card .checkbox-grid--fit { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
+.booking-form .room-card .checkbox-grid--fit .checkbox-chip,
+.booking-form .room-card .checkbox-grid--fit .checkbox-chip:has(input:checked) {
+  box-shadow: 0 1px 1px rgba(16, 24, 40, 0.04);
+  transition: background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.booking-form .room-card .checkbox-grid--fit .checkbox-chip:hover { border-color: color-mix(in srgb, var(--brand) 45%, var(--border)); }
+.booking-form .room-card .checkbox-grid--fit .checkbox-chip:has(input:checked) {
+  box-shadow: inset 0 0 0 1px var(--brand), 0 1px 2px rgba(16, 24, 40, 0.06);
+}
+.booking-form .room-card .checkbox-grid--fit .checkbox-chip:has(input:focus-visible) {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .booking-form .room-card,
+  .booking-form .room-card .checkbox-grid--fit .checkbox-chip { transition: none; }
+}
+
+/* Close-confirmation: two equal answers side by side, the destructive one
+   centred and quiet underneath, ruled off from them. */
+.booking-form__confirm-card { max-width: 440px; padding: 24px; border-radius: 16px; }
+.booking-form__confirm-card h4 { margin-bottom: 8px; font-size: 18px; }
+.booking-form__confirm-card p { margin-bottom: 20px; }
+.booking-form__confirm-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.booking-form__confirm-actions > .btn-secondary,
+.booking-form__confirm-actions > .btn-accent { width: 100%; min-height: 44px; justify-content: center; }
+.booking-form__confirm-actions > .btn-secondary:only-of-type { grid-column: 1 / -1; }
+.booking-form__confirm-actions .bookings-panel__danger-link {
+  grid-column: 1 / -1;
+  margin: 6px 0 0;
+  padding: 14px 0 2px;
+  border-top: 1px solid var(--border);
+  text-align: center;
+}
+@media (max-width: 420px) {
+  .booking-form__confirm-actions { grid-template-columns: 1fr; }
+}
+
+/* Room facts: a segmented strip. The rate leads in its own cell, each fact
+   sits in a cell of its own with its icon, and cells are split by a divider. */
+.booking-form .room-card .booking-form__room-meta { padding: 0; overflow: hidden; }
+.booking-form .room-card .booking-form__chips { display: flex; flex-wrap: wrap; gap: 0; align-items: stretch; }
+.booking-form .room-card .booking-form__chip,
+.booking-form .room-card .booking-form__chip + .booking-form__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border: 0;
+  border-left: 1px solid var(--border);
+  font-size: 13px;
+  line-height: 1.3;
+}
+.booking-form .room-card .booking-form__chip:first-child { border-left: 0; }
+.booking-form .room-card .booking-form__chip + .booking-form__chip::before { content: none; }
+.booking-form .room-card .booking-form__chip svg { display: block; flex: none; width: 16px; height: 16px; color: var(--brand); }
+.booking-form .room-card .booking-form__chip--rate,
+.booking-form .room-card .booking-form__chip--rate + .booking-form__chip { }
+.booking-form .room-card .booking-form__chip--rate { background: var(--brand-wash); font-size: 14px; }
+@media (max-width: 520px) {
+  .booking-form .room-card .booking-form__chip,
+  .booking-form .room-card .booking-form__chip + .booking-form__chip { flex: 1 1 50%; border-top: 1px solid var(--border); }
+  .booking-form .room-card .booking-form__chip--rate { flex-basis: 100%; border-top: 0; }
+  .booking-form .room-card .booking-form__chip--rate + .booking-form__chip { border-left: 0; }
+}
+
+.bookings-panel__actions--footer > .btn-accent:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }

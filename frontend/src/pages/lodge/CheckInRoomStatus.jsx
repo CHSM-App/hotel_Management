@@ -19,7 +19,8 @@ const STATUS = {
 //
 // `venues` turns it to event venues instead, for the function booking form:
 // the same list (ids under roomId), read from the venue half of the board.
-export default function CheckInRoomStatus({ token, rooms, venues = false }) {
+// `inline` is just the first room's status badge, for a card header.
+export default function CheckInRoomStatus({ token, rooms, venues = false, inline = false }) {
   const [byId, setById] = useState(null);
 
   useEffect(() => {
@@ -36,6 +37,16 @@ export default function CheckInRoomStatus({ token, rooms, venues = false }) {
 
   const rows = (rooms ?? []).map((room) => ({ room, hk: byId?.get(String(room.roomId)) })).filter((r) => r.hk);
   if (rows.length === 0) return null;
+
+  if (inline) {
+    const { hk } = rows[0];
+    const s = STATUS[hk.status] ?? STATUS.READY;
+    return (
+      <span className={`hk-status hk-status--${s.tone}`} role="status">
+        {s.label}
+      </span>
+    );
+  }
 
   return (
     <div className="hk-board hk-ci" role="status">

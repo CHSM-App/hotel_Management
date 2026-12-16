@@ -173,7 +173,7 @@ class _SidebarNav extends StatefulWidget {
     'Housekeeping',
     'Finance & Management',
     'Customers',
-    'Accounts',
+    'Accounting Ledgers',
     'Reports & Analytics',
     'Setup',
   ];

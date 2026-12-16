@@ -18,6 +18,8 @@ abstract class ExpensesRepository {
 
   Future<Vendor> createVendor(Map<String, dynamic> body);
 
+  Future<void> deleteVendor(int id);
+
   Future<void> updateVendor(int id, Map<String, dynamic> body);
 
   Future<List<Expense>> expenses({

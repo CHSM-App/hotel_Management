@@ -33,6 +33,9 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // The provider is autoDispose and the ledger tab never watches it: without
+    // this the catalogue loaded above is thrown away before another tab opens.
+    ref.watch(expensesViewModelProvider.notifier);
     return Column(
       children: [
         Padding(

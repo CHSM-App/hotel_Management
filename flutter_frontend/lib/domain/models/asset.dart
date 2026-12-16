@@ -72,6 +72,7 @@ class Vendor {
   final String name;
   final String contactPerson;
   final String phone;
+  final String altPhone;
   final String email;
   final String specialty;
   final String notes;
@@ -82,6 +83,7 @@ class Vendor {
     this.name = '',
     this.contactPerson = '',
     this.phone = '',
+    this.altPhone = '',
     this.email = '',
     this.specialty = '',
     this.notes = '',
@@ -93,6 +95,7 @@ class Vendor {
     name: asStringOrNull(json['name']) ?? '',
     contactPerson: asStringOrNull(json['contactPerson']) ?? '',
     phone: asStringOrNull(json['phone']) ?? '',
+    altPhone: asStringOrNull(json['altPhone']) ?? '',
     email: asStringOrNull(json['email']) ?? '',
     specialty: asStringOrNull(json['specialty']) ?? '',
     notes: asStringOrNull(json['notes']) ?? '',

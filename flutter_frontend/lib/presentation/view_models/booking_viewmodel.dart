@@ -562,6 +562,12 @@ class ChartRoom {
   /// reads as that booking, never as the draft underneath it.
   TapeChartDraft? draftOn(DateTime day) {
     if (stayOn(day) != null) return null;
+    return draftOnRaw(day);
+  }
+
+  /// [draftOn] without re-checking for a stay — for callers (the chart row)
+  /// that already looked the night's stay up and know it is null.
+  TapeChartDraft? draftOnRaw(DateTime day) {
     for (final s in _draftSpans) {
       if (!day.isBefore(s.inn) && day.isBefore(s.out)) return s.draft;
     }

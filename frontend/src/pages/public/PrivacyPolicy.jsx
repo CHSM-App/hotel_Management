@@ -562,9 +562,10 @@ export default function PrivacyPolicy() {
             <span>Checkin Karo</span>
           </Link>
           <nav className="pv-top__nav" aria-label="Page actions">
-            <Link to="/login" className="pv-ghost">
-              <Icon name="back" size={16} /> <span>Back to sign in</span>
-            </Link>
+            {/* Plain anchor: "/" is the landing page served by the backend, not an SPA route. */}
+            <a href="/" className="pv-ghost">
+              <Icon name="back" size={16} /> <span>Back</span>
+            </a>
           </nav>
         </div>
       </header>

@@ -1577,6 +1577,7 @@ function mapBooking(row, charges = [], guests = [], vehicles = [], extra = {}) {
       phone: g.guest_phone,
       idProofType: g.id_proof_type,
       idProofNumber: g.id_proof_number ?? null,
+      address: g.address ?? null,
       hasIdProofDocument: !!g.id_proof_document,
       isChild: !!g.is_child,
     })),
@@ -1900,7 +1901,7 @@ async function getBooking(lodgeId, bookingId) {
     .request()
     .input('bookingId', sql.BigInt, bookingId)
     .query(`
-      SELECT id, guest_name, guest_phone, id_proof_type, id_proof_number, id_proof_document, is_child
+      SELECT id, guest_name, guest_phone, address, id_proof_type, id_proof_number, id_proof_document, is_child
       FROM dbo.booking_guests
       WHERE booking_id = @bookingId
       ORDER BY id ASC
@@ -2473,13 +2474,14 @@ async function insertGuestsAndVehicles(transaction, bookingId, guests, vehicles)
       .input('bookingId', sql.BigInt, bookingId)
       .input('guestName', sql.NVarChar, guest.name)
       .input('guestPhone', sql.NVarChar, guest.phone)
+      .input('address', sql.NVarChar, guest.address ?? null)
       .input('idProofType', sql.NVarChar, guest.idProofType)
       .input('idProofNumber', sql.NVarChar, guest.idProofNumber ?? null)
       .input('idProofDocument', sql.NVarChar, guest.idProofDocument)
       .input('isChild', sql.Bit, guest.isChild ? 1 : 0)
       .query(`
-        INSERT INTO dbo.booking_guests (booking_id, guest_name, guest_phone, id_proof_type, id_proof_number, id_proof_document, is_child)
-        VALUES (@bookingId, @guestName, @guestPhone, @idProofType, @idProofNumber, @idProofDocument, @isChild)
+        INSERT INTO dbo.booking_guests (booking_id, guest_name, guest_phone, address, id_proof_type, id_proof_number, id_proof_document, is_child)
+        VALUES (@bookingId, @guestName, @guestPhone, @address, @idProofType, @idProofNumber, @idProofDocument, @isChild)
       `);
   }
 
@@ -2516,13 +2518,14 @@ async function replaceBookingGuests(transaction, bookingId, guests, existingGues
         .input('bookingId', sql.BigInt, bookingId)
         .input('guestName', sql.NVarChar, guest.name)
         .input('guestPhone', sql.NVarChar, guest.phone)
+        .input('address', sql.NVarChar, guest.address ?? null)
         .input('idProofType', sql.NVarChar, guest.idProofType)
         .input('idProofNumber', sql.NVarChar, guest.idProofNumber ?? null)
         .input('idProofDocument', sql.NVarChar, guest.idProofDocument)
         .input('isChild', sql.Bit, guest.isChild ? 1 : 0)
         .query(`
           UPDATE dbo.booking_guests
-          SET guest_name = @guestName, guest_phone = @guestPhone,
+          SET guest_name = @guestName, guest_phone = @guestPhone, address = COALESCE(@address, address),
               id_proof_type = COALESCE(@idProofType, id_proof_type),
               id_proof_number = COALESCE(@idProofNumber, id_proof_number),
               id_proof_document = COALESCE(@idProofDocument, id_proof_document),
@@ -2536,13 +2539,14 @@ async function replaceBookingGuests(transaction, bookingId, guests, existingGues
       .input('bookingId', sql.BigInt, bookingId)
       .input('guestName', sql.NVarChar, guest.name)
       .input('guestPhone', sql.NVarChar, guest.phone)
+      .input('address', sql.NVarChar, guest.address ?? null)
       .input('idProofType', sql.NVarChar, guest.idProofType)
       .input('idProofNumber', sql.NVarChar, guest.idProofNumber ?? null)
       .input('idProofDocument', sql.NVarChar, guest.idProofDocument)
       .input('isChild', sql.Bit, guest.isChild ? 1 : 0)
       .query(`
-        INSERT INTO dbo.booking_guests (booking_id, guest_name, guest_phone, id_proof_type, id_proof_number, id_proof_document, is_child)
-        VALUES (@bookingId, @guestName, @guestPhone, @idProofType, @idProofNumber, @idProofDocument, @isChild)
+        INSERT INTO dbo.booking_guests (booking_id, guest_name, guest_phone, address, id_proof_type, id_proof_number, id_proof_document, is_child)
+        VALUES (@bookingId, @guestName, @guestPhone, @address, @idProofType, @idProofNumber, @idProofDocument, @isChild)
       `);
   }
 

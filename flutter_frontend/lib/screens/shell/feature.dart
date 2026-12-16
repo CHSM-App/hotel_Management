@@ -353,7 +353,7 @@ const kFeatures = <Feature>[
     icon: Icons.space_dashboard_rounded,
     permission: 'expenses.manage',
     capability: 'hasExpenses',
-    group: 'Accounts',
+    group: 'Accounting Ledgers',
   ),
   Feature(
     key: 'acc-sales',
@@ -361,7 +361,7 @@ const kFeatures = <Feature>[
     icon: Icons.sell_rounded,
     permission: 'expenses.manage',
     capability: 'hasExpenses',
-    group: 'Accounts',
+    group: 'Accounting Ledgers',
   ),
   // Online-platform bookings, their sales and what the platforms still owe.
   Feature(
@@ -369,7 +369,7 @@ const kFeatures = <Feature>[
     title: 'Indirect Sales',
     icon: Icons.public_rounded,
     permission: 'expenses.manage',
-    group: 'Accounts',
+    group: 'Accounting Ledgers',
   ),
   // Expenses lives under Accounts: the list (add, edit, delete), a day-wise
   // view of the same entries, recurring schedules, vendors and categories.
@@ -379,7 +379,7 @@ const kFeatures = <Feature>[
     icon: Icons.receipt_long_rounded,
     permission: 'expenses.manage',
     capability: 'hasExpenses',
-    group: 'Accounts',
+    group: 'Accounting Ledgers',
   ),
   Feature(
     key: 'acc-money',
@@ -387,7 +387,7 @@ const kFeatures = <Feature>[
     icon: Icons.swap_vert_rounded,
     permission: 'expenses.manage',
     capability: 'hasExpenses',
-    group: 'Accounts',
+    group: 'Accounting Ledgers',
   ),
   Feature(
     key: 'acc-payroll',
@@ -395,14 +395,14 @@ const kFeatures = <Feature>[
     icon: Icons.badge_rounded,
     permission: 'expenses.manage',
     capability: 'hasExpenses',
-    group: 'Accounts',
+    group: 'Accounting Ledgers',
   ),
   Feature(
     key: 'acc-gst',
     title: 'Tax & GST',
     icon: Icons.receipt_rounded,
     permission: 'reports.view',
-    group: 'Accounts',
+    group: 'Accounting Ledgers',
   ),
   Feature(
     key: 'acc-pnl',
@@ -410,7 +410,7 @@ const kFeatures = <Feature>[
     icon: Icons.trending_up_rounded,
     permission: 'profitLoss.view',
     capability: 'hasExpenses',
-    group: 'Accounts',
+    group: 'Accounting Ledgers',
   ),
   // ── Reports & Analytics ──────────────────────────────────────────────────
   // Its own sidebar group (propertyProfile.js's 'Reports & Analytics'): four

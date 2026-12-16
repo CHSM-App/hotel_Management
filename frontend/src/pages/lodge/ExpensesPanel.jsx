@@ -79,9 +79,39 @@ const SUGGESTED_CATEGORIES = [
   'Marketing',
   'Miscellaneous',
   'Rent',
-  'Staff Salaries',
   'Utilities',
 ];
+
+// Offered for the Title box, alongside every title already logged. Costs that
+// are entered from other pages (salaries, laundry, assets, OTA commission) are
+// left out so they aren't logged twice.
+const SUGGESTED_TITLES = [
+  'Electricity bill',
+  'Water bill',
+  'Internet / Wi-Fi bill',
+  'Telephone bill',
+  'DTH / Cable TV',
+  'LPG gas cylinder',
+  'Diesel for generator',
+  'Toiletries & guest amenities',
+  'Cleaning supplies',
+  'Kitchen groceries',
+  'Vegetables & fruits',
+  'Milk & dairy',
+  'Drinking water cans',
+  'Plumbing repair',
+  'Electrical repair',
+  'Painting work',
+  'Pest control',
+  'Property tax',
+  'GST payment',
+  'Building rent',
+  'Advertising',
+  'Printing & stationery',
+];
+
+// Titles those other pages write themselves — never offered back.
+const AUTO_TITLE = /^(salary( advance)? ·|(asset purchase|repair|linen wash|laundry vendor):)/i;
 
 // Maps a field's key in an errors object to the DOM id its input actually
 // carries, then focuses and scrolls to the first one that has a message —
@@ -121,7 +151,7 @@ function todayIso() {
 // shared import because the two panels' forms don't share a module today
 // and duplicating one small presentational component is cheaper than
 // introducing a cross-panel dependency for it.
-function CategoryField({ id, value, options, onChange }) {
+function CategoryField({ id, value, options, onChange, placeholder = 'Utilities, Repairs, Salaries…', ...inputProps }) {
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
   const boxRef = useRef(null);
@@ -166,9 +196,10 @@ function CategoryField({ id, value, options, onChange }) {
   return (
     <div className="asset-suggest" ref={boxRef}>
       <input
+        {...inputProps}
         id={id}
         value={value}
-        placeholder="Utilities, Repairs, Salaries…"
+        placeholder={placeholder}
         role="combobox"
         aria-expanded={open}
         aria-controls={`${id}-suggestions`}
@@ -536,9 +567,20 @@ export default function ExpensesPanel({ onViewReport, modalOnly = false, openExp
   }, [categories, expenses]);
 
   const categoryOptions = useMemo(
-    () => [...new Set([...categories.map((c) => c.name), ...SUGGESTED_CATEGORIES])].sort((a, b) => a.localeCompare(b)),
+    () => [...new Set([...categories.map((c) => c.name), ...SUGGESTED_CATEGORIES])]
+      // Filed by the Staff Salaries ledger itself, so never offered here.
+      .filter((c) => c !== 'Staff Salaries')
+      .sort((a, b) => a.localeCompare(b)),
     [categories]
   );
+
+  const titleOptions = useMemo(() => {
+    const byKey = new Map();
+    for (const title of [...SUGGESTED_TITLES, ...expenses.map((e) => e.title).filter((t) => t && !AUTO_TITLE.test(t))]) {
+      if (!byKey.has(title.toLowerCase())) byKey.set(title.toLowerCase(), title);
+    }
+    return [...byKey.values()].sort((a, b) => a.localeCompare(b));
+  }, [expenses]);
 
   // Resolves the typed category name to an id, creating the category first
   // if nothing on file matches it — same as resolveCategoryId in
@@ -558,27 +600,43 @@ export default function ExpensesPanel({ onViewReport, modalOnly = false, openExp
   // already has an id (form.vendorId), so this only reaches the network for
   // a name typed fresh.
   const resolveVendorId = async (form) => {
-    if (!form.vendorName.trim()) return null;
-    if (form.vendorId) return Number(form.vendorId);
-
     const trimmed = form.vendorName.trim();
-    const existing = (vendors || []).find((v) => v.name.toLowerCase() === trimmed.toLowerCase());
-    if (existing) return existing.id;
+    if (!trimmed) return null;
 
-    const created = await apiPost(
-      '/expenses/vendors',
-      {
-        name: trimmed,
-        contactPerson: form.vendorContactPerson,
-        phone: form.vendorPhone,
-        altPhone: form.vendorAltPhone,
-        email: form.vendorEmail,
-        specialty: form.vendorSpecialty,
-      },
-      { token: session?.token }
+    const details = {
+      contactPerson: form.vendorContactPerson.trim(),
+      phone: form.vendorPhone,
+      altPhone: form.vendorAltPhone,
+      email: form.vendorEmail.trim(),
+      specialty: form.vendorSpecialty.trim(),
+    };
+    const existing = (vendors || []).find((v) =>
+      form.vendorId ? v.id === Number(form.vendorId) : v.name.toLowerCase() === trimmed.toLowerCase()
     );
-    await loadVendors();
-    return created.vendor.id;
+    if (!existing) {
+      if (form.vendorId) return Number(form.vendorId);
+      const created = await apiPost('/expenses/vendors', { name: trimmed, ...details }, { token: session?.token });
+      await loadVendors();
+      return created.vendor.id;
+    }
+
+    // A picked vendor's boxes are their record, so clearing one clears it. A
+    // name only typed never filled the boxes, so blanks mean "no change". All
+    // blank is also left alone: it is what a failed lookup looks like.
+    const anyTyped = Object.values(details).some(Boolean);
+    const next = Object.fromEntries(
+      Object.entries(details).map(([key, value]) => [key, form.vendorId || value ? value : existing[key] || ''])
+    );
+    if (anyTyped && Object.entries(next).some(([key, value]) => value !== (existing[key] || ''))) {
+      // PATCH replaces the whole record, so notes go back as they were.
+      await apiPatch(
+        `/expenses/vendors/${existing.id}`,
+        { name: existing.name, notes: existing.notes || '', ...next },
+        { token: session?.token }
+      );
+      await loadVendors();
+    }
+    return existing.id;
   };
 
   // ---------------------------------------------------------------------
@@ -643,6 +701,7 @@ export default function ExpensesPanel({ onViewReport, modalOnly = false, openExp
     if (!modalOnly) return;
     loadCategories().finally(() => setCategoriesReady(true));
     loadVendors();
+    loadExpenses(); // past titles for the Title suggestions
     if (!openExpenseId) return;
     apiGet(`/expenses/${openExpenseId}`, { token: session?.token })
       .then((data) => openExpenseForm(data.expense, 'view'))
@@ -1671,15 +1730,17 @@ export default function ExpensesPanel({ onViewReport, modalOnly = false, openExp
                       <label htmlFor="expenseTitle">
                         Title <Req />
                       </label>
-                      <input
+                      <CategoryField
                         id="expenseTitle"
                         aria-invalid={Boolean(expenseFieldErrors.title)}
                         value={expenseForm.title}
-                        onChange={(e) => {
-                          setExpenseForm((f) => ({ ...f, title: e.target.value }));
+                        options={titleOptions}
+                        maxLength={120}
+                        onChange={(title) => {
+                          setExpenseForm((f) => ({ ...f, title }));
                           if (expenseFieldErrors.title) setExpenseFieldErrors((f) => ({ ...f, title: undefined }));
                         }}
-                        placeholder="MSEB electricity bill, June salaries…"
+                        placeholder="Pick a title or type your own"
                         // Only grabs focus opening a blank form. Autofocusing
                         // it after "Edit details" put the cursor mid-click,
                         // which is how a leftover Enter keypress ended up
@@ -1717,7 +1778,17 @@ export default function ExpensesPanel({ onViewReport, modalOnly = false, openExp
                         id="expenseVendor"
                         value={expenseForm.vendorName}
                         vendors={vendors}
-                        onChange={(name) => setExpenseForm((f) => ({ ...f, vendorName: name, vendorId: '' }))}
+                        onChange={(name) =>
+                          setExpenseForm((f) => ({
+                            ...f,
+                            vendorName: name,
+                            vendorId: '',
+                            // Typing over a picked vendor must not hand their details to a new one.
+                            ...(f.vendorId
+                              ? { vendorContactPerson: '', vendorPhone: '', vendorAltPhone: '', vendorEmail: '', vendorSpecialty: '' }
+                              : {}),
+                          }))
+                        }
                         onPick={(vendor) =>
                           setExpenseForm((f) => ({
                             ...f,
@@ -2109,15 +2180,17 @@ export default function ExpensesPanel({ onViewReport, modalOnly = false, openExp
                   <label htmlFor="templateTitle">
                     Title <Req />
                   </label>
-                  <input
+                  <CategoryField
                     id="templateTitle"
                     aria-invalid={Boolean(templateFieldErrors.title)}
                     value={templateForm.title}
-                    onChange={(e) => {
-                      setTemplateForm((f) => ({ ...f, title: e.target.value }));
+                    options={titleOptions}
+                    maxLength={120}
+                    onChange={(title) => {
+                      setTemplateForm((f) => ({ ...f, title }));
                       if (templateFieldErrors.title) setTemplateFieldErrors((f) => ({ ...f, title: undefined }));
                     }}
-                    placeholder="Rent, electricity, lift AMC…"
+                    placeholder="Rent, electricity bill…"
                     autoFocus
                   />
                   {templateFieldErrors.title ? (

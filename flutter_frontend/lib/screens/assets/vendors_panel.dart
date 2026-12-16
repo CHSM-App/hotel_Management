@@ -8,6 +8,7 @@ import '../rooms/room_form_pieces.dart';
 import '../theme.dart';
 import 'asset_icons.dart';
 import '../../widgets/adaptive_grid.dart';
+import '../expenses/vendor_form_screen.dart' show deleteVendorFlow;
 
 /// Assets > Vendors — mirrors the Vendors tab in AssetsPanel.jsx: a plain
 /// list (name, specialty · phone), tap to edit, "Add vendor" to file a new
@@ -40,7 +41,7 @@ class VendorsPanel extends ConsumerWidget {
                   message: 'No vendors yet. Add the AC contractor, lift AMC firm, or electrician you call for repairs.',
                 )
               else
-                AdaptiveGrid(children: [for (final v in state.vendors) _VendorCard(vendor: v, onTap: () => _editVendor(context, vendor: v))]),
+                AdaptiveGrid(children: [for (final v in state.vendors) _VendorCard(vendor: v, onTap: () => _editVendor(context, vendor: v), onDelete: () => deleteVendorFlow(context, ref, v, fromAssets: true))]),
             ],
           ),
         ),
@@ -69,7 +70,9 @@ class _VendorCard extends StatelessWidget {
   final Vendor vendor;
   final VoidCallback onTap;
 
-  const _VendorCard({required this.vendor, required this.onTap});
+  final VoidCallback onDelete;
+
+  const _VendorCard({required this.vendor, required this.onTap, required this.onDelete});
 
   @override
   Widget build(BuildContext context) {
@@ -113,6 +116,12 @@ class _VendorCard extends StatelessWidget {
                 ),
               ],
             ),
+          ),
+          IconButton(
+            tooltip: 'Delete vendor',
+            visualDensity: VisualDensity.compact,
+            icon: const Icon(Icons.delete_outline, size: 18, color: AppTheme.danger),
+            onPressed: onDelete,
           ),
         ],
       ),
@@ -167,6 +176,8 @@ class _VendorFormScreenState extends ConsumerState<VendorFormScreen> {
       'name': _name.text.trim(),
       'contactPerson': _contact.text.trim(),
       'phone': _phone.text.trim(),
+      // Not edited here; sent back so saving doesn't erase it.
+      'altPhone': widget.vendor?.altPhone ?? '',
       'email': _email.text.trim(),
       'specialty': _specialty.text.trim(),
       'notes': _notes.text.trim(),
@@ -178,6 +189,10 @@ class _VendorFormScreenState extends ConsumerState<VendorFormScreen> {
     } else {
       setState(() => _error = ref.read(assetsViewModelProvider).error ?? 'Could not save the vendor.');
     }
+  }
+
+  Future<void> _delete() async {
+    if (await deleteVendorFlow(context, ref, widget.vendor!, fromAssets: true) && mounted) Navigator.pop(context);
   }
 
   @override
@@ -192,6 +207,14 @@ class _VendorFormScreenState extends ConsumerState<VendorFormScreen> {
           overflow: TextOverflow.ellipsis,
           maxLines: 1,
         ),
+        actions: [
+          if (vendor != null)
+            IconButton(
+              tooltip: 'Delete vendor',
+              icon: const Icon(Icons.delete_outline, color: AppTheme.danger),
+              onPressed: submitting ? null : _delete,
+            ),
+        ],
       ),
       body: SafeArea(
         child: Align(

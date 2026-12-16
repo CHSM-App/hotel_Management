@@ -1,5 +1,3 @@
-import 'dart:io';
-import '../food/menu_panel.dart' show showDishPhoto;
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart' as dio;
@@ -12,8 +10,8 @@ import '../../domain/models/asset.dart' show Vendor;
 import '../../domain/models/income.dart';
 import '../../presentation/providers/view_model_provider.dart';
 import '../../widgets/format.dart';
+import '../../widgets/attachment_field.dart';
 import '../../widgets/neu.dart';
-import '../../widgets/photo_source_sheet.dart';
 import '../bookings/id_proof_viewer_screen.dart';
 import '../rooms/room_form_pieces.dart';
 import '../theme.dart';
@@ -392,11 +390,6 @@ class _IncomeFormScreenState extends ConsumerState<IncomeFormScreen> {
     );
   }
 
-  Future<void> _pickReceiptPhoto() async {
-    final photo = await pickPhoto(context, title: 'Add the receipt', subtitle: 'Take a photo or pick one from your gallery');
-    if (photo != null) setState(() => _receiptPhoto = photo);
-  }
-
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(incomeViewModelProvider);
@@ -577,28 +570,11 @@ class _IncomeFormScreenState extends ConsumerState<IncomeFormScreen> {
                     const SizedBox(height: AppTheme.s12),
                     NeuField(dense: true, controller: _description, label: 'Notes', maxLength: 400),
                     const SizedBox(height: AppTheme.s12),
-                    Text('Receipt / proof (image or PDF)', style: AppTheme.fieldLabel(context)),
-                    const SizedBox(height: AppTheme.s8),
-                    Row(
-                      children: [
-                        if (_receiptPhoto != null)
-                          GestureDetector(
-                            onTap: () => showDishPhoto(context, 'Receipt', FileImage(File(_receiptPhoto!.path))),
-                            child: ClipRRect(
-                            borderRadius: BorderRadius.circular(AppTheme.rSmall),
-                            child: Image.file(File(_receiptPhoto!.path), width: 56, height: 56, fit: BoxFit.cover),
-                          ),
-                          )
-                        else if (_isEdit && widget.income!.hasReceiptDocument)
-                          Container(
-                            width: 56,
-                            height: 56,
-                            decoration: BoxDecoration(color: AppTheme.bg, borderRadius: BorderRadius.circular(AppTheme.rSmall), border: Border.all(color: AppTheme.border)),
-                            child: const Icon(Icons.receipt_long_rounded, color: AppTheme.muted),
-                          ),
-                        const SizedBox(width: AppTheme.s8),
-                        NeuButton(onPressed: _pickReceiptPhoto, child: Text(_receiptPhoto == null ? 'Add photo' : 'Replace photo')),
-                      ],
+                    AttachmentField(
+                      file: _receiptPhoto,
+                      title: 'Add the receipt / proof',
+                      hasExisting: _isEdit && widget.income!.hasReceiptDocument,
+                      onPicked: (f) => setState(() => _receiptPhoto = f),
                     ),
                   ],
                 ),

@@ -139,10 +139,51 @@ const kPaymentStatuses = ['PAID', 'PARTIAL', 'PENDING'];
 // reasoning as PAYMENT_STATUS_LABEL in ExpensesPanel.jsx.
 const kPaymentStatusLabel = {'PARTIAL': 'Partially paid', 'PENDING': 'Pending'};
 
+const _suggestedExpenseTitles = [
+  'Electricity bill',
+  'Water bill',
+  'Internet / Wi-Fi bill',
+  'Telephone bill',
+  'DTH / Cable TV',
+  'LPG gas cylinder',
+  'Diesel for generator',
+  'Toiletries & guest amenities',
+  'Cleaning supplies',
+  'Kitchen groceries',
+  'Vegetables & fruits',
+  'Milk & dairy',
+  'Drinking water cans',
+  'Plumbing repair',
+  'Electrical repair',
+  'Painting work',
+  'Pest control',
+  'Property tax',
+  'GST payment',
+  'Building rent',
+  'Advertising',
+  'Printing & stationery',
+];
+
+// Titles other pages write themselves (salaries, assets, laundry).
+final _autoTitle = RegExp(r'^(salary( advance)? ·|(asset purchase|repair|linen wash|laundry vendor):)', caseSensitive: false);
+
+/// Title suggestions: the hotel starters plus every title already logged —
+/// mirrors titleOptions in ExpensesPanel.jsx.
+List<String> expenseTitleOptions(Iterable<String> past) {
+  final byKey = <String, String>{};
+  for (final t in [..._suggestedExpenseTitles, ...past.where((t) => t.isNotEmpty && !_autoTitle.hasMatch(t))]) {
+    byKey.putIfAbsent(t.toLowerCase(), () => t);
+  }
+  return byKey.values.toList()..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+}
+
 /// Offered as suggestions, not a fixed list — mirrors SUGGESTED_CATEGORIES
 /// in ExpensesPanel.jsx. A category only exists once it's been typed or
 /// picked and used to save an expense; there is no separate "manage
 /// categories" screen.
+/// Filed by the Staff Salaries ledger itself, so never offered on a form here.
+const kSalaryCategory = 'Staff Salaries';
+
 const kSuggestedExpenseCategories = [
   'Bank Interest',
   'F&B / Kitchen Supplies',
@@ -154,7 +195,6 @@ const kSuggestedExpenseCategories = [
   'Marketing',
   'Miscellaneous',
   'Rent',
-  'Staff Salaries',
   'Utilities',
 ];
 

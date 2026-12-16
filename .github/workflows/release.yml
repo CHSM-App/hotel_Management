@@ -1,6 +1,9 @@
 name: Release apps
 
-# Tag push (v*) builds + publishes. Manual run = dry run by default (artifacts only).
+# Production: push a v* tag — builds and publishes.
+# Testing: run by hand. Default is a dry run (artifacts only); untick dry_run to
+# publish a pre-release, which installed apps and the landing page ignore
+# (releases/latest skips pre-releases). Untick "pre-release" on GitHub to promote it.
 on:
   push:
     tags: ['v*']
@@ -8,6 +11,10 @@ on:
     inputs:
       dry_run:
         description: 'Dry run — build artifacts only, publish no release'
+        type: boolean
+        default: true
+      prerelease:
+        description: 'Publish as pre-release (testing). Only applies when dry run is off'
         type: boolean
         default: true
       force:
@@ -26,7 +33,37 @@ env:
   FLUTTER_VERSION: '3.44.0'
 
 jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      tag: ${{ steps.v.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      # Tag must match pubspec version (v1.2.3 <-> version: 1.2.3+N), else the exe reports the wrong version.
+      - id: v
+        run: |
+          v=$(grep -m1 '^version:' flutter_frontend/pubspec.yaml | sed 's/version: *//' | cut -d+ -f1 | tr -d '\r')
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "${GITHUB_REF_NAME#v}" != "$v" ]; then
+            echo "::error::tag $GITHUB_REF_NAME != pubspec $v"; exit 1
+          fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "tag=v$v" >> "$GITHUB_OUTPUT"
+
+      # A test run must not overwrite or demote a version users already have.
+      - name: Refuse to replace a stable release
+        if: github.event_name == 'workflow_dispatch' && !inputs.dry_run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.v.outputs.tag }}
+        run: |
+          state=$(gh release list -R "$GITHUB_REPOSITORY" -L 100 --json tagName,isPrerelease -q ".[] | select(.tagName == \"$TAG\") | .isPrerelease")
+          if [ "$state" = false ]; then
+            echo "::error::$TAG is already released — bump pubspec first"; exit 1
+          fi
+
   android:
+    needs: version
     runs-on: ubuntu-latest
     defaults: { run: { working-directory: flutter_frontend } }
     steps:
@@ -70,13 +107,14 @@ jobs:
           fi
 
       - run: flutter build apk --release
-      - run: mv build/app/outputs/flutter-apk/app-release.apk checkin-karo-${{ github.ref_name }}.apk
+      - run: mv build/app/outputs/flutter-apk/app-release.apk checkin-karo-${{ needs.version.outputs.tag }}.apk
       - uses: actions/upload-artifact@v4
         with:
           name: apk
-          path: flutter_frontend/checkin-karo-${{ github.ref_name }}.apk
+          path: flutter_frontend/checkin-karo-${{ needs.version.outputs.tag }}.apk
 
   windows:
+    needs: version
     runs-on: windows-2022
     defaults: { run: { working-directory: flutter_frontend } }
     steps:
@@ -86,14 +124,6 @@ jobs:
         with: { flutter-version: '${{ env.FLUTTER_VERSION }}', channel: stable, cache: false }
       - run: flutter clean
       - run: flutter pub get
-
-      # Tag must match pubspec version (v1.2.3 <-> version: 1.2.3+N), else the exe reports the wrong version.
-      - name: Check tag matches pubspec
-        if: startsWith(github.ref, 'refs/tags/')
-        shell: bash
-        run: |
-          v=$(grep -m1 '^version:' pubspec.yaml | sed 's/version: *//' | cut -d+ -f1)
-          [ "${GITHUB_REF_NAME#v}" = "$v" ] || { echo "::error::tag $GITHUB_REF_NAME != pubspec $v"; exit 1; }
 
       - name: Build Windows release
         env: { CMAKE_GENERATOR: 'Visual Studio 17 2022' }
@@ -117,8 +147,8 @@ jobs:
           mkdir -p build/windows/dist
           cat > build/windows/dist/windows-latest.json <<JSON
           {
-            "version": "$(grep -m1 '^version:' pubspec.yaml | sed 's/version: *//' | cut -d+ -f1)",
-            "url": "https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/CheckinKaroSetup.exe",
+            "version": "${{ needs.version.outputs.version }}",
+            "url": "https://github.com/${{ github.repository }}/releases/download/${{ needs.version.outputs.tag }}/CheckinKaroSetup.exe",
             "force": ${{ inputs.force || false }},
             "message": "${{ inputs.message }}"
           }
@@ -128,7 +158,7 @@ jobs:
       - name: Zip portable build
         shell: pwsh
         run: |
-          Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath build/windows/dist/checkin-karo-${{ github.ref_name }}-windows.zip
+          Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath build/windows/dist/checkin-karo-${{ needs.version.outputs.tag }}-windows.zip
 
       - uses: actions/upload-artifact@v4
         with:
@@ -139,13 +169,16 @@ jobs:
             flutter_frontend/build/windows/dist/windows-latest.json
 
   release:
-    needs: [android, windows]
-    if: startsWith(github.ref, 'refs/tags/')
+    needs: [version, android, windows]
+    if: github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && !inputs.dry_run)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
         with: { path: dist, merge-multiple: true }
       - uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ needs.version.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          prerelease: ${{ github.event_name == 'workflow_dispatch' && inputs.prerelease }}
           files: dist/*
           generate_release_notes: true

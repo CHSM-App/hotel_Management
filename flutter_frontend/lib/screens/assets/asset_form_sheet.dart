@@ -1,5 +1,4 @@
 import 'dart:convert';
-import '../food/menu_panel.dart' show showDishPhoto;
 import 'dart:io';
 
 import 'package:dio/dio.dart' as dio;
@@ -14,8 +13,8 @@ import '../../domain/models/asset.dart';
 import '../../domain/models/expense.dart' show kPaymentMethods, kPaymentMethodLabel, kPaymentReferenceLabel, kPaymentStatuses;
 import '../../domain/models/room.dart';
 import '../../presentation/providers/view_model_provider.dart';
+import '../../widgets/attachment_field.dart';
 import '../../widgets/neu.dart';
-import '../../widgets/photo_source_sheet.dart';
 import '../expenses/expense_combo_fields.dart' show CategoryComboField;
 import '../rooms/room_form_pieces.dart';
 import '../theme.dart';
@@ -230,11 +229,6 @@ class _AssetFormScreenState extends ConsumerState<AssetFormScreen> {
       controller.text =
           '${picked.year.toString().padLeft(4, '0')}-${picked.month.toString().padLeft(2, '0')}-${picked.day.toString().padLeft(2, '0')}';
     });
-  }
-
-  Future<void> _pickBillPhoto() async {
-    final photo = await pickPhoto(context, title: 'Add the bill', subtitle: 'Take a photo or pick one from your gallery');
-    if (photo != null) setState(() => _billPhoto = photo);
   }
 
   // ── Bulk CSV template: download the current rows, or replace them with a
@@ -602,26 +596,11 @@ class _AssetFormScreenState extends ConsumerState<AssetFormScreen> {
                   const SizedBox(height: AppTheme.s12),
                   Text('Purchase bill (optional)', style: _kFieldLabelStyle),
                   const SizedBox(height: AppTheme.s8),
-                  Row(
-                    children: [
-                      if (_billPhoto != null)
-                        GestureDetector(
-                          onTap: () => showDishPhoto(context, 'Purchase bill', FileImage(File(_billPhoto!.path))),
-                          child: ClipRRect(
-                          borderRadius: BorderRadius.circular(AppTheme.rSmall),
-                          child: Image.file(File(_billPhoto!.path), width: 56, height: 56, fit: BoxFit.cover),
-                        ),
-                        )
-                      else if (_isEdit && widget.asset!.hasBillDocument)
-                        Container(
-                          width: 56,
-                          height: 56,
-                          decoration: BoxDecoration(color: AppTheme.bg, borderRadius: BorderRadius.circular(AppTheme.rSmall), border: Border.all(color: AppTheme.border)),
-                          child: const Icon(Icons.receipt_long_rounded, color: AppTheme.muted),
-                        ),
-                      const SizedBox(width: AppTheme.s8),
-                      NeuButton(onPressed: _pickBillPhoto, child: Text(_billPhoto == null ? 'Add photo' : 'Replace photo')),
-                    ],
+                  AttachmentField(
+                    file: _billPhoto,
+                    title: 'Add the purchase bill',
+                    hasExisting: _isEdit && widget.asset!.hasBillDocument,
+                    onPicked: (f) => setState(() => _billPhoto = f),
                   ),
 
                   if (!_isEdit) ...[

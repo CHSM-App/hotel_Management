@@ -211,7 +211,8 @@ class DeskTable extends StatelessWidget {
 
 /// A whole desktop page around a table: [top] (filters, totals…) scrolls away
 /// with the rows, so the table gets the entire screen. The column titles stick
-/// to the top once [top] has gone, and the footer row stays at the bottom.
+/// to the top once [top] has gone, and the footer row follows the last row, held at the bottom once the rows
+/// overflow.
 /// Only the table scrolls sideways when the window is narrower than it; [top]
 /// stays put at the window's width. Give it a bounded height.
 class DeskTablePage extends StatelessWidget {
@@ -237,8 +238,11 @@ class DeskTablePage extends StatelessWidget {
           minScale: table.minScale,
           child: Column(
             children: [
-              Expanded(
+              // Only as tall as its rows, so the footer follows a short list
+              // and is pushed to the bottom by one that overflows.
+              Flexible(
                 child: CustomScrollView(
+                  shrinkWrap: true,
                   slivers: [
                     SliverToBoxAdapter(
                       child: TablePinned(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: top)),

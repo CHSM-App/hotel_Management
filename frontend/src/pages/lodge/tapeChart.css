@@ -2127,3 +2127,17 @@
   background: rgba(10, 58, 107, 0.1);
   box-shadow: none;
 }
+
+/* Stays flagged by the login clash popup: amber ring that pulses. */
+.tape-tile--attention {
+  position: relative;
+  z-index: 3;
+  box-shadow: 0 0 0 2px #f59e0b, 0 0 10px rgba(245, 158, 11, 0.6);
+  animation: tape-attention 1.4s ease-in-out infinite;
+}
+@keyframes tape-attention {
+  50% { box-shadow: 0 0 0 3px #f59e0b, 0 0 16px rgba(245, 158, 11, 0.9); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tape-tile--attention { animation: none; }
+}

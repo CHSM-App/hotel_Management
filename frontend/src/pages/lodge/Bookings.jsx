@@ -1,5 +1,5 @@
 import { createPortal } from 'react-dom';
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import PageLoader from '../../components/PageLoader';
 import {
   apiGet,
@@ -62,6 +62,7 @@ import {
 } from './chargeSelections';
 import ExtraRoomCard from './ExtraRoomCard';
 import StayDates from './StayDates';
+import { Ico, ICO_BED, ICO_LAYERS, ICO_BATH, ICO_PEOPLE, ICO_STAR, RoomBadge } from './roomIcons';
 import { OtaCard, OtaSummary } from './OtaBooking';
 import { emptyOta, otaFromBooking, otaPayload, otaProblem } from './otaForm';
 import RoomChooser from './RoomChooser';
@@ -123,6 +124,27 @@ const setAdvanceLines = (setForm) => (next) => setForm((f) => withAdvanceLines(f
 // is one that gets broken. So the last row is always the remainder, and a
 // split can never come up short. It can come up *over*, if the earlier rows
 // already pass the total; the remainder then reads 0 and the save says so.
+// Owns the hover state so a pointer move re-renders only the tooltip, not the
+// ~thousands of tiles in the chart. The hover highlights (row, date, stay) are
+// toggled on the DOM directly for the same reason.
+const HoverHost = forwardRef(function HoverHost({ render }, ref) {
+  const [tile, setTile] = useState(null);
+  useImperativeHandle(ref, () => ({ set: setTile }), []);
+  useEffect(() => {
+    if (!tile) return undefined;
+    const stay = tile.booking ? `b${tile.booking.id}` : tile.draft ? `d${tile.draft.id}` : null;
+    const marks = [
+      ['tape-month__row--active', `[data-room="${tile.room.id}"]`],
+      ['tape-month__date--active', `[data-date="${tile.date}"]`],
+      stay && ['tape-tile--active', `[data-stay="${stay}"]`],
+    ].filter(Boolean);
+    const els = marks.flatMap(([cls, sel]) => [...document.querySelectorAll(sel)].map((el) => [el, cls]));
+    els.forEach(([el, cls]) => el.classList.add(cls));
+    return () => els.forEach(([el, cls]) => el.classList.remove(cls));
+  }, [tile]);
+  return render(tile);
+});
+
 function fullPaymentLines(lines, total) {
   const rows = lines.length ? lines : [emptyPaymentLine()];
   const others = rows.slice(0, -1);
@@ -686,6 +708,8 @@ const NOT_READY = {
 
 export default function Bookings({
   onBillStay,
+  // Booking ids to ring on the chart (clashes from the login popup).
+  attentionIds = [],
   onShowRegister,
   modalOnly = false,
   openBookingId = null,
@@ -777,7 +801,8 @@ export default function Bookings({
   }, [token, modalOnly]);
   // The tile that's under the pointer right now, with the screen position to
   // float its card at. Guest names live only in here — never on the tiles.
-  const [hoverTile, setHoverTile] = useState(null);
+  const hoverHost = useRef(null);
+  const setHoverTile = (v) => hoverHost.current?.set(v);
   // A several-room booking's card is something to move the pointer onto — its
   // rooms are links — so leaving a tile closes it after a beat rather than at
   // once, and the card itself cancels that while the pointer is over it.
@@ -1261,6 +1286,16 @@ export default function Bookings({
   // be a few thousand of them on a grown window.
   const hitIds = useMemo(() => new Set(searchHits.map((h) => h.bookingId)), [searchHits]);
 
+  const attentionSet = useMemo(() => new Set(attentionIds.map(String)), [attentionIds]);
+  // Bring the first flagged stay into view once the chart has loaded.
+  useEffect(() => {
+    if (attentionSet.size === 0 || !tapeData) return undefined;
+    const frame = requestAnimationFrame(() => {
+      document.querySelector('.tape-tile--attention')?.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [attentionSet, tapeData]);
+
   // The hit the arrows are parked on, clamped rather than trusted: the results
   // change under it as the window grows or the chart reloads, and an index left
   // pointing past the end would blank the counter.
@@ -1636,6 +1671,20 @@ export default function Bookings({
   const fieldErr = (id) =>
     id && fieldError?.id === id ? <p className="field__error">{fieldError.message}</p> : null;
   const invalid = (id) => Boolean(id) && fieldError?.id === id;
+
+  // The message goes as soon as the field it names is edited, not on the next save.
+  useEffect(() => {
+    if (!fieldError) return undefined;
+    const clear = (e) => {
+      if (e.target?.id === fieldError.id) setFieldError(null);
+    };
+    document.addEventListener('input', clear);
+    document.addEventListener('change', clear);
+    return () => {
+      document.removeEventListener('input', clear);
+      document.removeEventListener('change', clear);
+    };
+  }, [fieldError]);
 
   // Every route into the form goes through here, so there is one place that
   // remembers what it was handed and one definition of "unchanged".
@@ -2137,7 +2186,6 @@ export default function Bookings({
   ]);
 
   const selectedRoom = availableRooms?.find((r) => String(r.id) === bookingForm.roomId);
-  const separateRooms = bookingForm.multiRoom && !bookingForm.sameDates;
 
   // Which beds are free in this dormitory room, refetched whenever the room
   // or the dates change — the same shape of effect as the price quote, since
@@ -2942,6 +2990,7 @@ export default function Bookings({
             ...(g.id != null ? { id: g.id } : {}),
             name: capitalizeName(g.name.trim()),
             phone: g.phone.trim(),
+            ...(g.address?.trim() ? { address: g.address.trim() } : {}),
             isChild: g.isChild,
             ...(g.idProofType ? { idProofType: g.idProofType } : {}),
             ...(g.idProofNumber?.trim() ? { idProofNumber: g.idProofNumber.trim() } : {}),
@@ -3266,6 +3315,7 @@ export default function Bookings({
     id: guest.id,
     name: guest.name,
     phone: guest.phone ?? '',
+    address: guest.address ?? '',
     idProofType: guest.idProofType ?? '',
     // Comes back down, unlike the document: staff have to be able to see and
     // correct a digit they mistyped, and a number is not the sensitive artefact
@@ -4017,9 +4067,8 @@ export default function Bookings({
           const classes = ['tape-month__date'];
           if (d === today) classes.push('tape-month__date--today');
           if (isWeekend(d)) classes.push('tape-month__date--weekend');
-          if (hoverTile?.date === d) classes.push('tape-month__date--active');
           return (
-            <div key={d} className={classes.join(' ')}>
+            <div key={d} data-date={d} className={classes.join(' ')}>
               <span>{weekday.slice(0, 1)}</span>
               <strong>{day}</strong>
             </div>
@@ -4035,7 +4084,6 @@ export default function Bookings({
     const draftsByDate = draftOccupancy.get(String(room.id));
     const cancelledByDate = cancelledOccupancy.get(String(room.id));
     const rowClasses = ['tape-month__row'];
-    if (hoverTile?.room.id === room.id) rowClasses.push('tape-month__row--active');
     // What housekeeping says about the room now. It is a fact about today, so
     // it marks the room's name and today's night and no other date.
     const hk = notReady?.get(String(room.id));
@@ -4058,7 +4106,7 @@ export default function Bookings({
     const activeFrom = activeNights[0] ?? null;
 
     return (
-      <div key={room.id} className={rowClasses.join(' ')}>
+      <div key={room.id} data-room={room.id} className={rowClasses.join(' ')}>
         <div
           className={`tape-month__room${hk ? ' tape-month__room--notready' : ''}`}
           title={hk ? `${hk.label}${hk.note ? ` · ${hk.note}` : ''}` : undefined}
@@ -4131,13 +4179,13 @@ export default function Bookings({
             if (d === draft.checkInDate) classes.push('tape-tile--start');
             if (d === addDays(draft.checkOutDate, -1)) classes.push('tape-tile--end');
             if (d === today) classes.push('tape-tile--today');
-            if (hoverTile?.draft?.id === draft.id) classes.push('tape-tile--active');
             // if (cancelledStay) classes.push('tape-tile--cancelled-mark');
             return (
               <button
                 key={d}
                 type="button"
                 className={classes.join(' ')}
+                data-stay={`d${draft.id}`}
                 onClick={() => openDraftById(draft.id)}
                 onMouseEnter={(e) => showTileHover(e, { room, date: d, booking: null, draft, cancelled: cancelledStay })}
                 onFocus={(e) => showTileHover(e, { room, date: d, booking: null, draft, cancelled: cancelledStay })}
@@ -4267,7 +4315,6 @@ export default function Bookings({
           if (d === today) classes.push('tape-tile--today');
           // Pointing at any night of a stay lifts the whole stay, so its real
           // extent is obvious even where it runs off the edge of the month.
-          if (hoverTile?.booking?.id === booking.id) classes.push('tape-tile--active');
           if (flash && flash.bookingId === booking.id && flash.roomId === String(room.id)) classes.push('tape-tile--flash');
           // A draft sitting on a night that is already let. The booking keeps
           // the tile — it is the real thing — and the draft shows as a corner
@@ -4281,6 +4328,7 @@ export default function Bookings({
           // strip lights up rather than one tile of it — the desk is looking
           // for a guest, and the answer to "where are they?" is the stay, not
           // the night the search happened to land on.
+          if (attentionSet.has(String(booking.id))) classes.push('tape-tile--attention');
           if (hitIds.has(booking.id)) {
             classes.push('tape-tile--hit');
             // And the one the arrows are parked on gets a stronger mark, so
@@ -4313,6 +4361,7 @@ export default function Bookings({
               // where the ring is anchored, and the rest have nothing to
               // stretch.
               style={d === activeFrom ? { '--tape-hit-span': activeSpan } : undefined}
+              data-stay={`b${booking.id}`}
               onClick={() => openDetail(booking.id)}
               onMouseEnter={(e) => showTileHover(e, { room, date: d, booking, draft, past, cancelled: cancelledStay })}
               onFocus={(e) => showTileHover(e, { room, date: d, booking, draft, past, cancelled: cancelledStay })}
@@ -4333,6 +4382,80 @@ export default function Bookings({
       </div>
     );
   };
+
+  // Room beside the dates (one row; stacked on a narrow modal). Waiting for a
+  // valid range it is a disabled placeholder; then the real select.
+  const roomAside = !validRange ? (
+      <div className="field">
+        <label htmlFor="roomIdWaiting">
+          {bookingForm.multiRoom ? 'Room' : 'Available rooms'}
+          <Req />
+        </label>
+        <select id="roomIdWaiting" disabled value="">
+          <option value="">Select a check-out date to see available rooms</option>
+        </select>
+        <p className="bookings-panel__hint">
+          {bookingForm.checkInDate && bookingForm.checkOutDate
+            ? 'Check-out has to be after check-in.'
+            : 'Rooms are listed once the check-in and check-out dates are chosen.'}
+        </p>
+      </div>
+  ) : !availableRoomsError && !(bookingForm.multiRoom && bookingForm.sameDates) ? (
+      <div className="field">
+        <label htmlFor="roomId">
+          <Ico d={ICO_BED} size={15} /> {bookingForm.multiRoom ? 'Room' : 'Available rooms'}<Req />
+        </label>
+        <select
+          id="roomId"
+          value={bookingForm.roomId}
+          onChange={(e) => {
+            // Picking again answers the notice, so it goes.
+            setRoomTakenNote('');
+            setBookingForm((f) => ({
+              ...f,
+              roomId: e.target.value,
+              // A bed (or a buyout) was chosen against the
+              // previous room; a different room means a fresh
+              // pick, dormitory or not.
+              bedIds: [],
+              buyout: false,
+              switchableCharges: [],
+              // A concession was agreed against a particular
+              // room's total; picking a different one is a fresh
+              // negotiation.
+              discountAmount: '',
+              discountPercent: '',
+              discountSource: '',
+            }));
+          }}
+          disabled={!availableRooms || !canEditStay || revising}
+          aria-invalid={invalid('roomId')}
+        >
+          <option value="">
+            {availableRooms ? 'Choose a room' : 'Loading…'}
+          </option>
+          {availableRooms
+            ?.filter((r) => String(r.id) === bookingForm.roomId || !extraRoomIds.has(String(r.id)))
+            .map((r) => (
+            <option key={r.id} value={r.id}>
+              {r.roomNumber} — {r.categoryName}
+              {r.floor ? ` · Floor ${r.floor}` : ''}
+            </option>
+          ))}
+        </select>
+        {/* The submit-time "Choose a room." comes second: if the
+            room was taken away by a date change, that is the
+            reason the field is empty and the one worth reading. */}
+        {roomTakenNote ? (
+          <p className="field__error">{roomTakenNote}</p>
+        ) : (
+          fieldErr('roomId')
+        )}
+        {availableRooms && availableRooms.length === 0 && (
+          <p className="bookings-panel__hint">No rooms are free for this date range.</p>
+        )}
+      </div>
+  ) : null;
 
   return (
     <div className="bookings-panel">
@@ -4702,7 +4825,10 @@ export default function Bookings({
         </div>
       )}
 
-      {hoverTile && (
+      <HoverHost
+        ref={hoverHost}
+        render={(hoverTile) =>
+          hoverTile && (
         <div
           className={`tape-tooltip${hoverTile.below ? ' tape-tooltip--below' : ''}${
             hoverTile.booking?.roomCount > 1 ? ' tape-tooltip--sticky' : ''
@@ -4930,7 +5056,9 @@ export default function Bookings({
             </>
           )}
         </div>
-      )}
+          )
+        }
+      />
 
       {/* A click on a partial dormitory tile — every bed for that room and
           night, in one place, so the desk can either finish selling the
@@ -5190,16 +5318,36 @@ export default function Bookings({
                   {/* Separate dates: every room, the first included, is a card of
                       its own, so Room 1 reads as one of a set rather than as the
                       form itself. (Shared dates keep the chooser below.) */}
-                  <div className={separateRooms ? 'booking-form__extra-room' : undefined}>
-                  {separateRooms && (
-                    <div className="booking-form__extra-room-head">
-                      <strong>Room 1</strong>
-                    </div>
-                  )}
+                  <details className="room-card" open>
+                  <summary className="room-card__head">
+                    <RoomBadge />
+                    {/* The room itself once picked, so the title is never mistaken for a
+                        count: "Room 3", then its category. "1 of 2" only when the
+                        booking holds more than one. */}
+                    <strong>{selectedRoom ? `Room ${selectedRoom.roomNumber}` : 'Choose a room'}</strong>
+                    {selectedRoom && <span className="room-card__sub">{selectedRoom.categoryName}</span>}
+                    {(() => {
+                      const n = bookingForm.sameDates
+                        ? pickedRoomIds(bookingForm).filter(Boolean).length
+                        : 1 + bookingForm.extraRooms.length;
+                      return n > 1 ? <span className="room-card__count">1 of {n}</span> : null;
+                    })()}
+                    {/* Housekeeping's word on the room, beside its name. */}
+                    {validRange && bookingForm.checkInDate === today && bookingForm.roomId && (
+                      <CheckInRoomStatus
+                        inline
+                        token={token}
+                        rooms={[{ roomId: bookingForm.roomId, roomNumber: selectedRoom?.roomNumber }]}
+                      />
+                    )}
+                    <span className="room-card__chev" aria-hidden="true" />
+                  </summary>
+                  <div className="room-card__body">
                   <StayDates
                     required
                     keepLength
                     ids={['checkInDate', 'checkOutDate']}
+                    aside={roomAside}
                     checkIn={bookingForm.checkInDate}
                     checkOut={bookingForm.checkOutDate}
                     // Today is the floor: a past night cannot be sold, unless this
@@ -5248,8 +5396,11 @@ export default function Bookings({
                         />
                       )
                     }
+                    // Beside the check-in time whenever the stay is wholly in the
+                    // past — also when its days are already invoiced (pastClosed,
+                    // banner below), so the two times never show as one.
                     outAfter={
-                      pastMode && (
+                      pastRequested && (
                         <input
                           id="pastOutTime"
                           type="time"
@@ -5367,85 +5518,11 @@ export default function Bookings({
                   </div>
                 )}
 
-                {!validRange && (
-                  <div className="field">
-                    <label htmlFor="roomIdWaiting">
-                      {bookingForm.multiRoom ? 'Room' : 'Available rooms'}
-                      <Req />
-                    </label>
-                    <select id="roomIdWaiting" disabled value="">
-                      <option value="">Select a check-out date to see available rooms</option>
-                    </select>
-                    <p className="bookings-panel__hint">
-                      {bookingForm.checkInDate && bookingForm.checkOutDate
-                        ? 'Check-out has to be after check-in.'
-                        : 'Rooms are listed once the check-in and check-out dates are chosen.'}
-                    </p>
-                  </div>
-                )}
                 {validRange && availableRoomsError && (
                   <div ref={roomsErrorRef} className="form-banner form-banner--error">{availableRoomsError}</div>
                 )}
                 {/* Room and its rate sit on one line once a room is picked —
                     the rate only ever qualifies the room above it. */}
-                {validRange && !availableRoomsError && !(bookingForm.multiRoom && bookingForm.sameDates) && (
-                  <div className={selectedRoom ? 'field-row booking-form__room-row' : undefined}>
-                    <div className="field">
-                      <label htmlFor="roomId">
-                        {bookingForm.multiRoom ? 'Room' : 'Available rooms'}<Req />
-                      </label>
-                      <select
-                        id="roomId"
-                        value={bookingForm.roomId}
-                        onChange={(e) => {
-                          // Picking again answers the notice, so it goes.
-                          setRoomTakenNote('');
-                          setBookingForm((f) => ({
-                            ...f,
-                            roomId: e.target.value,
-                            // A bed (or a buyout) was chosen against the
-                            // previous room; a different room means a fresh
-                            // pick, dormitory or not.
-                            bedIds: [],
-                            buyout: false,
-                            switchableCharges: [],
-                            // A concession was agreed against a particular
-                            // room's total; picking a different one is a fresh
-                            // negotiation.
-                            discountAmount: '',
-                            discountPercent: '',
-                            discountSource: '',
-                          }));
-                        }}
-                        disabled={!availableRooms || !canEditStay || revising}
-                        aria-invalid={invalid('roomId')}
-                      >
-                        <option value="">
-                          {availableRooms ? 'Choose a room' : 'Loading…'}
-                        </option>
-                        {availableRooms
-                          ?.filter((r) => String(r.id) === bookingForm.roomId || !extraRoomIds.has(String(r.id)))
-                          .map((r) => (
-                          <option key={r.id} value={r.id}>
-                            {r.roomNumber} — {r.categoryName}
-                            {r.floor ? ` · Floor ${r.floor}` : ''}
-                          </option>
-                        ))}
-                      </select>
-                      {/* The submit-time "Choose a room." comes second: if the
-                          room was taken away by a date change, that is the
-                          reason the field is empty and the one worth reading. */}
-                      {roomTakenNote ? (
-                        <p className="field__error">{roomTakenNote}</p>
-                      ) : (
-                        fieldErr('roomId')
-                      )}
-                      {availableRooms && availableRooms.length === 0 && (
-                        <p className="bookings-panel__hint">No rooms are free for this date range.</p>
-                      )}
-                    </div>
-                  </div>
-                )}
 
                 {validRange && !availableRoomsError && bookingForm.multiRoom && bookingForm.sameDates && (
                   <div id="roomId">
@@ -5468,25 +5545,9 @@ export default function Bookings({
                   </div>
                 )}
 
-                {/* Only for a stay starting today: what housekeeping says now
-                    tells the desk nothing about a room reserved for next week. */}
-                {validRange && bookingForm.checkInDate === today && (
-                  <CheckInRoomStatus
-                    token={token}
-                    rooms={pickedRoomIds(bookingForm)
-                      .filter(Boolean)
-                      .map((id) => ({ roomId: id, roomNumber: availableRooms?.find((r) => String(r.id) === String(id))?.roomNumber }))}
-                  />
-                )}
-
                 {/* With several rooms ticked, each one's details sit in a card of
                     its own, this first room's included, so they read as a set. */}
-                <div className={bookingForm.multiRoom && bookingForm.sameDates && selectedRoom ? 'booking-form__extra-room' : undefined}>
-                {bookingForm.multiRoom && bookingForm.sameDates && selectedRoom && (
-                  <div className="booking-form__extra-room-head">
-                    <strong>Room {selectedRoom.roomNumber}</strong>
-                  </div>
-                )}
+                <div>
 
                 {/* Room facts as chips rather than a label/value table — this
                     is reference detail being skimmed, not data being entered,
@@ -5498,6 +5559,7 @@ export default function Bookings({
                         {formatPrice(selectedRoom.categoryBasePrice)}/night
                       </span>
                       <span className="booking-form__chip">
+                        <Ico d={ICO_LAYERS} />
                         {selectedBeds.length > 0
                           ? selectedBeds.map((b) => b.bedLabel).join(', ')
                           : selectedRoom.categoryName}
@@ -5508,16 +5570,21 @@ export default function Bookings({
                           a second line. Falls back to the legacy single value
                           for rooms saved before beds existed, as the server does. */}
                       {bedSummary(selectedRoom) && (
-                        <span className="booking-form__chip">{bedSummary(selectedRoom)}</span>
+                        <span className="booking-form__chip">
+                          <Ico d={ICO_BED} />
+                          {bedSummary(selectedRoom)}
+                        </span>
                       )}
                       {selectedRoom.bathroomType && (
                         <span className="booking-form__chip">
+                          <Ico d={ICO_BATH} />
                           {BATHROOM_TYPE_LABEL[selectedRoom.bathroomType]}
                         </span>
                       )}
                       {selectedRoom.maxOccupancy && (
                         <span className="booking-form__chip">
-                          Sleeps {selectedRoom.maxOccupancy}
+                          <Ico d={ICO_PEOPLE} />
+                          Capacity: {selectedRoom.maxOccupancy}
                         </span>
                       )}
                     </div>
@@ -5615,7 +5682,9 @@ export default function Bookings({
                   !(isOta && !editing) &&
                   selectedRoom.switchableCharges.length > 0 && (
                     <div className="field">
-                      <label>Extras</label>
+                      <label>
+                        <Ico d={ICO_STAR} size={13} /> Extras
+                      </label>
                       <div className="checkbox-grid checkbox-grid--fit">
                         {selectedRoom.switchableCharges.map((charge) => {
                           const selection = selectionOf(bookingForm.switchableCharges, charge.id);
@@ -5648,6 +5717,7 @@ export default function Bookings({
 
                 </div>
                   </div>
+                </details>
 
                 {/* More rooms on the same booking. Each further room is a card
                     of its own; the switch says whether they all keep the dates
@@ -5657,6 +5727,8 @@ export default function Bookings({
                     {bookingForm.extraRooms.map((room, i) => (
                       <ExtraRoomCard
                         key={room.key}
+                        total={1 + bookingForm.extraRooms.length}
+                        today={today}
                         room={room}
                         index={i}
                         token={token}
@@ -5941,6 +6013,8 @@ export default function Bookings({
                   lines={bookingForm.advanceLines}
                   onChange={onBookingAdvanceLines}
                   idPrefix="newBookingAdvance"
+                  invalidId={fieldError?.id}
+                  errorFor={fieldErr}
                   maxLines={editing ? 1 : 5}
                   lockedTotal={bookingForm.collectFull && quote ? quote.totalPrice : null}
                   error={
@@ -5950,14 +6024,6 @@ export default function Bookings({
                           The amount entered exceeds the stay total of {formatPrice(quote.totalPrice)}. Please enter {formatPrice(quote.totalPrice)} or less.
                         </p>
                       )}
-                      {paidInFull && (
-                        <p className="bookings-panel__hint">
-                          Full payment of {formatPrice(quote.totalPrice)} is being collected at booking.
-                        </p>
-                      )}
-                      {fieldErr(paymentFieldId('newBookingAdvance', 'Amount'))}
-                      {fieldErr(paymentFieldId('newBookingAdvance', 'Method'))}
-                      {fieldErr(paymentFieldId('newBookingAdvance', 'Reference'))}
                     </>
                   }
                 />
@@ -6029,6 +6095,7 @@ export default function Bookings({
                     lines={bookingForm.pastFinalLines}
                     onChange={(lines) => setBookingForm((f) => ({ ...f, pastFinalLines: lines }))}
                     idPrefix="pastFinal"
+                    invalidId={fieldError?.id}
                     required
                     error={
                       <>
@@ -6954,29 +7021,14 @@ export default function Bookings({
                       <button
                         type="button"
                         className="btn-accent"
-                        // Deliberately NOT disabled on a future stay. A disabled
-                        // button answers a click with nothing at all: reception
-                        // pressed Check in, the form did not open, and the
-                        // screen said nothing about why. The title only appears
-                        // on hover, which a touch screen never does — and
-                        // browsers suppress tooltips on disabled controls
-                        // anyway.
-                        //
-                        // So the click is allowed through and refused out loud.
-                        // The server refuses it too, with the same rule; this is
-                        // the half that reaches the desk without a round trip.
+                        // Blocked until the reserved date; the note in the body says why,
+                        // so the button isn't silent on a touch screen.
                         onClick={() => {
-                          if (!canCheckInNow) {
-                            setActionError(
-                              `This stay is reserved for ${formatDateLong(bookingDetail.checkInDate)} — check-in opens on that date.`
-                            );
-                            return;
-                          }
                           setActionError('');
                           setCheckInRoomId(null);
                           setShowCheckInForm(true);
                         }}
-                        disabled={actionSubmitting}
+                        disabled={actionSubmitting || !canCheckInNow}
                         title={canCheckInNow ? undefined : 'Check-in opens on the reserved date.'}
                       >
                         {roomsAwaiting.length > 1 || (bookingDetail.rooms?.length > 1 && bookingDetail.status !== 'BOOKED')
@@ -7752,8 +7804,16 @@ function PartyEditor({
                     />
                   </div>
                 ) : (
-                  // Keeps the other adults' columns under the primary's.
-                  <span className="bookings-panel__addr-spacer" />
+                  <div className="field">
+                    <label htmlFor={`${idPrefix}AdultAddress-${index}`}>Address</label>
+                    <input
+                      id={`${idPrefix}AdultAddress-${index}`}
+                      maxLength={500}
+                      autoComplete="street-address"
+                      value={adult.address ?? ''}
+                      onChange={(e) => onUpdate('adults', index, { address: e.target.value })}
+                    />
+                  </div>
                 ))}
               <div className="field">
                 <label htmlFor={`${idPrefix}AdultIdProofType-${index}`}>
@@ -7937,20 +7997,6 @@ function PartyEditor({
       >
         + Add child
       </button>
-      <p className="bookings-panel__hint">
-        {/* The bracket over the two fields says one of them is enough; this
-            says which stay is asking and what else it wants alongside — the
-            ID type, which does carry a mark of its own. */}
-        {idRequired && (
-          <>
-            <strong>A walk-in is checked in as it saves, so the primary guest needs an ID type, plus
-            either the number or the document.</strong>{' '}
-          </>
-        )}
-        Either an ID number or a document identifies a guest — one is enough, both is better.
-        Documents accept an image (JPG/PNG/WEBP) or PDF, up to 5MB. An uploaded document replaces what
-        is on file; removing the guest is what takes one off a booking.
-      </p>
     </>
   );
 }

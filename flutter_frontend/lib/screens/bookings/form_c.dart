@@ -155,8 +155,12 @@ class ForeignGuestCard extends StatelessWidget {
                   children: [
                     for (final (field, label) in fields)
                       // Keyed by the map, so another guest's values rebuild it.
+                      // A string, not a record: `ObjectKey((data, field))` is a
+                      // new object every build, so every rebuild (the keyboard
+                      // opening resizes the screen) recreated the field and
+                      // dropped its focus — the keyboard shut as it opened.
                       _Field(
-                        key: ObjectKey((data, field)),
+                        key: ValueKey('${identityHashCode(data)}-$field'),
                         data: data,
                         field: field,
                         label: label,

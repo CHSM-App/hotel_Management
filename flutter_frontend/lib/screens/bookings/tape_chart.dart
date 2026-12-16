@@ -855,9 +855,8 @@ class _TapeChartState extends ConsumerState<TapeChart>
             setState(() => _searchOpen = open);
             if (!open) ref.read(bookingViewModelProvider.notifier).setChartSearch('');
           },
-          // Guest search, on the Windows app only.
-          search: !kIsWeb && defaultTargetPlatform == TargetPlatform.windows
-              ? _SearchBar(
+          // Guest search: an icon that opens the field on narrow layouts (iPad).
+          search: _SearchBar(
                   autofocus: _searchOpen,
                   value: state.chartSearch,
                   hitCount: state.chartSearchHits.length,
@@ -874,8 +873,7 @@ class _TapeChartState extends ConsumerState<TapeChart>
                   onPick: _pickHit,
                   onPrev: () => _stepHit(-1),
                   onNext: () => _stepHit(1),
-                )
-              : null,
+              ),
           sections: sections,
           today: todayDate,
           from: state.chartFrom,
@@ -2871,15 +2869,15 @@ class _RoomRow extends StatelessWidget {
                   itemBuilder: (context, i) {
                     final d = dates[i];
                     final stay = room.stayOn(d);
-                    final prevStay = room.stayOn(d.subtract(const Duration(days: 1)));
-                    final nextStay = room.stayOn(d.add(const Duration(days: 1)));
-                    final draft = stay == null ? room.draftOn(d) : null;
-                    final prevDraft = prevStay == null
-                        ? room.draftOn(d.subtract(const Duration(days: 1)))
-                        : null;
-                    final nextDraft = nextStay == null
-                        ? room.draftOn(d.add(const Duration(days: 1)))
-                        : null;
+                    final prevDay = d.subtract(const Duration(days: 1));
+                    final nextDay = d.add(const Duration(days: 1));
+                    final prevStay = room.stayOn(prevDay);
+                    final nextStay = room.stayOn(nextDay);
+                    // draftOnRaw: the stay for each night is already known
+                    // above, so draftOn's own repeat stayOn scan is skipped.
+                    final draft = stay == null ? room.draftOnRaw(d) : null;
+                    final prevDraft = prevStay == null ? room.draftOnRaw(prevDay) : null;
+                    final nextDraft = nextStay == null ? room.draftOnRaw(nextDay) : null;
                     final isToday = _isSameDay(d, today);
                     return _Tile(
                           stay: stay,

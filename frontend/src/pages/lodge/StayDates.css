@@ -5,66 +5,109 @@
 .field input.stay-dates__box:not(:disabled) { background: var(--surface); cursor: pointer; }
 .field input.stay-dates__box.is-open { border-color: var(--brand); }
 
+.stay-dates {
+  /* The calendar's own palette: a clear blue for the chosen days, a pale one
+     for the stretch between them. */
+  --stay-blue: #2a9ad8;
+  --stay-band: #e3f1fa;
+}
+
 .stay-dates__pop {
   position: absolute;
   z-index: 30;
-  top: calc(100% + 6px);
+  top: calc(100% + 8px);
   left: 0;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 28px;
-  width: min(680px, 100%);
-  padding: 16px;
-  background: var(--surface);
-  border: 1px solid var(--border);
+  gap: 36px;
+  width: min(820px, 100%);
+  padding: 22px 24px 16px;
+  background: #fff;
+  border: 0;
   border-radius: 14px;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.18);
+  box-shadow: 0 10px 34px rgba(15, 23, 42, 0.22);
+  color: #222;
 }
 .stay-dates__month { text-align: center; }
-.stay-dates__grid { display: grid; grid-template-columns: repeat(7, 1fr); row-gap: 4px; margin-top: 12px; }
-.stay-dates__grid small { padding-bottom: 6px; border-bottom: 1px solid var(--border); color: var(--text-muted); }
+.stay-dates__month > strong { display: block; font-size: 15px; font-weight: 700; color: #333; line-height: 32px; }
+.stay-dates__grid { display: grid; grid-template-columns: repeat(7, 1fr); row-gap: 4px; margin-top: 14px; }
+.stay-dates__grid small {
+  padding-bottom: 10px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid #e6e8ec;
+  color: #6b7280;
+  font-size: 12px;
+  font-weight: 600;
+}
 .stay-dates__grid span { display: flex; justify-content: center; }
 .stay-dates__grid button {
-  width: 38px;
-  height: 38px;
+  width: 42px;
+  height: 42px;
   padding: 0;
   border: 0;
   border-radius: 50%;
   background: transparent;
-  color: inherit;
+  color: #222;
   font: inherit;
+  font-size: 15px;
   cursor: pointer;
 }
-.stay-dates__grid button:hover:not(:disabled) { box-shadow: inset 0 0 0 1px var(--brand); }
-.stay-dates__grid button:disabled { color: var(--text-muted); opacity: 0.45; cursor: default; }
+.stay-dates__grid button:hover:not(:disabled) { box-shadow: inset 0 0 0 1.5px var(--stay-blue); }
+.stay-dates__grid button:disabled { color: #b8bcc4; cursor: default; }
 .stay-dates__grid .is-today button { font-weight: 700; }
-.stay-dates__grid .is-between { background: color-mix(in srgb, var(--brand) 12%, transparent); }
-.stay-dates__grid .is-start { background: linear-gradient(90deg, transparent 50%, color-mix(in srgb, var(--brand) 12%, transparent) 50%); }
-.stay-dates__grid .is-end { background: linear-gradient(270deg, transparent 50%, color-mix(in srgb, var(--brand) 12%, transparent) 50%); }
+.stay-dates__grid .is-between { background: var(--stay-band); }
+.stay-dates__grid .is-start { background: linear-gradient(90deg, transparent 50%, var(--stay-band) 50%); }
+.stay-dates__grid .is-end { background: linear-gradient(270deg, transparent 50%, var(--stay-band) 50%); }
 .stay-dates__grid .is-start.is-alone { background: none; }
 .stay-dates__grid .is-start button,
-.stay-dates__grid .is-end button { background: var(--brand); color: #fff; opacity: 1; }
+.stay-dates__grid .is-end button { background: var(--stay-blue); color: #fff; font-weight: 600; }
 
 .stay-dates__nav {
   position: absolute;
-  top: 10px;
-  left: 12px;
+  top: 22px;
+  left: 20px;
   width: 32px;
   height: 32px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 50%;
   background: transparent;
-  color: inherit;
-  font-size: 22px;
+  color: #6b7280;
+  font-size: 24px;
   line-height: 1;
   cursor: pointer;
 }
-.stay-dates__nav--next { left: auto; right: 12px; }
-.stay-dates__nav:disabled { opacity: 0.3; cursor: default; }
-.stay-dates__hint { grid-column: 1 / -1; margin: -12px 0 0; font-size: 12px; color: var(--text-muted); text-align: center; }
+.stay-dates__nav:hover:not(:disabled) { background: #f1f3f5; color: #222; }
+.stay-dates__nav--next { left: auto; right: 20px; }
+.stay-dates__nav:disabled { color: #cfd3d9; cursor: default; }
+.stay-dates__hint { grid-column: 1 / -1; margin: 0; font-size: 12.5px; color: #6b7280; text-align: center; }
 
 @media (max-width: 640px) {
   .stay-dates__pop { grid-template-columns: minmax(0, 1fr); padding: 12px; }
   .stay-dates__month + .stay-dates__month { display: none; }
-  .stay-dates__grid button { width: 36px; height: 36px; }
+  .stay-dates__grid button { width: 38px; height: 38px; }
+}
+
+/* Stands in for the second date box's id; focus is handed on to the one field. */
+.stay-dates__sentinel { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.stay-dates > .field { flex: 1 1 auto; min-width: 0; }
+
+/* In the booking form the dates and the room (passed in as `aside`) share one
+   row, half each. Narrow modals stack, as every row does. */
+@container bookingmodal (min-width: 641px) {
+  .booking-form .stay-dates {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+
+/* Dates and the past-booking times: each in a labelled column, all on one line.
+   The date column takes what the two times leave. */
+.booking-form .booking-form__date-time { flex-wrap: nowrap; }
+.booking-form .booking-form__date-time > .stay-dates__col { flex: 1 1 0; min-width: 0; margin: 0; }
+.booking-form .booking-form__date-time > .stay-dates__col--time { flex: 0 0 132px; }
+.booking-form .stay-dates__col > input { width: 100%; min-width: 0; }
+/* Phones: dates on their own line, the two times sharing the next. */
+@media (max-width: 640px) {
+  .booking-form .booking-form__date-time { flex-wrap: wrap; }
+  .booking-form .booking-form__date-time > .stay-dates__col { flex-basis: 100%; }
+  .booking-form .booking-form__date-time > .stay-dates__col--time { flex: 1 1 0; }
 }

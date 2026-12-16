@@ -330,7 +330,7 @@ const accRangePresets = ['Today', 'Yesterday', 'Last 7 days', 'This month', 'Las
     'Yesterday' => (day(1), day(1)),
     'Last 7 days' => (day(6), day(0)),
     'Last month' => (DateTime(now.year, now.month - 1, 1), DateTime(now.year, now.month, 0)),
-    _ => (DateTime(now.year, now.month, 1), day(0)),
+    _ => (DateTime(now.year, now.month, 1), DateTime(now.year, now.month + 1, 0)),
   };
 }
 

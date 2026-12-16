@@ -67,8 +67,8 @@ class GuestDraft {
   /// copies their ID document from on save, unless a new photo is attached.
   int? fromBookingId;
 
-  /// Only the primary guest's is saved; a row keeps it so swapping who is
-  /// primary doesn't lose it. Not part of [toJson].
+  /// Postal address, optional. Sent for additional guests too; a row keeps it
+  /// so swapping who is primary doesn't lose it.
   String address;
 
   GuestDraft({
@@ -94,6 +94,7 @@ class GuestDraft {
     if (id != null) 'id': id,
     'name': name.trim(),
     if (phone.trim().isNotEmpty) 'phone': phone.trim(),
+    if (address.trim().isNotEmpty) 'address': address.trim(),
     if (idProofType != null) 'idProofType': idProofType,
     if (idProofNumber.trim().isNotEmpty) 'idProofNumber': idProofNumber.trim(),
     'isChild': isChild,

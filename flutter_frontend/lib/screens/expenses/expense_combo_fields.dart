@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/models/asset.dart' show Vendor;
+import '../../domain/models/expense.dart' show expenseTitleOptions;
+import '../../presentation/providers/view_model_provider.dart';
+import '../../widgets/neu.dart';
 import '../theme.dart';
 
 /// A text field that suggests as you type and lets you pick or keep typing a
@@ -15,6 +19,9 @@ class CategoryComboField extends StatefulWidget {
   final String label;
   final bool required;
   final String? errorText;
+  final String hint;
+  final FocusNode? focusNode;
+  final TextCapitalization textCapitalization;
 
   const CategoryComboField({
     super.key,
@@ -23,6 +30,9 @@ class CategoryComboField extends StatefulWidget {
     this.label = 'Category',
     this.required = true,
     this.errorText,
+    this.hint = 'Utilities, Repairs, Salaries…',
+    this.focusNode,
+    this.textCapitalization = TextCapitalization.none,
   });
 
   @override
@@ -35,11 +45,11 @@ class _CategoryComboFieldState extends State<CategoryComboField> {
   // setState calls) would break RawAutocomplete's own focus tracking mid-
   // interaction, which is what made a tapped suggestion sometimes fail to
   // actually land in the field.
-  final _focusNode = FocusNode();
+  late final _focusNode = widget.focusNode ?? FocusNode();
 
   @override
   void dispose() {
-    _focusNode.dispose();
+    if (widget.focusNode == null) _focusNode.dispose();
     super.dispose();
   }
 
@@ -63,21 +73,13 @@ class _CategoryComboFieldState extends State<CategoryComboField> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             if (label.isNotEmpty) ...[
-              Text.rich(
-                TextSpan(
-                  text: label,
-                  style: AppTheme.fieldLabel(context),
-                  children: required
-                      ? const [TextSpan(text: ' *', style: TextStyle(color: AppTheme.danger, fontWeight: FontWeight.w700))]
-                      : null,
-                ),
-              ),
-              const SizedBox(height: AppTheme.s8),
+              _ComboLabel(label, required: required),
             ],
             _ComboWell(
               controller: fieldController,
               focusNode: focusNode,
-              hint: 'Utilities, Repairs, Salaries…',
+              hint: widget.hint,
+              textCapitalization: widget.textCapitalization,
               hasError: errorText != null,
             ),
             if (errorText != null) ...[
@@ -96,6 +98,49 @@ class _CategoryComboFieldState extends State<CategoryComboField> {
   }
 }
 
+/// The Title box: starter suggestions plus titles already logged. It fetches
+/// them itself because the list on the expenses screen may be filtered.
+class ExpenseTitleField extends ConsumerStatefulWidget {
+  final TextEditingController controller;
+  final FocusNode focusNode;
+  final String? errorText;
+
+  const ExpenseTitleField({super.key, required this.controller, required this.focusNode, this.errorText});
+
+  @override
+  ConsumerState<ExpenseTitleField> createState() => _ExpenseTitleFieldState();
+}
+
+class _ExpenseTitleFieldState extends ConsumerState<ExpenseTitleField> {
+  List<String> _options = expenseTitleOptions(const []);
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final expenses = await ref.read(expensesViewModelProvider.notifier).usecase.expenses();
+      if (mounted) setState(() => _options = expenseTitleOptions(expenses.map((e) => e.title)));
+    } catch (_) {
+      // Offline or refused: the starter titles are still there.
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => CategoryComboField(
+    controller: widget.controller,
+    focusNode: widget.focusNode,
+    options: _options,
+    label: 'Title',
+    hint: 'Pick a title or type your own',
+    errorText: widget.errorText,
+    textCapitalization: TextCapitalization.words,
+  );
+}
+
 /// Same shape as [CategoryComboField], but matches across name/phone/email
 /// and hands back the whole [Vendor] on pick — mirrors VendorField in
 /// ExpensesPanel.jsx.
@@ -103,12 +148,14 @@ class VendorComboField extends StatefulWidget {
   final TextEditingController controller;
   final List<Vendor> vendors;
   final String label;
+  final ValueChanged<Vendor>? onPick;
 
   const VendorComboField({
     super.key,
     required this.controller,
     required this.vendors,
     this.label = 'Vendor',
+    this.onPick,
   });
 
   @override
@@ -135,20 +182,21 @@ class _VendorComboFieldState extends State<VendorComboField> {
       textEditingController: controller,
       focusNode: _focusNode,
       displayStringForOption: (v) => v.name,
+      onSelected: widget.onPick,
       optionsBuilder: (value) {
         final needle = value.text.trim().toLowerCase();
         if (needle.isEmpty) return vendors;
         return vendors.where((v) =>
             v.name.toLowerCase().contains(needle) ||
             v.phone.toLowerCase().contains(needle) ||
+            v.altPhone.contains(needle) ||
             v.email.toLowerCase().contains(needle));
       },
       fieldViewBuilder: (context, fieldController, focusNode, onSubmit) {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(label, style: AppTheme.fieldLabel(context)),
-            const SizedBox(height: AppTheme.s8),
+            _ComboLabel(label),
             _ComboWell(controller: fieldController, focusNode: focusNode, hint: 'Vendor name or phone…'),
           ],
         );
@@ -168,35 +216,62 @@ class _ComboWell extends StatelessWidget {
   final FocusNode focusNode;
   final String hint;
   final bool hasError;
+  final TextCapitalization textCapitalization;
 
-  const _ComboWell({required this.controller, required this.focusNode, required this.hint, this.hasError = false});
+  const _ComboWell({
+    required this.controller,
+    required this.focusNode,
+    required this.hint,
+    this.hasError = false,
+    this.textCapitalization = TextCapitalization.none,
+  });
 
+  // The same well, sizes and padding as NeuField, so the two sit level in a row.
   @override
   Widget build(BuildContext context) {
+    final roomy = RoomyForm.on(context);
     return AnimatedBuilder(
       animation: focusNode,
-      builder: (context, _) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: AppTheme.s16),
-        decoration: BoxDecoration(
-          color: AppTheme.bg,
-          borderRadius: BorderRadius.circular(AppTheme.rSmall),
-          border: Border.all(
-            color: hasError ? AppTheme.danger : (focusNode.hasFocus ? AppTheme.accent : AppTheme.border),
-            width: focusNode.hasFocus || hasError ? 1.6 : 1,
-          ),
-        ),
+      builder: (context, _) => NeuPressed(
+        focused: focusNode.hasFocus,
+        hasError: hasError,
+        padding: const EdgeInsets.symmetric(horizontal: AppTheme.s12),
         child: TextField(
           controller: controller,
           focusNode: focusNode,
-          style: const TextStyle(color: AppTheme.heading, fontSize: 15),
+          textCapitalization: textCapitalization,
+          style: TextStyle(color: AppTheme.heading, fontSize: roomy ? 15.5 : 14),
           cursorColor: AppTheme.accent,
           decoration: InputDecoration(
             hintText: hint,
-            hintStyle: const TextStyle(color: AppTheme.muted),
+            hintStyle: TextStyle(color: AppTheme.muted, fontSize: roomy ? 15 : 13),
             border: InputBorder.none,
             isDense: true,
-            contentPadding: const EdgeInsets.symmetric(vertical: 14),
+            contentPadding: EdgeInsets.symmetric(vertical: roomy ? 8 : 6),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ComboLabel extends StatelessWidget {
+  final String label;
+  final bool required;
+  const _ComboLabel(this.label, {this.required = false});
+
+  @override
+  Widget build(BuildContext context) {
+    final roomy = RoomyForm.on(context);
+    return Padding(
+      padding: EdgeInsets.only(bottom: roomy ? 6 : AppTheme.s4),
+      child: Text.rich(
+        TextSpan(
+          text: label,
+          style: AppTheme.fieldLabel(context)?.copyWith(fontSize: roomy ? 13.5 : null),
+          children: required
+              ? const [TextSpan(text: ' *', style: TextStyle(color: AppTheme.danger, fontWeight: FontWeight.w700))]
+              : null,
         ),
       ),
     );

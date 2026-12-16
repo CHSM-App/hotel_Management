@@ -104,7 +104,7 @@ class _LedgerPageState extends ConsumerState<LedgerPage> {
     final r = await showAppDateRangePicker(
       context: context,
       firstDate: DateTime(now.year - 5),
-      lastDate: now,
+      lastDate: DateTime(now.year, now.month + 1, 0),
       initialDateRange: DateTimeRange(start: _from, end: _to),
     );
     if (r == null) return;
@@ -322,17 +322,13 @@ class _LedgerPageState extends ConsumerState<LedgerPage> {
       // The same round "+" the Expenses list has, on every ledger.
       floatingActionButton: !_canAdd
           ? null
-          // On the desktop table the button sits above the pinned total line.
-          : Padding(
-              padding: EdgeInsets.only(bottom: tableMode ? 52 : 0),
-              child: FloatingActionButton(
-                backgroundColor: AppTheme.ctaBg(context),
-                foregroundColor: AppTheme.ctaFg(context),
-                elevation: 2,
-                tooltip: widget.kind == 'expenses' ? 'Add expense' : 'Add voucher',
-                onPressed: _add,
-                child: const Icon(Icons.add_rounded),
-              ),
+          : FloatingActionButton(
+              backgroundColor: AppTheme.ctaBg(context),
+              foregroundColor: AppTheme.ctaFg(context),
+              elevation: 2,
+              tooltip: widget.kind == 'expenses' ? 'Add expense' : 'Add voucher',
+              onPressed: _add,
+              child: const Icon(Icons.add_rounded),
             ),
       // One page that scrolls top to bottom: the filters, the totals, then every row.
       body: RefreshIndicator(
