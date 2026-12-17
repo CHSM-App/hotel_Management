@@ -44,7 +44,7 @@
     "node": ">=20.19"
   },
   "overrides": {
-    "tedious": "^19.2.2",
+    "tedious": "^20.6.0",
     "qs": "^6.16.0",
     "@azure/msal-node": "^7.1.2"
   }
