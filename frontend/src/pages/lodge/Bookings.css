@@ -799,7 +799,10 @@
   position: relative;
   display: grid;
   /* The document is two icon buttons now: ID number takes all the rest. */
-  grid-template-columns: minmax(0, 1fr) auto;
+  /* The floor is the "Document" label's width: only the first row shows its
+     labels, so without it that row's last column is wider than the rest and
+     the ID number boxes stop lining up down the list. */
+  grid-template-columns: minmax(0, 1fr) minmax(76px, auto);
   gap: 10px;
   align-items: end;
   /* Room above for the caption, which is out of flow. Taken as padding rather
@@ -3978,8 +3981,14 @@ button.on-file:hover { background: color-mix(in srgb, var(--color-success, #1a7f
   border-radius: var(--rc-radius);
   background: var(--surface);
   box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04);
-  overflow: hidden;
+  /* Not hidden: the stay-dates calendar drops out of the card and must not be
+     clipped. The header rounds its own corners instead. */
+  overflow: visible;
 }
+.booking-form .room-card > .room-card__head {
+  border-radius: calc(var(--rc-radius) - 1px) calc(var(--rc-radius) - 1px) 0 0;
+}
+.booking-form .room-card:not([open]) > .room-card__head { border-radius: calc(var(--rc-radius) - 1px); }
 
 /* Header: a tinted band with the identity of the room, status and actions. */
 .booking-form .room-card__head {

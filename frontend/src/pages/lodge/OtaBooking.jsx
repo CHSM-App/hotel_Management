@@ -28,7 +28,7 @@ export function OtaCard({ ota, required, editing, onChange, fieldErr }) {
         <div className="field">
           <label htmlFor="otaPlatform">Booked through</label>
           <select id="otaPlatform" value={!ota ? '' : other ? 'other' : ota.channel} onChange={(e) => pick(e.target.value)}>
-            <option value="">{required ? 'Choose the platform' : 'Direct'}</option>
+            <option value="">{required ? 'Choose the platform' : 'Direct (Front desk)'}</option>
             {OTA_PLATFORMS.map((key) => <option key={key} value={key}>{channelInfo(key).name}</option>)}
             <option value="other">Other platform</option>
           </select>
