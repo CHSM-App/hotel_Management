@@ -1,0 +1,107 @@
+name: Windows Release
+
+# Manual only (Actions > Windows Release > Run workflow). The version and the tag
+# vX.Y.Z come from flutter_frontend/pubspec.yaml. Default is a dry run (installer
+# as an artifact, nothing published). Untick dry_run to publish; untick
+# pre-release too for a real release that installed apps and the landing page pick
+# up (releases/latest skips pre-releases). Android is released separately by
+# release.yml; both attach files to the same vX.Y.Z release.
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Dry run — build the installer as an artifact, publish no release'
+        type: boolean
+        default: true
+      prerelease:
+        description: 'Publish as pre-release (testing). Only applies when dry run is off'
+        type: boolean
+        default: true
+      force:
+        description: 'Force the update — clients cannot dismiss the prompt'
+        type: boolean
+        default: false
+      message:
+        description: 'Optional note shown in the update dialog'
+        type: string
+        default: ''
+
+permissions:
+  contents: write
+
+env:
+  FLUTTER_VERSION: '3.44.0'
+
+jobs:
+  build:
+    runs-on: windows-2022
+    defaults: { run: { working-directory: flutter_frontend } }
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: v
+        shell: bash
+        run: |
+          v=$(grep -m1 '^version:' pubspec.yaml | sed 's/version: *//' | cut -d+ -f1 | tr -d '\r')
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "tag=v$v" >> "$GITHUB_OUTPUT"
+
+      # cache: false — a cached CMakeCache pins a stale Visual Studio generator.
+      - uses: subosito/flutter-action@v2
+        with: { flutter-version: '${{ env.FLUTTER_VERSION }}', channel: stable, cache: false }
+      - run: flutter clean
+      - run: flutter pub get
+
+      - name: Build Windows release
+        env: { CMAKE_GENERATOR: 'Visual Studio 17 2022' }
+        run: flutter build windows --release
+
+      - name: Download VC++ Redistributable
+        shell: pwsh
+        run: Invoke-WebRequest -Uri 'https://aka.ms/vs/17/release/vc_redist.x64.exe' -OutFile 'windows/vc_redist.x64.exe'
+
+      - name: Build installer
+        shell: pwsh
+        run: '& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DAppVersion=${{ steps.v.outputs.version }}" windows\installer.iss'
+
+      # What installed apps poll (lib/core/update/updater.dart). releases/latest
+      # skips pre-releases, so a pre-release never reaches installed desks.
+      - name: Write update manifest
+        shell: bash
+        run: |
+          mkdir -p build/windows/dist
+          cat > build/windows/dist/windows-latest.json <<JSON
+          {
+            "version": "${{ steps.v.outputs.version }}",
+            "url": "https://github.com/${{ github.repository }}/releases/download/${{ steps.v.outputs.tag }}/CheckinKaroSetup.exe",
+            "force": ${{ inputs.force || false }},
+            "message": "${{ inputs.message }}"
+          }
+          JSON
+          cat build/windows/dist/windows-latest.json
+
+      - name: Zip portable build
+        shell: pwsh
+        run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath build/windows/dist/checkin-karo-${{ steps.v.outputs.tag }}-windows.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-${{ steps.v.outputs.tag }}
+          path: |
+            flutter_frontend/build/windows/dist/CheckinKaroSetup.exe
+            flutter_frontend/build/windows/dist/checkin-karo-*-windows.zip
+            flutter_frontend/build/windows/dist/windows-latest.json
+          retention-days: 30
+
+      - name: Publish GitHub Release
+        if: ${{ !inputs.dry_run }}
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.v.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          prerelease: ${{ inputs.prerelease }}
+          generate_release_notes: true
+          files: |
+            flutter_frontend/build/windows/dist/CheckinKaroSetup.exe
+            flutter_frontend/build/windows/dist/checkin-karo-*-windows.zip
+            flutter_frontend/build/windows/dist/windows-latest.json

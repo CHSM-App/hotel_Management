@@ -1,12 +1,9 @@
-name: Release apps
+name: Release Android
 
-# Production: push a v* tag — builds and publishes.
-# Testing: run by hand. Default is a dry run (artifacts only); untick dry_run to
-# publish a pre-release, which installed apps and the landing page ignore
-# (releases/latest skips pre-releases). Untick "pre-release" on GitHub to promote it.
+# Manual only (Actions > Release Android > Run workflow). The tag vX.Y.Z comes from
+# the pubspec version. Default is a dry run (APK as an artifact only). Untick
+# dry_run to publish. Windows is released separately by windows-release.yml.
 on:
-  push:
-    tags: ['v*']
   workflow_dispatch:
     inputs:
       dry_run:
@@ -17,14 +14,6 @@ on:
         description: 'Publish as pre-release (testing). Only applies when dry run is off'
         type: boolean
         default: true
-      force:
-        description: 'Force the update — clients cannot dismiss the prompt'
-        type: boolean
-        default: false
-      message:
-        description: 'Optional note shown in the update dialog'
-        type: string
-        default: ''
 
 permissions:
   contents: write
@@ -40,27 +29,11 @@ jobs:
       tag: ${{ steps.v.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
-      # Tag must match pubspec version (v1.2.3 <-> version: 1.2.3+N), else the exe reports the wrong version.
       - id: v
         run: |
           v=$(grep -m1 '^version:' flutter_frontend/pubspec.yaml | sed 's/version: *//' | cut -d+ -f1 | tr -d '\r')
-          if [ "$GITHUB_REF_TYPE" = tag ] && [ "${GITHUB_REF_NAME#v}" != "$v" ]; then
-            echo "::error::tag $GITHUB_REF_NAME != pubspec $v"; exit 1
-          fi
           echo "version=$v" >> "$GITHUB_OUTPUT"
           echo "tag=v$v" >> "$GITHUB_OUTPUT"
-
-      # A test run must not overwrite or demote a version users already have.
-      - name: Refuse to replace a stable release
-        if: github.event_name == 'workflow_dispatch' && !inputs.dry_run
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ steps.v.outputs.tag }}
-        run: |
-          state=$(gh release list -R "$GITHUB_REPOSITORY" -L 100 --json tagName,isPrerelease -q ".[] | select(.tagName == \"$TAG\") | .isPrerelease")
-          if [ "$state" = false ]; then
-            echo "::error::$TAG is already released — bump pubspec first"; exit 1
-          fi
 
   android:
     needs: version
@@ -113,64 +86,9 @@ jobs:
           name: apk
           path: flutter_frontend/checkin-karo-${{ needs.version.outputs.tag }}.apk
 
-  windows:
-    needs: version
-    runs-on: windows-2022
-    defaults: { run: { working-directory: flutter_frontend } }
-    steps:
-      - uses: actions/checkout@v4
-      # cache: false — a cached CMakeCache pins a stale Visual Studio generator.
-      - uses: subosito/flutter-action@v2
-        with: { flutter-version: '${{ env.FLUTTER_VERSION }}', channel: stable, cache: false }
-      - run: flutter clean
-      - run: flutter pub get
-
-      - name: Build Windows release
-        env: { CMAKE_GENERATOR: 'Visual Studio 17 2022' }
-        run: flutter build windows --release
-
-      - name: Download VC++ Redistributable
-        shell: pwsh
-        run: Invoke-WebRequest -Uri 'https://aka.ms/vs/17/release/vc_redist.x64.exe' -OutFile 'windows/vc_redist.x64.exe'
-
-      - name: Build installer
-        shell: pwsh
-        run: |
-          $v = (Select-String -Path pubspec.yaml -Pattern '^version:\s*([^+\s]+)').Matches[0].Groups[1].Value
-          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DAppVersion=$v" windows\installer.iss
-
-      # What installed apps poll (lib/core/update/updater.dart). releases/latest
-      # skips pre-releases, so a pre-release never reaches installed desks.
-      - name: Write update manifest
-        shell: bash
-        run: |
-          mkdir -p build/windows/dist
-          cat > build/windows/dist/windows-latest.json <<JSON
-          {
-            "version": "${{ needs.version.outputs.version }}",
-            "url": "https://github.com/${{ github.repository }}/releases/download/${{ needs.version.outputs.tag }}/CheckinKaroSetup.exe",
-            "force": ${{ inputs.force || false }},
-            "message": "${{ inputs.message }}"
-          }
-          JSON
-          cat build/windows/dist/windows-latest.json
-
-      - name: Zip portable build
-        shell: pwsh
-        run: |
-          Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath build/windows/dist/checkin-karo-${{ needs.version.outputs.tag }}-windows.zip
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: windows
-          path: |
-            flutter_frontend/build/windows/dist/CheckinKaroSetup.exe
-            flutter_frontend/build/windows/dist/checkin-karo-*-windows.zip
-            flutter_frontend/build/windows/dist/windows-latest.json
-
   release:
-    needs: [version, android, windows]
-    if: github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && !inputs.dry_run)
+    needs: [version, android]
+    if: ${{ !inputs.dry_run }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -179,6 +97,6 @@ jobs:
         with:
           tag_name: ${{ needs.version.outputs.tag }}
           target_commitish: ${{ github.sha }}
-          prerelease: ${{ github.event_name == 'workflow_dispatch' && inputs.prerelease }}
+          prerelease: ${{ inputs.prerelease }}
           files: dist/*
           generate_release_notes: true
