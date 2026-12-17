@@ -161,3 +161,32 @@
     transition: none;
   }
 }
+
+/* Expenses table: header pinned under the top bar, Total pinned to the bottom
+   edge of the screen, rows grouped under a day band. Sticky needs the wrapper
+   not to scroll, so on desktop it's overflow: visible (phones keep the swipe). */
+@media (min-width: 801px) {
+  .exp-sticky { overflow: visible; }
+  .exp-sticky thead th { top: var(--dash-topbar-h, 0); z-index: 2; }
+}
+.exp-sticky tfoot td {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  padding: 12px 16px;
+  background: #f1eefc;
+  border-top: 2px solid #ddd6f7;
+  font-weight: 700;
+  color: var(--ink);
+}
+.exp-day td {
+  padding: 8px 16px;
+  background: var(--brand-wash);
+  border-bottom: 1px solid var(--brand-wash-edge);
+  font-weight: 700;
+  color: var(--ink);
+}
+.exp-day__total { margin-left: 12px; font-weight: 600; color: var(--text-muted); }
+.exp-sticky .exp-num { text-align: right; }
+.exp-sticky th.exp-num .asset-table__sort-btn { justify-content: flex-end; }
+.exp-day__count { font-weight: 400; color: var(--text); }

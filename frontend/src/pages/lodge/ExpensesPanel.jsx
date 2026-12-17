@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import PageLoader from '../../components/PageLoader';
 import {
   apiGet,
@@ -16,7 +16,6 @@ import { formatPrice } from './priceFormat';
 import SectionTabs from './SectionTabs';
 import MotionButton from '../../components/MotionButton';
 import { KpiCalendar, KpiFunnel, KpiPie, KpiWave } from '../../components/KpiGlyphs';
-import RowMenu from './RowMenu';
 import Req from '../../components/RequiredMark';
 import VendorDirectory from './VendorDirectory';
 import {
@@ -54,8 +53,15 @@ function typedMobile(value) {
 const PAYMENT_STATUS_LABEL = { PAID: 'Paid', PARTIAL: 'Partially paid', PENDING: 'Pending' };
 const PAYMENT_STATUS_TAG_CLASS = { PAID: 'inv-tag--good', PARTIAL: 'inv-tag--low', PENDING: 'inv-tag--bad' };
 
+const paidOf = (e) => (e.amountPaid != null ? Number(e.amountPaid) : e.paymentStatus === 'PENDING' ? 0 : Number(e.amount || 0));
+const dueOf = (e) => Math.max(0, Number(e.amount || 0) - paidOf(e));
+const dash = (v) => (v ? formatPrice(v) : '—');
+
 const TABLE_SORT_ACCESSORS = {
   date: (e) => (e.expenseDate ? new Date(e.expenseDate).getTime() : 0),
+  voucher: (e) => Number(e.id || 0),
+  paid: paidOf,
+  due: dueOf,
   title: (e) => e.title || '',
   category: (e) => e.categoryName || '',
   vendor: (e) => e.vendorName || '',
@@ -145,6 +151,22 @@ function formatDate(value) {
 function todayIso() {
   return new Date().toISOString().slice(0, 10);
 }
+
+// The due date if it has arrived, otherwise today: an expense is dated for
+// when it was paid, which can't be ahead of now.
+function pastOrToday(due) {
+  const d = due?.slice(0, 10);
+  return d && d <= todayIso() ? d : todayIso();
+}
+
+// How the due date is described for each repeat choice, so the label says
+// "Monthly due date" rather than a bare "Next due date".
+const DUE_UNIT = {
+  MONTHLY: { label: 'Monthly', unit: 'month' },
+  QUARTERLY: { label: 'Quarterly', unit: 'quarter' },
+  YEARLY: { label: 'Yearly', unit: 'year' },
+};
+
 
 // A styled stand-in for a native <datalist> — same component as
 // CategoryField in AssetsPanel.jsx, kept as its own copy here rather than a
@@ -376,9 +398,10 @@ const emptyVendorForm = { name: '', contactPerson: '', phone: '', altPhone: '', 
 // modalOnly renders the expense form pop-up and nothing else, for screens (the
 // Accounts expense book) that add or open an expense without leaving.
 // openExpenseId opens that expense; without it the form is blank.
-export default function ExpensesPanel({ onViewReport, modalOnly = false, openExpenseId = null, onClose }) {
+export default function ExpensesPanel({ onViewReport, modalOnly = false, openExpenseId = null, onClose, fixedTab = null }) {
   const session = getSession();
-  const [tab, setTab] = useState('expenses');
+  const [tabState, setTab] = useState('expenses');
+  const tab = fixedTab || tabState;
 
   const [expenses, setExpenses] = useState(() => readCache('/expenses') || []);
   const [categories, setCategories] = useState(() => readCache('/expenses/categories') || []);
@@ -535,6 +558,7 @@ export default function ExpensesPanel({ onViewReport, modalOnly = false, openExp
     () => filteredExpenses.reduce((sum, e) => sum + Number(e.amount || 0), 0),
     [filteredExpenses]
   );
+  const filteredPaid = useMemo(() => filteredExpenses.reduce((sum, e) => sum + paidOf(e), 0), [filteredExpenses]);
 
   const sortedExpenses = useMemo(() => {
     if (!tableSort.key) return filteredExpenses;
@@ -548,6 +572,21 @@ export default function ExpensesPanel({ onViewReport, modalOnly = false, openExp
       return String(av).localeCompare(String(bv)) * dir;
     });
   }, [filteredExpenses, tableSort]);
+
+  // Day headers only make sense while rows are in date order.
+  const groupByDay = tableSort.key === 'date' || !tableSort.key;
+  const dayTotals = useMemo(() => {
+    const t = {};
+    for (const e of filteredExpenses) {
+      const d = e.expenseDate?.slice(0, 10);
+      const x = (t[d] ||= { count: 0, amount: 0, paid: 0, due: 0 });
+      x.count += 1;
+      x.amount += Number(e.amount || 0);
+      x.paid += paidOf(e);
+      x.due += dueOf(e);
+    }
+    return t;
+  }, [filteredExpenses]);
 
   const toggleTableSort = (key) => {
     setTableSort((prev) => {
@@ -710,7 +749,8 @@ export default function ExpensesPanel({ onViewReport, modalOnly = false, openExp
   }, []);
 
   // "Log this month" — opens the same expense form pre-filled from the
-  // template (category, title, today's date), amount left blank for the
+  // template (category, title, the due date unless that is still ahead — the
+  // expense date is when it was paid, so never later than today), amount left blank for the
   // desk to type. Submitting posts to /expenses/recurring/:id/log instead
   // of the plain create endpoint, which is what actually advances the
   // template's next_due_date.
@@ -726,7 +766,7 @@ export default function ExpensesPanel({ onViewReport, modalOnly = false, openExp
       ...emptyExpenseForm,
       categoryName: template.categoryName || '',
       title: template.title,
-      expenseDate: template.nextDueDate?.slice(0, 10) || todayIso(),
+      expenseDate: pastOrToday(template.nextDueDate),
     });
     setPayments([]);
     setShowExpenseForm(true);
@@ -842,6 +882,7 @@ export default function ExpensesPanel({ onViewReport, modalOnly = false, openExp
     if (!window.confirm(`Delete "${expense.title}"? This can't be undone.`)) return;
     try {
       await apiDelete(`/expenses/${expense.id}`, { token: session?.token });
+      if (showExpenseForm) closeExpenseForm();
       await Promise.all([loadExpenses(), loadSummary()]);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Could not delete that expense.');
@@ -1100,6 +1141,7 @@ export default function ExpensesPanel({ onViewReport, modalOnly = false, openExp
         <>
       {error && <div className="form-banner form-banner--error">{error}</div>}
 
+      {!fixedTab && (
       <div className="finance-tabs-row">
         <div className="finance-tabs">
           <SectionTabs ariaLabel="Expenses sections" activeId={tab} onChange={setTab} tabs={tabs} />
@@ -1108,6 +1150,7 @@ export default function ExpensesPanel({ onViewReport, modalOnly = false, openExp
           View Report
         </MotionButton>
       </div>
+      )}
 
       {tab === 'expenses' && (
         <div>
@@ -1293,20 +1336,22 @@ export default function ExpensesPanel({ onViewReport, modalOnly = false, openExp
                 : 'No expense matches these filters.'}
             </p>
           ) : expenseView === 'table' ? (
-            <div className="asset-table-wrap">
+            <div className="asset-table-wrap exp-sticky">
               <table className="asset-table finance-table">
                 <thead>
                   <tr>
                     {[
-                      ['date', 'Date'],
-                      ['title', 'Title'],
-                      ['category', 'Category'],
+                      ['voucher', 'Voucher'],
                       ['vendor', 'Vendor'],
-                      ['method', 'Paid via'],
+                      ['category', 'Category'],
+                      ['title', 'Details'],
+                      ['method', 'Mode'],
                       ['status', 'Status'],
-                      ['amount', 'Amount'],
-                    ].map(([key, label]) => (
-                      <th key={key}>
+                      ['amount', 'Amount', true],
+                      ['paid', 'Paid', true],
+                      ['due', 'Due', true],
+                    ].map(([key, label, right]) => (
+                      <th key={key} className={right ? 'exp-num' : ''}>
                         <button
                           type="button"
                           className="asset-table__sort-btn"
@@ -1320,52 +1365,58 @@ export default function ExpensesPanel({ onViewReport, modalOnly = false, openExp
                         </button>
                       </th>
                     ))}
-                    <th aria-label="Actions" />
                   </tr>
                 </thead>
                 <tbody>
-                  {sortedExpenses.map((expense) => (
-                    <tr key={expense.id} onClick={() => openExpenseForm(expense, 'view')}>
-                      <td className="asset-table__muted">{formatDate(expense.expenseDate)}</td>
-                      <td className="asset-table__name">
+                  {sortedExpenses.map((expense, i) => (
+                    <Fragment key={expense.id}>
+                    {groupByDay && expense.expenseDate?.slice(0, 10) !== sortedExpenses[i - 1]?.expenseDate?.slice(0, 10) && (
+                      <tr className="exp-day">
+                        {(() => {
+                          const d = dayTotals[expense.expenseDate?.slice(0, 10)];
+                          return (
+                            <>
+                              <td>{formatDate(expense.expenseDate)}</td>
+                              <td colSpan={5} className="exp-day__count">{d.count} {d.count === 1 ? 'entry' : 'entries'}</td>
+                              <td className="exp-num">{formatPrice(d.amount)}</td>
+                              <td className="exp-num">{formatPrice(d.paid)}</td>
+                              <td className="exp-num">{dash(d.due)}</td>
+                            </>
+                          );
+                        })()}
+                      </tr>
+                    )}
+                    <tr onClick={() => openExpenseForm(expense, 'view')}>
+                      <td className="asset-table__name">EXP-{expense.id}</td>
+                      <td className={expense.vendorName ? '' : 'asset-table__muted'}>{expense.vendorName || '—'}</td>
+                      <td>{expense.categoryName}</td>
+                      <td>
                         {expense.title}
                         {expense.description && (
                           <div className="asset-table__muted" style={{ fontSize: 12 }}>{expense.description}</div>
                         )}
                       </td>
-                      <td>{expense.categoryName}</td>
-                      <td className={expense.vendorName ? '' : 'asset-table__muted'}>{expense.vendorName || '—'}</td>
-                      <td>
-                        {expense.paymentStatus !== 'PENDING' && (
-                          <span className={`inv-tag ${PAYMENT_TAG_CLASS[expense.paymentMethod]}`}>
-                            {PAYMENT_LABEL[expense.paymentMethod]}
-                          </span>
-                        )}
-                      </td>
+                      <td>{expense.paymentStatus !== 'PENDING' ? PAYMENT_LABEL[expense.paymentMethod] : ''}</td>
                       <td>
                         <span className={`inv-tag ${PAYMENT_STATUS_TAG_CLASS[expense.paymentStatus]}`}>
                           {PAYMENT_STATUS_LABEL[expense.paymentStatus]}
                         </span>
                       </td>
-                      <td className="asset-table__mono">{formatPrice(expense.amount)}</td>
-                      <td className="asset-table__actions" onClick={(e) => e.stopPropagation()}>
-                        <RowMenu label={`More actions for ${expense.title}`}>
-                          <button type="button" onClick={() => openExpenseForm(expense)}>
-                            Edit expense
-                          </button>
-                          {expense.hasBillDocument && (
-                            <button type="button" onClick={() => viewBill(expense)}>
-                              View receipt
-                            </button>
-                          )}
-                          <button type="button" className="inv-danger" onClick={() => deleteExpense(expense)}>
-                            Delete expense
-                          </button>
-                        </RowMenu>
-                      </td>
+                      <td className="asset-table__mono exp-num">{formatPrice(expense.amount)}</td>
+                      <td className="asset-table__mono exp-num">{dash(paidOf(expense))}</td>
+                      <td className="asset-table__mono exp-num">{dash(dueOf(expense))}</td>
                     </tr>
+                    </Fragment>
                   ))}
                 </tbody>
+                <tfoot>
+                  <tr>
+                    <td colSpan={6}>Total · {filteredExpenses.length} expense{filteredExpenses.length === 1 ? '' : 's'}</td>
+                    <td className="asset-table__mono exp-num">{formatPrice(filteredTotal)}</td>
+                    <td className="asset-table__mono exp-num">{formatPrice(filteredPaid)}</td>
+                    <td className="asset-table__mono exp-num">{dash(filteredTotal - filteredPaid)}</td>
+                  </tr>
+                </tfoot>
               </table>
             </div>
           ) : (
@@ -2121,6 +2172,17 @@ export default function ExpensesPanel({ onViewReport, modalOnly = false, openExp
 
               <div className="modal-form__foot">
                 <div className="modal-form__foot-actions">
+                  {editingExpenseId && (
+                    <button
+                      type="button"
+                      className="btn-danger"
+                      style={{ marginRight: 'auto' }}
+                      disabled={submitting}
+                      onClick={() => deleteExpense({ id: editingExpenseId, title: expenseForm.title })}
+                    >
+                      Delete
+                    </button>
+                  )}
                   {viewMode ? (
                     <>
                       <button type="button" className="btn-secondary btn-close-red" onClick={closeExpenseForm}>
@@ -2213,9 +2275,7 @@ export default function ExpensesPanel({ onViewReport, modalOnly = false, openExp
                   />
                   {templateFieldErrors.categoryName ? (
                     <span className="field__error">{templateFieldErrors.categoryName}</span>
-                  ) : (
-                    <span className="field__hint">Pick from the list or type a new one — it's added the first time it's used.</span>
-                  )}
+                  ) : null}
                 </div>
 
                 <div className="field">
@@ -2235,7 +2295,7 @@ export default function ExpensesPanel({ onViewReport, modalOnly = false, openExp
 
                 <div className="field">
                   <label htmlFor="templateNextDue">
-                    Next due date <Req />
+                    {DUE_UNIT[templateForm.frequency]?.label || 'Next'} due date <Req />
                   </label>
                   <input
                     id="templateNextDue"
@@ -2249,7 +2309,11 @@ export default function ExpensesPanel({ onViewReport, modalOnly = false, openExp
                   />
                   {templateFieldErrors.nextDueDate ? (
                     <span className="field__error">{templateFieldErrors.nextDueDate}</span>
-                  ) : null}
+                  ) : (
+                    <span className="field__hint">
+                      Due every {DUE_UNIT[templateForm.frequency]?.unit || 'month'}. Moves ahead one {DUE_UNIT[templateForm.frequency]?.unit || 'month'} each time you log it.
+                    </span>
+                  )}
                 </div>
               </div>
 

@@ -1,0 +1,319 @@
+/* Lodge sign-in: a real reception photo, a little context on the left and the
+   form in a white card on the right. Scoped under .lg so the shared auth styles (AdminLogin,
+   LodgeRegistration) are left exactly as they are. Colours are the app's own
+   brand tokens (index.css). */
+.lg {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  min-height: 100svh;
+  display: flex;
+  flex-direction: column;
+  background: var(--brand-ink);
+}
+
+/* ── Scene ───────────────────────────────────────────────── */
+.lg__bg {
+  position: absolute;
+  inset: 0;
+  z-index: -3;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 60% 55%;
+}
+
+/* Dark enough for white text and the card to read, clear enough that the
+   photograph is still a real room. */
+.lg__scrim {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  background:
+    linear-gradient(90deg, rgba(7, 26, 49, 0.78), rgba(7, 26, 49, 0.42) 55%, rgba(7, 26, 49, 0.2)),
+    linear-gradient(to bottom, rgba(7, 26, 49, 0.4), transparent 30%, rgba(7, 26, 49, 0.55));
+}
+
+/* ── Top bar ─────────────────────────────────────────────── */
+.lg__top {
+  display: flex;
+  justify-content: flex-end;
+  padding: 20px 24px 0;
+}
+
+.lg__site {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  backdrop-filter: blur(10px);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 500;
+  text-decoration: none;
+  transition: background 200ms ease, border-color 200ms ease;
+}
+
+.lg__site:hover {
+  background: rgba(255, 255, 255, 0.2);
+  border-color: rgba(255, 255, 255, 0.55);
+}
+
+.lg__site svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* ── Stage: context left, card right ────────────────────── */
+.lg__stage {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 440px);
+  align-items: center;
+  gap: clamp(32px, 7vw, 120px);
+  width: 100%;
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 16px clamp(20px, 5vw, 64px) 24px;
+}
+
+.lg__pitch {
+  color: #fff;
+}
+
+.lg__pitch h1 {
+  max-width: 13ch;
+  margin: 0 0 16px;
+  color: #fff;
+  font-family: var(--serif);
+  font-size: clamp(34px, 4vw, 54px);
+  font-weight: 600;
+  line-height: 1.07;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+  text-shadow: 0 2px 24px rgba(4, 10, 18, 0.5);
+}
+
+.lg__pitch p {
+  max-width: 27rem;
+  margin: 0;
+  color: #fff;
+  font-size: 18px;
+  line-height: 1.55;
+  text-shadow: 0 1px 10px rgba(4, 10, 18, 0.6);
+}
+
+.lg__points {
+  list-style: none;
+  margin: 24px 0 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.lg__pitch .lg__note {
+  margin-top: 20px;
+  max-width: 25rem;
+  font-size: 15px;
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.lg__points li {
+  display: inline-flex;
+  align-items: center;
+  padding: 7px 14px;
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  border-radius: 999px;
+  background: rgba(6, 26, 52, 0.4);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.lg__points li::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  margin-right: 9px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+/* ── Card ────────────────────────────────────────────────── */
+.lg__card {
+  position: relative;
+  width: 100%;
+  padding: 36px 38px 32px;
+  border: 1px solid rgba(255, 255, 255, 0.6);
+  border-radius: 24px;
+  background: var(--surface);
+  box-shadow:
+    0 2px 6px rgba(4, 10, 18, 0.2),
+    0 24px 48px -12px rgba(4, 10, 18, 0.5),
+    0 60px 100px -30px rgba(4, 10, 18, 0.55);
+}
+
+.lg__brand {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin-bottom: 22px;
+  color: var(--brand);
+  font-family: var(--serif);
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  text-decoration: none;
+}
+
+.lg__brand img {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  box-shadow: 0 6px 14px -4px rgba(214, 17, 50, 0.45);
+}
+
+.lg__form {
+  max-width: none;
+  text-align: left;
+}
+
+.lg__form h2 {
+  margin: 0 0 6px;
+  font-family: var(--serif);
+  font-size: 28px;
+  letter-spacing: -0.01em;
+  text-align: center;
+}
+
+.lg__form .auth-card__hint {
+  margin-bottom: 26px;
+  font-size: 15px;
+  text-align: center;
+}
+
+.lg__form .field input {
+  min-height: 48px;
+  border-radius: 12px;
+}
+
+/* A flat, confident button; the soft extruded shadow of the shared style looks
+   dated on a dialog. */
+.lg__arrow {
+  width: 18px;
+  height: 18px;
+  transition: transform 200ms ease;
+}
+
+.lg__form .btn-primary:hover:not(:disabled) .lg__arrow {
+  transform: translateX(4px);
+}
+
+.lg__form .btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 50px;
+  margin-top: 6px;
+  border-radius: 12px;
+  box-shadow: 0 1px 2px rgba(7, 39, 72, 0.2), 0 10px 20px -8px rgba(7, 39, 72, 0.55);
+}
+
+.lg__form .btn-primary:hover:not(:disabled) {
+  box-shadow: 0 2px 4px rgba(7, 39, 72, 0.22), 0 14px 24px -8px rgba(7, 39, 72, 0.6);
+}
+
+.lg__form .btn-primary:disabled {
+  background: var(--brand);
+  opacity: 0.85;
+  cursor: progress;
+}
+
+.lg__form .btn-secondary {
+  min-height: 50px;
+  border-radius: 12px;
+}
+
+.lg__spin {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  margin-right: 10px;
+  vertical-align: -3px;
+  border: 2px solid rgba(255, 255, 255, 0.4);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: lg-spin 700ms linear infinite;
+}
+
+@keyframes lg-spin {
+  to { transform: rotate(360deg); }
+}
+
+.lg__form .form-banner {
+  overflow: hidden;
+}
+
+/* ── Under the dialog ────────────────────────────────────── */
+.lg__foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px 20px;
+  padding: 0 20px 24px;
+  color: #fff;
+  font-size: 13px;
+  text-align: center;
+  text-shadow: 0 1px 4px rgba(4, 10, 18, 0.9), 0 0 14px rgba(4, 10, 18, 0.7);
+}
+
+.lg__foot p {
+  margin: 0 0 4px;
+}
+
+.lg__foot a {
+  color: #fff;
+  text-decoration: underline;
+}
+
+@media (max-width: 960px) {
+  .lg__stage {
+    grid-template-columns: minmax(0, 440px);
+    justify-content: center;
+  }
+
+  .lg__pitch {
+    display: none;
+  }
+
+  .lg__scrim {
+    background: linear-gradient(to bottom, rgba(7, 26, 49, 0.55), rgba(7, 26, 49, 0.3) 40%, rgba(7, 26, 49, 0.7));
+  }
+}
+
+@media (max-width: 480px) {
+  .lg__top {
+    padding: 12px 12px 0;
+  }
+
+  .lg__card {
+    padding: 30px 22px 26px;
+    border-radius: 20px;
+  }
+
+  .lg__form h2 {
+    font-size: 25px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lg__spin {
+    animation: none;
+  }
+}

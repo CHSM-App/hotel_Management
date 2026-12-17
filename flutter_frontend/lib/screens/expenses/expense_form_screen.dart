@@ -76,7 +76,9 @@ class _ExpenseFormScreenState extends ConsumerState<ExpenseFormScreen> {
   late final _description = TextEditingController(text: widget.expense?.description ?? '');
   late final _amount = TextEditingController(text: widget.expense?.amount == null ? '' : widget.expense!.amount.toString());
   late final _expenseDate = TextEditingController(
-    text: widget.expense?.expenseDate ?? widget.loggingTemplate?.nextDueDate ?? _isoToday(),
+    text: widget.expense?.expenseDate.split('T').first ??
+        (widget.loggingTemplate == null ? null : occurrenceDate(widget.loggingTemplate!.nextDueDate, _isoToday())) ??
+        _isoToday(),
   );
   XFile? _billPhoto;
   String? _error;

@@ -41,7 +41,7 @@ export default function BarTakeOrder({ lodge = null, permissions = [], initialSi
   const [menu, setMenu] = useState(null);
   const [food, setFood] = useState([]);
   const [targets, setTargets] = useState({ tables: [], guests: [] });
-  const [kind, setKind] = useState(canBar ? 'drinks' : 'food');
+  const [kind, setKind] = useState(side === 'restaurant' || !canBar ? 'food' : 'drinks');
   const [cart, setCart] = useState([]);
   const [source, setSource] = useState('COUNTER');
   const [targetId, setTargetId] = useState('');
@@ -117,6 +117,7 @@ export default function BarTakeOrder({ lodge = null, permissions = [], initialSi
   const changeSide = (next) => {
     if (next === side) return;
     setSide(next);
+    switchKind(next === 'restaurant' ? 'food' : 'drinks');
     setSource('COUNTER');
     setTargetId('');
   };

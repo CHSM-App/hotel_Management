@@ -299,7 +299,7 @@ export default function AnalyticsOverview({ lodge, bookings, occupancy, gst, eve
       <div className="kpi-row">
         <Tile label="Direct sales" value={formatPrice(direct)} primary delta={showComparison && direct === totalRevenue ? <DeltaBadge current={totalRevenue} prior={priorTotal} /> : null} sub={figures.salesBook ? 'Every sale in the Sales register' : 'All bills by bill date, tax included'} onClick={open('acc-sales')} />
         {indirect != null && <Tile label="Indirect sales" value={formatPrice(indirect)} sub="Online bookings, part of direct sales" onClick={open('acc-online')} />}
-        {spent != null && <Tile label="Expenses" value={formatPrice(spent)} tone="warn" onClick={open('acc-expenses')} />}
+        {spent != null && <Tile label="Expenses" value={formatPrice(spent)} tone="warn" onClick={open('expenses')} />}
         {pl && <Tile label="Net profit" value={formatPrice(pl.netProfit)} tone={pl.netProfit >= 0 ? 'good' : 'warn'} onClick={open('acc-pnl')} />}
         {moneyIn != null && <Tile label="Money received" value={formatPrice(moneyIn)} tone="good" onClick={open('acc-money')} />}
         {lodge?.hasRooms && (

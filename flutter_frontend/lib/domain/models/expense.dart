@@ -259,6 +259,16 @@ class RecurringTemplate {
 
 const kFrequencies = ['MONTHLY', 'QUARTERLY', 'YEARLY'];
 const kFrequencyLabel = {'MONTHLY': 'Monthly', 'QUARTERLY': 'Quarterly', 'YEARLY': 'Yearly'};
+const kFrequencyUnit = {'MONTHLY': 'month', 'QUARTERLY': 'quarter', 'YEARLY': 'year'};
+
+/// Date for an expense or income logged from a recurring template: the due
+/// date if it has arrived (a late bill keeps its real date), otherwise today —
+/// it is dated for when it was paid or received, never ahead of now. The API
+/// sends dates as full timestamps, so only the YYYY-MM-DD part is used.
+String occurrenceDate(String due, String today) {
+  final d = due.split('T').first;
+  return d.isNotEmpty && d.compareTo(today) <= 0 ? d : today;
+}
 
 class ExpenseMonthTotal {
   final int month;

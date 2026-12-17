@@ -44,7 +44,7 @@ const WhatsAppSettingsPanel = lazy(() => import('./WhatsAppSettingsPanel'));
 const OrdersBilling = lazy(() => import('./OrdersBilling'));
 const Events = lazy(() => import('./Events'));
 const AssetsPanel = lazy(() => import('./AssetsPanel'));
-const ExpensesPanel = lazy(() => import('./ExpensesPanel'));
+const ExpensesHub = lazy(() => import('./ExpensesHub'));
 const IncomePanel = lazy(() => import('./IncomePanel'));
 const AccountsHome = lazy(() => import('./accounts/AccountsHome'));
 const LedgerPage = lazy(() => import('./accounts/LedgerPage'));
@@ -1264,7 +1264,7 @@ export default function OwnerDashboard() {
               )}
 
               {activeFeature && activeFeature.key === 'expenses' && (
-                <ExpensesPanel onViewReport={() => openReportsTab('expenses')} />
+                <ExpensesHub onViewReport={() => openReportsTab('expenses')} lodge={me?.lodge} onOpenSection={showSection} onBillStay={billStay} onBillEvent={setBillNowEventId} />
               )}
 
               {activeFeature && activeFeature.key === 'income' && (
@@ -1287,10 +1287,6 @@ export default function OwnerDashboard() {
 
               {activeFeature && activeFeature.key === 'acc-sales' && (
                 <LedgerPage key="acc-sales" kind="sales" title="Sales" hint="What you sold" lodge={me?.lodge} onOpenSection={showSection} onBillStay={billStay} onBillEvent={setBillNowEventId} />
-              )}
-
-              {activeFeature && activeFeature.key === 'acc-expenses' && (
-                <LedgerPage key="acc-expenses" kind="expenses" title="Expense book" hint="What you spent" lodge={me?.lodge} onOpenSection={showSection} onBillStay={billStay} onBillEvent={setBillNowEventId} />
               )}
 
               {activeFeature && activeFeature.key === 'acc-online' && <OnlineSalesPage lodge={me?.lodge} canBook={canManageBookings} onBillStay={billStay} />}

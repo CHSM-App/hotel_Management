@@ -167,7 +167,7 @@ export default function PaymentLines({
           every row is missing its method at first, and five copies of the same
           sentence is noise. Not an error — nothing has failed yet — so it is
           worded as the next thing to do. */}
-      {lines.some(unanswered) && (
+      {lines.some(unanswered) && !error && (
         <p className="pay-lines__needed">
           {lines.length === 1
             ? 'Choose how the guest paid to issue this bill.'

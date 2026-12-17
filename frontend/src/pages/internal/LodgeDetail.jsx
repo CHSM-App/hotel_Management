@@ -36,7 +36,6 @@ const GROUP_ICON = {
   Restaurant: 'coffee',
   Events: 'party',
   Housekeeping: 'bed',
-  'Finance & Management': 'wallet',
   Customers: 'users',
   Accounts: 'wallet',
   'Reports & Analytics': 'barChart',

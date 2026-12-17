@@ -4,88 +4,135 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../domain/models/expense.dart';
 import '../../presentation/providers/view_model_provider.dart';
 import '../../presentation/view_models/expenses_viewmodel.dart';
-import '../../widgets/desk_table.dart';
 import '../../widgets/format.dart';
 import '../../widgets/neu.dart';
 import '../theme.dart';
-import 'expenses_panel_top.dart';
 
-/// Expenses > Categories — mirrors the Categories tab in ExpensesPanel.jsx:
-/// a read-only list of every category that's been named through the
-/// expense/recurring forms, with two checkboxes each to pull a category into
-/// the Profit & Loss report's Interest/Income Tax rows instead of counting it
-/// as an ordinary operating expense. There is no add/edit/delete here — a
-/// category only exists once an expense or template has used it.
-class ExpensesCategoriesPanel extends ConsumerWidget {
+/// Expenses > Categories — pick a category, pick what it is (Interest / loan
+/// EMI or Income Tax) and Save, to pull it into the Profit & Loss report's own
+/// rows instead of counting it as an ordinary operating expense. Categories
+/// already tagged are listed below with a Remove. There is no add/edit/delete
+/// of categories here — a category only exists once an expense or template has
+/// used it.
+class ExpensesCategoriesPanel extends ConsumerStatefulWidget {
   const ExpensesCategoriesPanel({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<ExpensesCategoriesPanel> createState() => _ExpensesCategoriesPanelState();
+}
+
+class _ExpensesCategoriesPanelState extends ConsumerState<ExpensesCategoriesPanel> {
+  int? _categoryId;
+  String _field = 'isInterest';
+  bool _saving = false;
+
+  static const _hint =
+      "Tag a category as Interest or Income Tax to pull it into the Profit & Loss report's own rows "
+      'for those, instead of counting it as an ordinary operating expense. Use a dedicated category '
+      'for each — tagging a category shared with other expenses reclassifies all of them too.';
+
+  bool _isOn(ExpenseCategory c) => _field == 'isInterest' ? c.isInterest : c.isTax;
+
+  Future<void> _save(ExpenseCategory category) async {
+    setState(() => _saving = true);
+    await _toggleFlag(context, ref, category, _field, true);
+    if (mounted) setState(() => _saving = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final state = ref.watch(expensesViewModelProvider);
     final categories = state.categories;
+    final selected = categories.where((c) => c.id == _categoryId).firstOrNull;
+    final tagged = categories.where((c) => c.isInterest || c.isTax).toList();
 
     final phone = AppTheme.isPhone(context);
     final g = AppTheme.gutter(context);
-    const hint =
-        "Tag a category as Interest or Income Tax to pull it into the Profit & Loss report's own rows "
-        'for those, instead of counting it as an ordinary operating expense. Use a dedicated category '
-        'for each — tagging a category shared with other expenses reclassifies all of them too.';
 
     return RefreshIndicator(
       onRefresh: () => ref.read(expensesViewModelProvider.notifier).loadCatalogue(),
       color: AppTheme.accent,
-      child: !phone && categories.isNotEmpty
-          ? DeskTablePage(
-              padding: EdgeInsets.symmetric(horizontal: g),
-              top: const [ExpensesPanelTop(hint: hint)],
-              table: _table(context, ref, categories),
+      child: ListView(
+        padding: phone
+            ? const EdgeInsets.fromLTRB(AppTheme.s12, AppTheme.s4, AppTheme.s12, 24)
+            : EdgeInsets.fromLTRB(g, AppTheme.s8, g, AppTheme.s32),
+        physics: const AlwaysScrollableScrollPhysics(),
+        children: [
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: AppTheme.s4, vertical: AppTheme.s8),
+            child: Text(_hint, style: TextStyle(color: AppTheme.muted, fontSize: 12, height: 1.4)),
+          ),
+          if (state.catalogueLoading && categories.isEmpty)
+            const Center(child: Padding(padding: EdgeInsets.all(32), child: CircularProgressIndicator()))
+          else if (categories.isEmpty)
+            const NeuNotice(
+              icon: Icons.sell_outlined,
+              message: 'No categories yet. Log an expense first to create one.',
             )
-          : ListView(
-              padding: phone
-                  ? const EdgeInsets.fromLTRB(AppTheme.s12, AppTheme.s4, AppTheme.s12, 24)
-                  : EdgeInsets.fromLTRB(g, 0, g, AppTheme.s32),
-              physics: const AlwaysScrollableScrollPhysics(),
-              children: [
-                const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: AppTheme.s4, vertical: AppTheme.s8),
-                  child: Text(hint, style: TextStyle(color: AppTheme.muted, fontSize: 12, height: 1.4)),
-                ),
-                if (state.catalogueLoading && categories.isEmpty)
-                  const Center(child: Padding(padding: EdgeInsets.all(32), child: CircularProgressIndicator()))
-                else if (categories.isEmpty)
-                  const NeuNotice(
-                    icon: Icons.sell_outlined,
-                    message: 'No categories yet. Log an expense first to create one.',
-                  )
-                else
-                  for (final cat in categories)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: AppTheme.s8),
-                      child: _CategoryCard(category: cat),
+          else ...[
+            NeuCard(
+              padding: const EdgeInsets.all(AppTheme.s12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  DropdownButtonFormField<int>(
+                    initialValue: _categoryId,
+                    isExpanded: true,
+                    decoration: const InputDecoration(labelText: 'Category'),
+                    items: [for (final c in categories) DropdownMenuItem(value: c.id, child: Text(c.name, overflow: TextOverflow.ellipsis))],
+                    onChanged: (v) => setState(() => _categoryId = v),
+                  ),
+                  const SizedBox(height: AppTheme.s12),
+                  SegmentedButton<String>(
+                    showSelectedIcon: false,
+                    segments: const [
+                      ButtonSegment(value: 'isInterest', label: Text('Interest (loan EMI)')),
+                      ButtonSegment(value: 'isTax', label: Text('Income Tax')),
+                    ],
+                    selected: {_field},
+                    onSelectionChanged: (v) => setState(() => _field = v.first),
+                  ),
+                  const SizedBox(height: AppTheme.s12),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: FilledButton(
+                      onPressed: selected == null || _isOn(selected) || _saving ? null : () => _save(selected),
+                      child: Text(selected != null && _isOn(selected) ? 'Already tagged' : 'Save'),
                     ),
-              ],
+                  ),
+                ],
+              ),
             ),
+            if (tagged.isNotEmpty) ...[
+              const Padding(
+                padding: EdgeInsets.fromLTRB(AppTheme.s4, AppTheme.s16, AppTheme.s4, AppTheme.s8),
+                child: Text('Tagged categories', style: TextStyle(color: AppTheme.heading, fontWeight: FontWeight.w600)),
+              ),
+              for (final cat in tagged)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: AppTheme.s8),
+                  child: NeuCard(
+                    padding: const EdgeInsets.symmetric(horizontal: AppTheme.s12, vertical: AppTheme.s8),
+                    child: Row(
+                      children: [
+                        Expanded(child: Text(cat.name, style: Theme.of(context).textTheme.titleSmall, overflow: TextOverflow.ellipsis)),
+                        if (cat.isInterest) const _Tag(label: 'Interest'),
+                        if (cat.isTax) const _Tag(label: 'Income Tax'),
+                        const SizedBox(width: AppTheme.s8),
+                        TextButton(
+                          onPressed: () => ref.read(expensesViewModelProvider.notifier).setCategoryFlag(cat.id, isInterest: false, isTax: false),
+                          child: const Text('Remove'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          ],
+        ],
+      ),
     );
   }
-
-  DeskTable _table(BuildContext context, WidgetRef ref, List<ExpenseCategory> categories) => DeskTable(
-    minScale: 0.85,
-    columns: const [
-      DeskColumn('Category', 300),
-      DeskColumn('Interest (loan EMI)', 160, align: TextAlign.center),
-      DeskColumn('Income Tax', 160, align: TextAlign.center),
-    ],
-    rows: [
-      for (final cat in categories)
-        DeskRow(
-          cells: [
-            DeskText(cat.name, bold: true),
-            Checkbox(value: cat.isInterest, onChanged: (v) => _toggleFlag(context, ref, cat, 'isInterest', v ?? false)),
-            Checkbox(value: cat.isTax, onChanged: (v) => _toggleFlag(context, ref, cat, 'isTax', v ?? false)),
-          ],
-        ),
-    ],
-  );
 }
 
 /// Unticking applies at once; ticking is confirmed first, with what it moves.
@@ -111,63 +158,6 @@ Future<void> _toggleFlag(BuildContext context, WidgetRef ref, ExpenseCategory ca
     isInterest: field == 'isInterest' ? true : null,
     isTax: field == 'isTax' ? true : null,
   );
-}
-
-class _CategoryCard extends ConsumerWidget {
-  final ExpenseCategory category;
-
-  const _CategoryCard({required this.category});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    return NeuCard(
-      padding: const EdgeInsets.all(AppTheme.s12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  category.name,
-                  style: Theme.of(context).textTheme.titleSmall,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              if (category.isInterest) _Tag(label: 'Interest'),
-              if (category.isTax) _Tag(label: 'Income Tax'),
-            ],
-          ),
-          const SizedBox(height: AppTheme.s4),
-          // Its own Material, or the card's fill hides the tap ripple.
-          Material(
-            type: MaterialType.transparency,
-            child: Column(
-              children: [
-              CheckboxListTile(
-                value: category.isInterest,
-                onChanged: (v) => _toggleFlag(context, ref, category, 'isInterest', v ?? false),
-                controlAffinity: ListTileControlAffinity.leading,
-                contentPadding: EdgeInsets.zero,
-                dense: true,
-                title: const Text('Interest (loan EMI)', style: TextStyle(fontSize: 13)),
-              ),
-              CheckboxListTile(
-                value: category.isTax,
-                onChanged: (v) => _toggleFlag(context, ref, category, 'isTax', v ?? false),
-                controlAffinity: ListTileControlAffinity.leading,
-                contentPadding: EdgeInsets.zero,
-                dense: true,
-                title: const Text('Income Tax', style: TextStyle(fontSize: 13)),
-              ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
 }
 
 class _Tag extends StatelessWidget {

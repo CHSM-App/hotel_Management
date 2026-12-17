@@ -73,7 +73,6 @@ function columnsFor(kind) {
         { label: 'Bill no.', flex: 150, get: (e) => e.docNo || '', primary: true },
         { label: 'Customer', flex: 140, get: (e) => e.party || '', primary: true },
         { label: 'Category', flex: 100, get: (e) => categoryLabel(e.category) },
-        { label: 'Details', flex: 130, get: (e) => e.description || '' },
         { label: 'Taxable value', flex: 115, money: true, get: (e) => n(e.taxable), total: money('taxable') },
         { label: 'GST', flex: 90, money: true, get: (e) => n(e.tax), total: money('tax') },
         { label: 'Non-GST', flex: 100, money: true, get: (e) => n(e.nonGst), total: money('nonGst') },
@@ -305,10 +304,11 @@ export default function LedgerPage({ kind, title, hint, lodge, onOpenSection, on
 
   return (
     <div>
+      {kind !== 'expenses' && (
       <div className="acc-heading">
         <div>
           <h2 className="acc-heading__title">{title}</h2>
-          <p className="acc-heading__sub">{hint}</p>
+          <p className="acc-heading__sub">{hint}{data ? ` · ${count} ${count === 1 ? 'entry' : 'entries'}` : ''}</p>
         </div>
         <div className="acc-heading__end">
           <ExportButtons getTable={getTable} disabled={!days.length} />
@@ -319,9 +319,11 @@ export default function LedgerPage({ kind, title, hint, lodge, onOpenSection, on
           )}
         </div>
       </div>
+      )}
 
       {notice && <div className="form-banner form-banner--error">{notice}</div>}
 
+      <div className="acc-filterbar">
       <div className="inv-bar">
         <div className="inv-bar__row asset-toolbar-row">
           <div className="asset-toolbar-row__filters">
@@ -330,7 +332,15 @@ export default function LedgerPage({ kind, title, hint, lodge, onOpenSection, on
               <input placeholder="Search name, bill number or note" value={search} onChange={(e) => setSearch(e.target.value)} />
             </div>
             <DateRangeBar value={range} onChange={setRange} />
-            {kind !== 'gst' && (
+            {kind === 'expenses' && (
+              <select className="asset-category-filter" aria-label="Payment status" value={status} onChange={(e) => setStatus(e.target.value)}>
+                <option value="">Any status</option>
+                <option value="PAID">Paid</option>
+                <option value="PARTIAL">Partly paid</option>
+                <option value="PENDING">Pending</option>
+              </select>
+            )}
+            {kind !== 'gst' && kind !== 'expenses' && (
               <FilterPopover count={activeFilters} onClear={clearFilters}>
                 {kind === 'money' && (
                   <>
@@ -372,6 +382,16 @@ export default function LedgerPage({ kind, title, hint, lodge, onOpenSection, on
                 )}
               </FilterPopover>
             )}
+            {kind === 'expenses' && (
+              <div className="acc-heading__end acc-filterbar__actions">
+                <ExportButtons getTable={getTable} disabled={!days.length} />
+                {canAdd && (
+                  <MotionButton type="button" className="btn-accent btn-sheen" onClick={add}>
+                    + New expense
+                  </MotionButton>
+                )}
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -391,13 +411,9 @@ export default function LedgerPage({ kind, title, hint, lodge, onOpenSection, on
           })}
         </ChipRow>
       )}
+      </div>
 
       {data && <StatRow>{summaryFor(kind, totals).filter(Boolean)}</StatRow>}
-      {data && (
-        <p className="acc-count">
-          {count} {count === 1 ? 'entry' : 'entries'}
-        </p>
-      )}
 
       {error ? (
         <div className="dash-card">

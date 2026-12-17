@@ -361,3 +361,49 @@ button.acc-stat--link:hover { box-shadow: var(--shadow-raised-hover); }
 .acc-person__name { font-weight: 600; color: var(--ink); }
 .acc-person__sub { color: var(--text); font-size: 0.82rem; }
 .acc-person__end { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+/* ---- Ledger header, filter card and totals: one tidy rhythm (16px between blocks) ---- */
+.acc-heading { align-items: center; margin-bottom: 16px; }
+.acc-heading__title { font-size: 1.5rem; line-height: 1.2; }
+.acc-heading__sub { margin-top: 4px; color: var(--text-muted); }
+.acc-heading__end { gap: 10px; }
+
+/* Search, range and Filters share one card with the category chips under them. */
+.acc-filterbar {
+  display: grid;
+  gap: 12px;
+  padding: 12px 14px;
+  margin-bottom: 16px;
+  background: var(--surface);
+  border-radius: 14px;
+  box-shadow: var(--shadow-raised);
+}
+.acc-filterbar .inv-bar { margin: 0; padding: 0; }
+.acc-filterbar .asset-toolbar-row__filters { flex-wrap: nowrap; align-items: center; gap: 12px; }
+.acc-filterbar .inv-search { flex: 1 1 auto; min-width: 180px; }
+.acc-filterbar .acc-range { flex: 0 0 auto; flex-wrap: nowrap; padding-left: 12px; border-left: 1px solid var(--border); }
+.acc-filterbar .acc-chips,
+.acc-filterbar .chip-row { margin: 0; padding-top: 12px; border-top: 1px solid var(--border); }
+@media (max-width: 800px) {
+  .acc-filterbar .asset-toolbar-row__filters { flex-wrap: wrap; }
+  .acc-filterbar .acc-range { padding-left: 0; border-left: 0; flex-wrap: wrap; }
+}
+
+/* Totals: equal cards in a row instead of ragged widths. */
+.kpi-row.acc-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; margin-bottom: 16px; }
+.acc-stats > .kpi-card { max-width: none; min-width: 0; }
+.acc-heading:has(> .acc-heading__end:only-child) { justify-content: flex-end; }
+.acc-filterbar__actions { flex: 0 0 auto; margin-left: 4px; padding-left: 12px; border-left: 1px solid var(--border); }
+
+/* Expenses toolbar: compact search, filters grouped beside it, actions pushed right. */
+.acc-filterbar .asset-toolbar-row__filters { gap: 10px; }
+.acc-filterbar .inv-search { flex: 0 1 300px; min-width: 200px; }
+.acc-filterbar .acc-range { padding-left: 0; border-left: 0; gap: 10px; }
+.acc-filterbar .acc-range__text { color: var(--text-muted); font-size: 0.82rem; }
+.acc-filterbar .asset-category-filter { height: 44px; box-sizing: border-box; }
+.acc-filterbar__actions { margin-left: auto; padding-left: 0; border-left: 0; gap: 8px; }
+.acc-filterbar__actions > * { height: 44px; box-sizing: border-box; }
+@media (max-width: 800px) {
+  .acc-filterbar .inv-search { flex: 1 1 100%; }
+  .acc-filterbar__actions { margin-left: 0; }
+}

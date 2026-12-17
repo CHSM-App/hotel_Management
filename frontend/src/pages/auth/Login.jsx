@@ -1,9 +1,11 @@
 import { useRef, useState } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
+import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 import { apiPost, ApiError } from '../../lib/api';
 import { isLodgeUser, setSession } from '../../lib/auth';
 import Req from '../../components/RequiredMark';
 import './AuthLayout.css';
+import './Login.css';
 
 function EyeToggle({ shown, onClick }) {
   return (
@@ -41,6 +43,41 @@ function EyeToggle({ shown, onClick }) {
 }
 
 const initialForgotForm = { identifier: '', newPassword: '', confirmPassword: '', otp: '' };
+
+// One entrance for the dialog's contents: each piece rises in turn.
+const EASE = [0.22, 1, 0.36, 1];
+const stack = {
+  hidden: {},
+  show: { transition: { staggerChildren: 0.07, delayChildren: 0.1 } },
+  exit: { opacity: 0, y: -10, transition: { duration: 0.15 } },
+};
+const item = {
+  hidden: { opacity: 0, y: 14 },
+  show: { opacity: 1, y: 0, transition: { duration: 0.45, ease: EASE } },
+};
+
+function Banner({ innerRef, children }) {
+  // Height opens up so the form below eases down, and the box shakes once to
+  // say "no" without needing colour alone.
+  return (
+    <motion.div
+      ref={innerRef}
+      className="form-banner form-banner--error"
+      role="alert"
+      initial={{ opacity: 0, height: 0, marginBottom: 0 }}
+      animate={{ opacity: 1, height: 'auto', marginBottom: 18, x: [0, -8, 8, -5, 5, 0] }}
+      exit={{ opacity: 0, height: 0, marginBottom: 0 }}
+      transition={{ duration: 0.25, x: { duration: 0.4, delay: 0.1 } }}
+    >
+      {children}
+    </motion.div>
+  );
+}
+
+const pitch = {
+  hidden: {},
+  show: { transition: { staggerChildren: 0.12, delayChildren: 0.25 } },
+};
 
 export default function Login() {
   const navigate = useNavigate();
@@ -194,244 +231,306 @@ export default function Login() {
   };
 
   return (
-    <div className="auth-shell auth-shell--simple">
-      <div className="auth-panel">
-        {!showForgot ? (
-          <form className="auth-card" onSubmit={handleSubmit} noValidate>
-            <div className="auth-card__badge" aria-hidden="true">
-              {/* Roofline over a key — the two things this login sits between:
-                  the property, and access to it. */}
-              <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                <path
-                  d="M3 10.2 12 3.5l9 6.7"
-                  stroke="currentColor"
-                  strokeWidth="1.7"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-                <circle cx="10.2" cy="14.4" r="2.7" stroke="currentColor" strokeWidth="1.6" />
-                <path
-                  d="M12.4 16.1 17 20.4M15.2 18.7l1.7-1.7"
-                  stroke="currentColor"
-                  strokeWidth="1.6"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
-            </div>
-            <h2>Sign in</h2>
-            <p className="auth-card__hint">Use the phone or email your lodge registered with.</p>
+    <MotionConfig reducedMotion="user">
+      <div className="lg">
+        {/* Photo: Neon Wang on Unsplash (Unsplash licence). Settles in slowly. */}
+        <motion.img
+          className="lg__bg"
+          src="/login-bg.webp"
+          alt=""
+          initial={{ scale: 1.12 }}
+          animate={{ scale: 1.02 }}
+          transition={{ duration: 22, ease: 'easeOut' }}
+        />
+        <div className="lg__scrim" aria-hidden="true" />
 
-            {error && (
-              <div ref={errorRef} className="form-banner form-banner--error form-banner--flash">
-                {error}
-              </div>
-            )}
+        <header className="lg__top">
+          <a href="/" className="lg__site">
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M19 12H5m6-6-6 6 6 6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+            Back to website
+          </a>
+        </header>
 
-            <div className="field">
-              <label htmlFor="identifier">
-                Phone or email
-                <Req />
-              </label>
-              <input
-                id="identifier"
-                type="text"
-                autoComplete="username"
-                value={form.identifier}
-                onChange={update('identifier')}
-                placeholder="9876543210 or you@lodge.com"
-              />
-            </div>
+        <main className="lg__stage">
+          <motion.section className="lg__pitch" variants={pitch} initial="hidden" animate="show">
+            <motion.h1 variants={item}>Your whole front desk, in one login.</motion.h1>
+            <motion.p variants={item}>Bookings, check-in, bills and reports for your hotel or lodge.</motion.p>
+            <motion.ul variants={item} className="lg__points">
+              <li>Tape chart and room status</li>
+              <li>GST or non-GST bills</li>
+              <li>WhatsApp messages to guests</li>
+              <li>Reports and accounts</li>
+            </motion.ul>
+            <motion.p variants={item} className="lg__note">
+              Sign in from any browser. The same login works in the Android and Windows apps.
+            </motion.p>
+          </motion.section>
 
-            <div className="field">
-              <div className="field__label-row">
-                <label htmlFor="password">
-                  Password
-                  <Req />
-                </label>
-                <button
-                  type="button"
-                  className="field__aux-link"
-                  onClick={() => {
-                    setShowForgot(true);
-                    setError('');
-                  }}
-                >
-                  Forgot password?
-                </button>
-              </div>
-              <div className="field__input-wrap">
-                <input
-                  id="password"
-                  type={showPassword ? 'text' : 'password'}
-                  autoComplete="current-password"
-                  value={form.password}
-                  onChange={update('password')}
-                  placeholder="••••••••"
-                />
-                <EyeToggle shown={showPassword} onClick={() => setShowPassword((v) => !v)} />
-              </div>
-            </div>
-
-            <button className="btn-primary" type="submit" disabled={submitting}>
-              {submitting ? 'Signing in…' : 'Sign in'}
-            </button>
-          </form>
-        ) : (
-          <form
-            className="auth-card"
-            onSubmit={forgotStep === 'details' ? handleForgotSendCode : handleForgotSubmit}
-            noValidate
+          <motion.div
+            className="lg__card"
+            initial={{ opacity: 0, y: 28 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ type: 'spring', stiffness: 130, damping: 20, delay: 0.2 }}
           >
-            <h2>Reset password</h2>
-            {!forgotDone && (
-              <p className="auth-card__hint">
-                {forgotStep === 'details'
-                  ? 'Enter the phone or email your lodge registered with, and choose a new password.'
-                  : forgotCodeSentTo
-                    ? `Enter the 6-digit code sent to ${forgotCodeSentTo}.`
-                    : 'Enter the 6-digit code sent to your phone.'}
-              </p>
-            )}
-
-            {forgotError && (
-              <div ref={forgotErrorRef} className="form-banner form-banner--error form-banner--flash">
-                {forgotError}
-              </div>
-            )}
-
-            {forgotDone && (
-              <div className="form-banner form-banner--info">
-                Password updated. You can sign in with your new password now.
-              </div>
-            )}
-
-            {!forgotDone && forgotStep === 'details' && (
-              <>
-                <div className="field">
-                  <label htmlFor="forgotIdentifier">
-                    Phone or email
-                    <Req />
-                  </label>
-                  <input
-                    id="forgotIdentifier"
-                    type="text"
-                    autoComplete="username"
-                    value={forgotForm.identifier}
-                    onChange={(e) => setForgotForm((f) => ({ ...f, identifier: e.target.value }))}
-                    placeholder="9876543210 or you@lodge.com"
-                  />
-                </div>
-
-                <div className="field">
-                  <label htmlFor="forgotNewPassword">
-                    New password
-                    <Req />
-                  </label>
-                  <div className="field__input-wrap">
-                    <input
-                      id="forgotNewPassword"
-                      type={showForgotPasswords ? 'text' : 'password'}
-                      autoComplete="new-password"
-                      value={forgotForm.newPassword}
-                      onChange={(e) => setForgotForm((f) => ({ ...f, newPassword: e.target.value }))}
-                    />
-                    <EyeToggle
-                      shown={showForgotPasswords}
-                      onClick={() => setShowForgotPasswords((v) => !v)}
-                    />
-                  </div>
-                </div>
-
-                <div className="field">
-                  <label htmlFor="forgotConfirmPassword">
-                    Confirm new password
-                    <Req />
-                  </label>
-                  <div className="field__input-wrap">
-                    <input
-                      id="forgotConfirmPassword"
-                      type={showForgotPasswords ? 'text' : 'password'}
-                      autoComplete="new-password"
-                      value={forgotForm.confirmPassword}
-                      onChange={(e) => setForgotForm((f) => ({ ...f, confirmPassword: e.target.value }))}
-                    />
-                    <EyeToggle
-                      shown={showForgotPasswords}
-                      onClick={() => setShowForgotPasswords((v) => !v)}
-                    />
-                  </div>
-                </div>
-              </>
-            )}
-
-            {!forgotDone && forgotStep === 'code' && (
-              <>
-                <div className="field">
-                  <label htmlFor="forgotOtp">
-                    Verification code
-                    <Req />
-                  </label>
-                  <input
-                    id="forgotOtp"
-                    type="text"
-                    inputMode="numeric"
-                    autoComplete="one-time-code"
-                    maxLength={6}
-                    value={forgotForm.otp}
-                    onChange={(e) => setForgotForm((f) => ({ ...f, otp: e.target.value.replace(/\D/g, '') }))}
-                  />
-                </div>
-                <button
-                  type="button"
-                  className="field__aux-link"
-                  onClick={requestForgotCode}
-                  disabled={forgotSubmitting}
+            <a href="/" className="lg__brand">
+              <img src="/logo.png" alt="" width="40" height="40" />
+              Checkin Karo
+            </a>
+            <AnimatePresence mode="wait" initial={false}>
+              {!showForgot ? (
+                <motion.form
+                  key="signin"
+                  className="auth-card lg__form"
+                  onSubmit={handleSubmit}
+                  noValidate
+                  variants={stack}
+                  initial="hidden"
+                  animate="show"
+                  exit="exit"
                 >
-                  Resend code
-                </button>
-              </>
-            )}
+                  <motion.h2 variants={item}>Sign in</motion.h2>
+                  <motion.p variants={item} className="auth-card__hint">
+                    Sign in with the phone or email your lodge registered with.
+                  </motion.p>
 
-            <div className="auth-card__actions">
-              <button
-                type="button"
-                className="btn-secondary"
-                onClick={() => {
-                  if (!forgotDone && forgotStep === 'code') {
-                    // Back to the passwords rather than out of the flow: the
-                    // code stays valid, so a mistyped new password does not
-                    // cost another message.
-                    setForgotStep('details');
-                    setForgotError('');
-                    return;
-                  }
-                  closeForgot();
-                }}
-                disabled={forgotSubmitting}
-              >
-                {forgotDone ? 'Back to sign in' : forgotStep === 'code' ? 'Back' : 'Cancel'}
-              </button>
-              {!forgotDone && (
-                <button className="btn-primary" type="submit" disabled={forgotSubmitting}>
-                  {forgotSubmitting
-                    ? forgotStep === 'details'
-                      ? 'Sending…'
-                      : 'Saving…'
-                    : forgotStep === 'details'
-                      ? 'Send code'
-                      : 'Verify & reset'}
-                </button>
+                  <AnimatePresence>{error && <Banner key={error} innerRef={errorRef}>{error}</Banner>}</AnimatePresence>
+
+                  <motion.div variants={item} className="field">
+                    <label htmlFor="identifier">
+                      Phone or email
+                      <Req />
+                    </label>
+                    <input
+                      id="identifier"
+                      type="text"
+                      autoComplete="username"
+                      value={form.identifier}
+                      onChange={update('identifier')}
+                      placeholder="9876543210 or you@lodge.com"
+                    />
+                  </motion.div>
+
+                  <motion.div variants={item} className="field">
+                    <div className="field__label-row">
+                      <label htmlFor="password">
+                        Password
+                        <Req />
+                      </label>
+                      <button
+                        type="button"
+                        className="field__aux-link"
+                        onClick={() => {
+                          setShowForgot(true);
+                          setError('');
+                        }}
+                      >
+                        Forgot password?
+                      </button>
+                    </div>
+                    <div className="field__input-wrap">
+                      <input
+                        id="password"
+                        type={showPassword ? 'text' : 'password'}
+                        autoComplete="current-password"
+                        value={form.password}
+                        onChange={update('password')}
+                        placeholder="••••••••"
+                      />
+                      <EyeToggle shown={showPassword} onClick={() => setShowPassword((v) => !v)} />
+                    </div>
+                  </motion.div>
+
+                  <motion.button
+                    variants={item}
+                    className="btn-primary"
+                    type="submit"
+                    disabled={submitting}
+                    whileHover={submitting ? undefined : { y: -2 }}
+                    whileTap={submitting ? undefined : { scale: 0.98 }}
+                  >
+                    {submitting && <span className="lg__spin" aria-hidden="true" />}
+                    {submitting ? 'Signing in…' : 'Sign in'}
+                    {!submitting && (
+                      <svg className="lg__arrow" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                        <path d="M5 12h14m-6-6 6 6-6 6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                      </svg>
+                    )}
+                  </motion.button>
+                </motion.form>
+              ) : (
+                <motion.form
+                  key="forgot"
+                  className="auth-card lg__form"
+                  onSubmit={forgotStep === 'details' ? handleForgotSendCode : handleForgotSubmit}
+                  noValidate
+                  variants={stack}
+                  initial="hidden"
+                  animate="show"
+                  exit="exit"
+                >
+                  <motion.h2 variants={item}>Reset password</motion.h2>
+                  {!forgotDone && (
+                    <motion.p variants={item} className="auth-card__hint">
+                      {forgotStep === 'details'
+                        ? 'Enter the phone or email your lodge registered with, and choose a new password.'
+                        : forgotCodeSentTo
+                          ? `Enter the 6-digit code sent to ${forgotCodeSentTo}.`
+                          : 'Enter the 6-digit code sent to your phone.'}
+                    </motion.p>
+                  )}
+
+                  <AnimatePresence>
+                    {forgotError && <Banner key={forgotError} innerRef={forgotErrorRef}>{forgotError}</Banner>}
+                  </AnimatePresence>
+
+                  {forgotDone && (
+                    <motion.div
+                      className="form-banner form-banner--info"
+                      initial={{ opacity: 0, scale: 0.92 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      transition={{ type: 'spring', stiffness: 300, damping: 20 }}
+                    >
+                      Password updated. You can sign in with your new password now.
+                    </motion.div>
+                  )}
+
+                  {!forgotDone && forgotStep === 'details' && (
+                    <>
+                      <motion.div variants={item} className="field">
+                        <label htmlFor="forgotIdentifier">
+                          Phone or email
+                          <Req />
+                        </label>
+                        <input
+                          id="forgotIdentifier"
+                          type="text"
+                          autoComplete="username"
+                          value={forgotForm.identifier}
+                          onChange={(e) => setForgotForm((f) => ({ ...f, identifier: e.target.value }))}
+                          placeholder="9876543210 or you@lodge.com"
+                        />
+                      </motion.div>
+
+                      <motion.div variants={item} className="field">
+                        <label htmlFor="forgotNewPassword">
+                          New password
+                          <Req />
+                        </label>
+                        <div className="field__input-wrap">
+                          <input
+                            id="forgotNewPassword"
+                            type={showForgotPasswords ? 'text' : 'password'}
+                            autoComplete="new-password"
+                            value={forgotForm.newPassword}
+                            onChange={(e) => setForgotForm((f) => ({ ...f, newPassword: e.target.value }))}
+                          />
+                          <EyeToggle
+                            shown={showForgotPasswords}
+                            onClick={() => setShowForgotPasswords((v) => !v)}
+                          />
+                        </div>
+                      </motion.div>
+
+                      <motion.div variants={item} className="field">
+                        <label htmlFor="forgotConfirmPassword">
+                          Confirm new password
+                          <Req />
+                        </label>
+                        <div className="field__input-wrap">
+                          <input
+                            id="forgotConfirmPassword"
+                            type={showForgotPasswords ? 'text' : 'password'}
+                            autoComplete="new-password"
+                            value={forgotForm.confirmPassword}
+                            onChange={(e) => setForgotForm((f) => ({ ...f, confirmPassword: e.target.value }))}
+                          />
+                          <EyeToggle
+                            shown={showForgotPasswords}
+                            onClick={() => setShowForgotPasswords((v) => !v)}
+                          />
+                        </div>
+                      </motion.div>
+                    </>
+                  )}
+
+                  {!forgotDone && forgotStep === 'code' && (
+                    <>
+                      <motion.div variants={item} className="field">
+                        <label htmlFor="forgotOtp">
+                          Verification code
+                          <Req />
+                        </label>
+                        <input
+                          id="forgotOtp"
+                          type="text"
+                          inputMode="numeric"
+                          autoComplete="one-time-code"
+                          maxLength={6}
+                          value={forgotForm.otp}
+                          onChange={(e) => setForgotForm((f) => ({ ...f, otp: e.target.value.replace(/\D/g, '') }))}
+                        />
+                      </motion.div>
+                      <button
+                        type="button"
+                        className="field__aux-link"
+                        onClick={requestForgotCode}
+                        disabled={forgotSubmitting}
+                      >
+                        Resend code
+                      </button>
+                    </>
+                  )}
+
+                  <motion.div variants={item} className="auth-card__actions">
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      onClick={() => {
+                        if (!forgotDone && forgotStep === 'code') {
+                          // Back to the passwords rather than out of the flow: the
+                          // code stays valid, so a mistyped new password does not
+                          // cost another message.
+                          setForgotStep('details');
+                          setForgotError('');
+                          return;
+                        }
+                        closeForgot();
+                      }}
+                      disabled={forgotSubmitting}
+                    >
+                      {forgotDone ? 'Back to sign in' : forgotStep === 'code' ? 'Back' : 'Cancel'}
+                    </button>
+                    {!forgotDone && (
+                      <button className="btn-primary" type="submit" disabled={forgotSubmitting}>
+                        {forgotSubmitting && <span className="lg__spin" aria-hidden="true" />}
+                        {forgotSubmitting
+                          ? forgotStep === 'details'
+                            ? 'Sending…'
+                            : 'Saving…'
+                          : forgotStep === 'details'
+                            ? 'Send code'
+                            : 'Verify & reset'}
+                      </button>
+                    )}
+                  </motion.div>
+                </motion.form>
               )}
-            </div>
-          </form>
-        )}
+            </AnimatePresence>
+          </motion.div>
+        </main>
 
-        <p className="auth-panel__foot">Trouble signing in? Contact your property owner or admin.</p>
-        <p className="auth-panel__foot">
+        <motion.footer
+          className="lg__foot"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          transition={{ delay: 0.9, duration: 0.6 }}
+        >
+          <span>Trouble signing in? Contact your property owner or admin.</span>
           <Link to="/privacy">Privacy policy</Link>
-        </p>
+        </motion.footer>
       </div>
-    </div>
+    </MotionConfig>
   );
 }

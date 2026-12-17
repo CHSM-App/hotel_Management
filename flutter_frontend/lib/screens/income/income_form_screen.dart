@@ -97,7 +97,9 @@ class _IncomeFormScreenState extends ConsumerState<IncomeFormScreen> {
   late final _description = TextEditingController(text: widget.income?.description ?? '');
   late final _amount = TextEditingController(text: widget.income?.amount == null ? '' : widget.income!.amount.toString());
   late final _incomeDate = TextEditingController(
-    text: widget.income?.incomeDate ?? widget.loggingTemplate?.nextDueDate ?? _isoToday(),
+    text: widget.income?.incomeDate.split('T').first ??
+        (widget.loggingTemplate == null ? null : occurrenceDate(widget.loggingTemplate!.nextDueDate, _isoToday())) ??
+        _isoToday(),
   );
   XFile? _receiptPhoto;
   String? _error;

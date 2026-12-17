@@ -288,29 +288,7 @@ export const FEATURES = [
     // An add-on, same as Events: off until switched on for the property.
     capability: 'hasAssets',
     icon: 'archive',
-    group: 'Finance & Management',
-  },
-  {
-    key: 'expenses',
-    title: 'Expenses',
-    description: 'Log utility bills, salaries, repairs and other property costs.',
-    permission: 'expenses.manage',
-    capability: 'hasExpenses',
-    icon: 'wallet',
-    group: 'Finance & Management',
-  },
-  {
-    key: 'income',
-    title: 'Other Income',
-    description: 'Log income outside room/food/function billing — interest, scrap sale, rent received.',
-    permission: 'income.manage',
-    // Rides on the same add-on toggle as Expenses — a property that logs
-    // costs almost certainly wants to log this kind of income too, and a
-    // second lodge-level switch just for this would be one more thing to
-    // remember to turn on.
-    capability: 'hasExpenses',
-    icon: 'trendingUp',
-    group: 'Finance & Management',
+    group: 'Housekeeping',
   },
   // ── Accounts ─────────────────────────────────────────────────────────────
   // The books: day-wise ledgers over the same bills, payments and expenses the
@@ -344,12 +322,25 @@ export const FEATURES = [
     group: 'Accounts',
   },
   {
-    key: 'acc-expenses',
-    title: 'Expense book',
-    description: 'What was spent, day by day, with what is still to pay.',
+    key: 'expenses',
+    title: 'Expenses',
+    description: 'Day-by-day expense book with recurring bills, vendors and categories.',
     permission: 'expenses.manage',
     capability: 'hasExpenses',
-    icon: 'clipboardList',
+    icon: 'wallet',
+    group: 'Accounts',
+  },
+  {
+    key: 'income',
+    title: 'Other Income',
+    description: 'Log income outside room/food/function billing — interest, scrap sale, rent received.',
+    permission: 'income.manage',
+    // Rides on the same add-on toggle as Expenses — a property that logs
+    // costs almost certainly wants to log this kind of income too, and a
+    // second lodge-level switch just for this would be one more thing to
+    // remember to turn on.
+    capability: 'hasExpenses',
+    icon: 'trendingUp',
     group: 'Accounts',
   },
   {
@@ -426,12 +417,13 @@ export const FEATURES = [
   },
 ];
 
-export const SIDEBAR_GROUP_ORDER = ['Rooms', 'Restaurant', 'Events', 'Housekeeping', 'Finance & Management', 'Customers', 'Accounts', 'Reports & Analytics', 'Setup'];
+export const SIDEBAR_GROUP_ORDER = ['Rooms', 'Restaurant', 'Events', 'Housekeeping', 'Customers', 'Accounts', 'Reports & Analytics', 'Setup'];
 
 // The 'Restaurant' group is shown under the name of what the property really has:
 // Restaurant, Bar, or Restaurant & Bar. Only the heading changes; keys stay put.
 export function sidebarGroupLabel(group, capabilities) {
   if (group === 'Accounts') return 'Accounting ledgers';
+  if (group === 'Housekeeping') return 'Housekeeping & Assets';
   if (group !== 'Restaurant' || !capabilities) return group;
   if (capabilities.hasBar && capabilities.servesFood) return 'Restaurant & Bar';
   return capabilities.hasBar ? 'Bar' : 'Restaurant';

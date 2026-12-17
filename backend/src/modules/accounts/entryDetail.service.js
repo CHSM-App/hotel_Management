@@ -147,12 +147,13 @@ function orderSections(rows, title, facts) {
 
 async function invoice(q, id) {
   const [i] = await q(
-    `SELECT id, invoice_number, booking_id, event_booking_id, total_amount, status, created_at, customer_name
+    `SELECT id, invoice_number, booking_id, event_booking_id, total_amount, status, created_at, customer_name,
+            balance_collected, balance_payment_method, credit_amount
      FROM dbo.invoices WHERE id = @id AND lodge_id = @lodgeId`,
     { id }
   );
   if (!i) return null;
-  const [parent, food, drinks, services] = await Promise.all([
+  const [parent, food, drinks, services, tenders, advances] = await Promise.all([
     parentOf(q, i),
     q(
       `SELECT o.id AS order_id, o.order_number, o.source, o.placed_at, o.is_parcel, t.label AS table_label, r.room_number,
@@ -177,7 +178,35 @@ async function invoice(q, id) {
        WHERE lodge_id = @lodgeId AND (invoice_id = @id OR voided_invoice_id = @id) ORDER BY id`,
       { id }
     ),
+    q(
+      `SELECT pl.method, pl.amount FROM dbo.payment_lines pl
+       WHERE pl.invoice_id = @id AND pl.lodge_id = @lodgeId ORDER BY pl.id`,
+      { id }
+    ),
+    // Advances taken earlier against the same stay or function, one line per
+    // method (a receipt can itself be split).
+    q(
+      `SELECT COALESCE(pl.method, ar.payment_method) AS method, COALESCE(pl.amount, ar.amount_received) AS amount
+       FROM dbo.advance_receipts ar
+       LEFT JOIN dbo.payment_lines pl ON pl.advance_receipt_id = ar.id
+       WHERE ar.lodge_id = @lodgeId AND ar.status = 'ISSUED'
+         AND ((ar.booking_id IS NOT NULL AND ar.booking_id = (SELECT booking_id FROM dbo.invoices WHERE id = @id))
+           OR (ar.event_booking_id IS NOT NULL AND ar.event_booking_id = (SELECT event_booking_id FROM dbo.invoices WHERE id = @id)))
+       ORDER BY ar.id, pl.id`,
+      { id }
+    ),
   ]);
+  // The split of how this bill was settled: advances, balance tenders, credit.
+  const balance = tenders.length
+    ? tenders
+    : Number(i.balance_collected) > 0 && i.balance_payment_method
+      ? [{ method: i.balance_payment_method, amount: i.balance_collected }]
+      : [];
+  const split = [
+    ...advances.map((a) => item(`Advance · ${word(a.method)}`, null, a.amount)),
+    ...balance.map((b) => item(word(b.method), null, b.amount)),
+    ...(Number(i.credit_amount) > 0 ? [item('On credit (unpaid)', null, i.credit_amount)] : []),
+  ].filter((it) => it.amount);
   const own = {
     sections: [
       section('Bill', [
@@ -187,6 +216,8 @@ async function invoice(q, id) {
         money('Bill total', i.total_amount),
         text('Bill status', i.status === 'ISSUED' ? null : word(i.status)),
       ]),
+      // Shown only for a real split; one method is already on the row.
+      split.length > 1 ? section('Paid by', [], split) : null,
     ],
     links: [{ type: 'INVOICE', id: Number(i.id), label: 'View bill' }],
   };

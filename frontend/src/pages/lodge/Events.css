@@ -961,12 +961,6 @@
   outline: none;
 }
 
-.field__hint {
-  margin: 6px 0 0;
-  font-size: 12px;
-  color: var(--text-muted);
-}
-
 /* Availability verdict under the date row. Green when clear, red naming the
    clash — the desk should see this before they have typed the organiser. */
 .events-avail {

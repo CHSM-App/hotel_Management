@@ -1,6 +1,6 @@
 import 'json.dart';
 
-export 'expense.dart' show kPaymentMethods, kPaymentMethodLabel, kPaymentReferenceLabel, kFrequencies, kFrequencyLabel, kPaymentStatuses;
+export 'expense.dart' show kPaymentMethods, kPaymentMethodLabel, kPaymentReferenceLabel, kFrequencies, kFrequencyLabel, kFrequencyUnit, kPaymentStatuses, occurrenceDate;
 
 /// Other income — money the property took in that isn't room/food/function
 /// billing (interest, scrap sale, rent from a shop on the premises). Mirrors

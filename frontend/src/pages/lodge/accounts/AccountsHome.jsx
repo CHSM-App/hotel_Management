@@ -99,7 +99,7 @@ export default function AccountsHome({ permissions = [], onOpenSection }) {
         tone={TONE.wait}
         title={`Still to pay (all dates) · ${formatPrice(num(p?.total))}`}
         empty="Nothing is waiting to be paid."
-        onClick={() => onOpenSection?.('acc-expenses')}
+        onClick={() => onOpenSection?.('expenses')}
         rows={(p?.items || []).slice(0, 3).map((e) => ({
           label: [e.party, e.description].filter(Boolean).join(' · '),
           amount: formatPrice(e.due),
@@ -181,7 +181,7 @@ export default function AccountsHome({ permissions = [], onOpenSection }) {
             <Stat label="Sales" value={formatPrice(soldAmount)} glyph={KpiRupee} onClick={() => onOpenSection?.('acc-sales')} />
             <Stat label="Money in" value={formatPrice(num(money?.totals?.all?.in))} glyph={KpiCheck} tone={TONE.in} onClick={() => onOpenSection?.('acc-money')} />
             <Stat label="Money out" value={formatPrice(num(money?.totals?.all?.out))} glyph={KpiClock} tone={TONE.out} onClick={() => onOpenSection?.('acc-money')} />
-            <Stat label="Expenses" value={formatPrice(spent)} glyph={KpiPie} tone={TONE.wait} onClick={() => onOpenSection?.('acc-expenses')} />
+            <Stat label="Expenses" value={formatPrice(spent)} glyph={KpiPie} tone={TONE.wait} onClick={() => onOpenSection?.('expenses')} />
             {/* Billed minus spent: a quick read, not an accounting profit. The
                 label says so, because sales carry tax and expenses may be unpaid. */}
             <Stat label="Billed − expenses" sub="With tax · not profit" value={formatPrice(soldAmount - spent)} glyph={KpiFunnel} />

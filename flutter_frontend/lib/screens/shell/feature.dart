@@ -311,37 +311,18 @@ const kFeatures = <Feature>[
     permission: 'staff.manage',
     group: 'Setup',
   ),
-  // Same web sidebar group (propertyProfile.js's 'Finance & Management'):
-  // Asset inventory, Expenses, Other Income and Reports sit together under
-  // one collapsible header rather than as four flat rows.
-  //
   // Same web module (AssetsPanel.jsx): register, work orders and warranty/AMC
-  // coverage for the property's physical assets. An add-on, same as Events:
-  // off until switched on for the property (frontend/src/lib/propertyProfile.js).
+  // coverage for the property's physical assets. Upkeep of the property, so it
+  // sits under Housekeeping (shown as "Housekeeping & Assets"). An add-on,
+  // same as Events: off until switched on for the property
+  // (frontend/src/lib/propertyProfile.js).
   Feature(
     key: 'assets',
     title: 'Asset Inventory',
     icon: Icons.inventory_2_rounded,
     permission: 'assets.manage',
     capability: 'hasAssets',
-    group: 'Finance & Management',
-  ),
-  // Same web module (ExpensesPanel.jsx): log spends, recurring schedules and
-  // the monthly/by-category summary. An add-on, same as Assets: off until
-  // switched on for the property (frontend/src/lib/propertyProfile.js).
-  // Same web module (IncomePanel.jsx): log, recurring schedules and payers
-  // for income outside room/food/function billing (interest, scrap sale,
-  // rent received). Gated on the same hasExpenses flag as Expenses on the
-  // web (frontend/src/lib/propertyProfile.js) — a property that logs
-  // expenses almost certainly wants to log this kind of income too, and
-  // there is no separate add-on toggle for it.
-  Feature(
-    key: 'income',
-    title: 'Other Income',
-    icon: Icons.savings_rounded,
-    permission: 'income.manage',
-    capability: 'hasExpenses',
-    group: 'Finance & Management',
+    group: 'Housekeeping',
   ),
   // ── Accounts ───────────────────────────────────────────────────
   // One sidebar group for the books (day-wise ledgers) and the reports. The
@@ -378,6 +359,20 @@ const kFeatures = <Feature>[
     title: 'Expenses',
     icon: Icons.receipt_long_rounded,
     permission: 'expenses.manage',
+    capability: 'hasExpenses',
+    group: 'Accounting Ledgers',
+  ),
+  // Same web module (IncomePanel.jsx): log, recurring schedules and payers
+  // for income outside room/food/function billing (interest, scrap sale,
+  // rent received). It is not sales, so it sits with the books next to
+  // Expenses, money in beside money out. Gated on the same hasExpenses flag as
+  // Expenses (frontend/src/lib/propertyProfile.js): there is no separate
+  // add-on toggle for it.
+  Feature(
+    key: 'income',
+    title: 'Other Income',
+    icon: Icons.savings_rounded,
+    permission: 'income.manage',
     capability: 'hasExpenses',
     group: 'Accounting Ledgers',
   ),

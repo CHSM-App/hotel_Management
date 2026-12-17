@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import PageLoader from '../../components/PageLoader';
 import {
   apiGet,
@@ -106,6 +106,22 @@ function formatDate(value) {
 function todayIso() {
   return new Date().toISOString().slice(0, 10);
 }
+
+// The due date if it has arrived, otherwise today: income is dated for when it
+// was received, which can't be ahead of now.
+function pastOrToday(due) {
+  const d = due?.slice(0, 10);
+  return d && d <= todayIso() ? d : todayIso();
+}
+
+// How the due date is described for each repeat choice, so the label says
+// "Monthly due date" rather than a bare "Next due date".
+const DUE_UNIT = {
+  MONTHLY: { label: 'Monthly', unit: 'month' },
+  QUARTERLY: { label: 'Quarterly', unit: 'quarter' },
+  YEARLY: { label: 'Yearly', unit: 'year' },
+};
+
 
 // A styled stand-in for a native <datalist> — same component as
 // CategoryField in ExpensesPanel.jsx/AssetsPanel.jsx, kept as its own copy
@@ -481,6 +497,19 @@ export default function IncomePanel({ onViewReport }) {
     });
   }, [filteredIncome, tableSort]);
 
+  // Day bands only make sense while rows are in date order.
+  const groupByDay = tableSort.key === 'date' || !tableSort.key;
+  const dayTotals = useMemo(() => {
+    const t = {};
+    for (const e of filteredIncome) {
+      const d = e.incomeDate?.slice(0, 10);
+      const x = (t[d] ||= { count: 0, amount: 0 });
+      x.count += 1;
+      x.amount += Number(e.amount || 0);
+    }
+    return t;
+  }, [filteredIncome]);
+
   const toggleTableSort = (key) => {
     setTableSort((prev) => {
       if (prev.key !== key) return { key, dir: 'asc' };
@@ -636,7 +665,8 @@ export default function IncomePanel({ onViewReport }) {
   };
 
   // "Log this month" — opens the same income form pre-filled from the
-  // template (category, title, next due date), amount left blank. Submitting
+  // template (category, title, the due date unless it is still ahead — income
+  // is dated for when it was received, never later than today), amount left blank. Submitting
   // posts to /income/recurring/:id/log instead of the plain create endpoint,
   // which is what actually advances the template's next_due_date.
   const openOccurrenceForm = (template) => {
@@ -653,7 +683,7 @@ export default function IncomePanel({ onViewReport }) {
       payerId: template.payerId ? String(template.payerId) : '',
       payerName: template.payerName || '',
       title: template.title,
-      incomeDate: template.nextDueDate?.slice(0, 10) || todayIso(),
+      incomeDate: pastOrToday(template.nextDueDate),
     });
     setReceipts([]);
     setSavedFlash(false);
@@ -1176,7 +1206,7 @@ export default function IncomePanel({ onViewReport }) {
                 : 'No income entry matches these filters.'}
             </p>
           ) : incomeView === 'table' ? (
-            <div className="asset-table-wrap">
+            <div className="asset-table-wrap exp-sticky">
               <table className="asset-table finance-table">
                 <thead>
                   <tr>
@@ -1207,8 +1237,21 @@ export default function IncomePanel({ onViewReport }) {
                   </tr>
                 </thead>
                 <tbody>
-                  {sortedIncome.map((entry) => (
-                    <tr key={entry.id} onClick={() => openIncomeForm(entry, 'view')}>
+                  {sortedIncome.map((entry, i) => (
+                    <Fragment key={entry.id}>
+                    {groupByDay && entry.incomeDate?.slice(0, 10) !== sortedIncome[i - 1]?.incomeDate?.slice(0, 10) && (
+                      <tr className="exp-day">
+                        <td colSpan={6}>
+                          {formatDate(entry.incomeDate)}
+                          <span className="exp-day__total">
+                            {dayTotals[entry.incomeDate?.slice(0, 10)].count} {dayTotals[entry.incomeDate?.slice(0, 10)].count === 1 ? 'entry' : 'entries'}
+                          </span>
+                        </td>
+                        <td>{formatPrice(dayTotals[entry.incomeDate?.slice(0, 10)].amount)}</td>
+                        <td />
+                      </tr>
+                    )}
+                    <tr onClick={() => openIncomeForm(entry, 'view')}>
                       <td className="asset-table__muted">{formatDate(entry.incomeDate)}</td>
                       <td className="asset-table__name">
                         {entry.title}
@@ -1247,8 +1290,16 @@ export default function IncomePanel({ onViewReport }) {
                         </RowMenu>
                       </td>
                     </tr>
+                    </Fragment>
                   ))}
                 </tbody>
+                <tfoot>
+                  <tr>
+                    <td colSpan={6}>Total · {filteredIncome.length} {filteredIncome.length === 1 ? 'entry' : 'entries'}</td>
+                    <td className="asset-table__mono">{formatPrice(filteredTotal)}</td>
+                    <td />
+                  </tr>
+                </tfoot>
               </table>
             </div>
           ) : (
@@ -2018,9 +2069,7 @@ export default function IncomePanel({ onViewReport }) {
                   />
                   {templateFieldErrors.categoryName ? (
                     <span className="field__error">{templateFieldErrors.categoryName}</span>
-                  ) : (
-                    <span className="field__hint">Pick from the list or type a new one — it's added the first time it's used.</span>
-                  )}
+                  ) : null}
                 </div>
 
                 <div className="field">
@@ -2040,7 +2089,7 @@ export default function IncomePanel({ onViewReport }) {
 
                 <div className="field">
                   <label htmlFor="incTemplateNextDue">
-                    Next due date <Req />
+                    {DUE_UNIT[templateForm.frequency]?.label || 'Next'} due date <Req />
                   </label>
                   <input
                     id="incTemplateNextDue"
@@ -2054,7 +2103,11 @@ export default function IncomePanel({ onViewReport }) {
                   />
                   {templateFieldErrors.nextDueDate ? (
                     <span className="field__error">{templateFieldErrors.nextDueDate}</span>
-                  ) : null}
+                  ) : (
+                    <span className="field__hint">
+                      Due every {DUE_UNIT[templateForm.frequency]?.unit || 'month'}. Moves ahead one {DUE_UNIT[templateForm.frequency]?.unit || 'month'} each time you log it.
+                    </span>
+                  )}
                 </div>
               </div>
 

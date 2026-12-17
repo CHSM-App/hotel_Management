@@ -143,6 +143,19 @@
   color: var(--danger);
 }
 
+/* The quiet line of help under a field, the counterpart of .field__error. Lives
+   here, with the error, because every form imports this sheet: defined in a
+   page's own sheet it went unstyled (full text size) in any form whose page
+   didn't happen to load that sheet. */
+.field__hint {
+  display: block;
+  margin: 6px 0 0;
+  font-size: 12.5px;
+  font-weight: 400;
+  line-height: 1.4;
+  color: #55627a;
+}
+
 /* Focused from code only, to carry the cursor to an error on something that
    isn't a single control — a list of rows, a pair of toggle buttons. It takes
    no ring of its own. */

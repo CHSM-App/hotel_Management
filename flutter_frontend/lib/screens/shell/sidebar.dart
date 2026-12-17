@@ -127,7 +127,7 @@ class Sidebar extends StatelessWidget {
 ///
 /// Every open of the phone drawer mounts a brand new one of these, always
 /// scrolled back to the top — so with a login that reaches every group
-/// (four of them, the last one, Finance & Management, sitting well past one
+/// (four of them, the last ones sitting well past one
 /// screen's height) whatever was picked last is invisible until the desk
 /// scrolls down blind to find it, mis-tapping rows along the way. The same
 /// thing happens on the permanent rail after switching into a section
@@ -171,7 +171,6 @@ class _SidebarNav extends StatefulWidget {
     'Restaurant',
     'Events',
     'Housekeeping',
-    'Finance & Management',
     'Customers',
     'Accounting Ledgers',
     'Reports & Analytics',
@@ -302,7 +301,11 @@ class _SidebarNavState extends State<_SidebarNav> {
                       _item(f),
                   ] else ...[
                     _GroupHeader(
-                      title: groups[i] == 'Restaurant' ? widget.restaurantLabel : groups[i],
+                      title: switch (groups[i]) {
+                        'Restaurant' => widget.restaurantLabel,
+                        'Housekeeping' => 'Housekeeping & Assets',
+                        _ => groups[i],
+                      },
                       expanded: _groupOpen(groups[i], activeGroup),
                       onTap: () => widget.onToggleGroup(groups[i]),
                       // Mirrors the web rail: the group-level badge only shows
