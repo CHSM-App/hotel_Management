@@ -7,6 +7,7 @@ import 'package:image_picker/image_picker.dart' show XFile;
 
 import '../../domain/models/asset.dart';
 import '../../domain/models/bar.dart';
+import '../../domain/models/booking_edit.dart';
 import '../../domain/models/booking.dart';
 import '../../domain/models/category.dart';
 import '../../domain/models/checkout_policy.dart';
@@ -383,6 +384,14 @@ class ApiService {
     return (body['bookings'] as List? ?? [])
         .map((e) => Booking.fromJson(e as Map<String, dynamic>))
         .toList();
+  }
+
+  Future<List<BookingEdit>> bookingEdits(int id) async {
+    final res = await _dio.get('/bookings/$id/edits');
+    return [
+      for (final e in (_map(res.data)['edits'] as List? ?? []))
+        BookingEdit.fromJson(e as Map<String, dynamic>),
+    ];
   }
 
   Future<Booking> booking(int id) async {

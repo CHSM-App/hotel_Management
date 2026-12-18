@@ -9,6 +9,24 @@ const { logger } = require('../config/logger');
 // Runs once the response is sent and never touches the request: a failure here
 // costs a log row, not a booking. Only 2xx writes are logged, and only the
 // names of the body fields, not their values (guest details, ID numbers).
+// A route whose :id is not a booking (voiding a bill) names it in
+// res.locals.bookingId; null there means there is no booking to log against.
+function bookingIdOf(req, res, responseId) {
+  if (res.locals.bookingId !== undefined) return Number(res.locals.bookingId) || null;
+  return Number(req.params.bookingId) || Number(req.params.id) || Number(responseId) || null;
+}
+
+const KINDS = [
+  [/cancel$/, 'CANCEL'],
+  [/settle-checkout$/, 'CHECK_OUT'],
+  [/check-in$/, 'CHECK_IN'],
+  [/extend-overstay$/, 'OVERSTAY'],
+  [/advance-receipt(\/held)?$/, 'ADVANCE'],
+  [/void$/, 'BILL_VOID'],
+  [/invoice$/, 'BILL'],
+];
+const kindOf = (action) => KINDS.find(([pattern]) => pattern.test(action))?.[1] ?? 'EDIT';
+
 function bookingEditLog(req, res, next) {
   let responseId = null;
   const json = res.json.bind(res);
@@ -19,7 +37,10 @@ function bookingEditLog(req, res, next) {
 
   res.on('finish', () => {
     if (res.statusCode >= 300 || !req.user?.lodgeId) return;
-    const bookingId = Number(req.params.id) || Number(responseId) || null;
+    // A walk-in's check-in is the second half of creating the booking.
+    if (String(req.body?.walkIn) === 'true') return;
+    const bookingId = bookingIdOf(req, res, responseId);
+    if (!bookingId) return;
     const deviceId = String(req.get('X-Device-Id') || '').slice(0, 64) || null;
     const deviceInfo = String(req.get('X-Device-Info') || '').slice(0, 200) || null;
     const { changes = [], invoiceId = null } = res.locals.editLog ?? {};
@@ -48,4 +69,4 @@ function bookingEditLog(req, res, next) {
   next();
 }
 
-module.exports = { bookingEditLog };
+module.exports = { bookingEditLog, bookingIdOf, kindOf };

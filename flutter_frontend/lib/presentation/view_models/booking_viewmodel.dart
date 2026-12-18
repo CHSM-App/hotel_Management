@@ -640,7 +640,33 @@ class BookingViewModel extends StateNotifier<BookingState> {
   /// the screen for its "₹X more collected / ₹Y to refund" message.
   BookingRevision? lastRevision;
 
-  BookingViewModel(this.usecase) : super(BookingState());
+  /// True for a desk that may not change prices: a save then names none, and
+  /// the server keeps whatever the booking already holds.
+  final bool Function()? pricesLocked;
+
+  BookingViewModel(this.usecase, {this.pricesLocked}) : super(BookingState());
+
+  bool get _locked => pricesLocked?.call() ?? false;
+
+  /// A room of the `rooms[]` payload, or the flat fields, without its prices.
+  Map<String, dynamic> _priced(Map<String, dynamic> room) {
+    if (!_locked) return room;
+    return {
+      ...room,
+      if (room['switchableCharges'] != null)
+        'switchableCharges': [
+          for (final c in room['switchableCharges'] as List)
+            Map<String, dynamic>.of(c as Map<String, dynamic>)..remove('agreedAmount'),
+        ],
+    }..remove('basePriceOverride');
+  }
+
+  /// A stored per-night figure as the whole-stay total the price boxes hold.
+  static String stayTotal(num? perNight, int nights) {
+    if (perNight == null) return '';
+    final total = (perNight * (nights <= 0 ? 1 : nights) * 100).round() / 100;
+    return total == total.roundToDouble() ? '${total.round()}' : '$total';
+  }
 
   /// Counts each [refreshQuote] call so a reply that lands after a newer one
   /// was already fired — the desk typed again before the first reply came
@@ -1027,6 +1053,9 @@ class BookingViewModel extends StateNotifier<BookingState> {
     final keep = state.room;
     final keepBeds = state.bedIds;
     final keepBuyout = state.buyout;
+    // A locked desk's extras stand for the server's per-night figure, so the
+    // total shown has to follow the nights.
+    final nightsBefore = state.nights;
     final keepExtras = state.extras;
     final rate = perNight(state.roomTotal, state.nights);
     final rateTouched = state.roomTotalTouched;
@@ -1046,7 +1075,18 @@ class BookingViewModel extends StateNotifier<BookingState> {
     await selectRoom(match);
     final total = rate == null ? null : rate * state.nights;
     state = state.copyWith(
-      extras: keepExtras,
+      extras: _locked
+          ? {
+              for (final e in keepExtras.entries)
+                e.key: ExtraDraft(
+                  quantity: e.value.quantity,
+                  agreedTotal: stayTotal(
+                    ChargeSelections.selectionAgreed(keepExtras, e.key, nightsBefore),
+                    state.nights,
+                  ),
+                ),
+            }
+          : keepExtras,
       roomTotal: total == null
           ? ''
           : '${total == total.roundToDouble() ? total.round() : total}',
@@ -1095,16 +1135,26 @@ class BookingViewModel extends StateNotifier<BookingState> {
     final checkOut = DateTime.tryParse(booking.checkOutDate ?? '');
     if (checkIn == null) return;
 
+    final isMulti = booking.isMultiRoom;
+    final primaryRoom = isMulti ? booking.rooms.first : null;
+
+    int nightsOf(String? from, String? to) {
+      final a = DateTime.tryParse(from ?? '');
+      final b = DateTime.tryParse(to ?? '');
+      return a == null || b == null ? 1 : b.difference(a).inDays;
+    }
+
+    final nights = nightsOf(
+      primaryRoom?.checkInDate ?? booking.checkInDate,
+      primaryRoom?.checkOutDate ?? booking.checkOutDate,
+    );
     final extras = <int, ExtraDraft>{
       for (final c in booking.switchableCharges)
         c.id: ExtraDraft(
           quantity: c.quantity.round(),
-          agreedTotal: c.agreedAmount == null ? '' : '${c.agreedAmount}',
+          agreedTotal: stayTotal(c.agreedAmount, nights),
         ),
     };
-
-    final isMulti = booking.isMultiRoom;
-    final primaryRoom = isMulti ? booking.rooms.first : null;
 
     InvoiceEditWindow? window;
     if (revise) {
@@ -1129,9 +1179,7 @@ class BookingViewModel extends StateNotifier<BookingState> {
       clearRoom: true,
       clearQuote: true,
       extras: extras,
-      roomTotal: booking.basePriceOverride == null
-          ? ''
-          : '${booking.basePriceOverride}',
+      roomTotal: stayTotal(booking.basePriceOverride, nights),
       discount: booking.discountAmount == null || booking.discountAmount == 0
           ? ''
           : '${booking.discountAmount}',
@@ -1159,17 +1207,19 @@ class BookingViewModel extends StateNotifier<BookingState> {
                   buyout: r.isDormitory && r.bedIds.isEmpty,
                   checkIn: DateTime.tryParse(r.checkInDate ?? ''),
                   checkOut: DateTime.tryParse(r.checkOutDate ?? ''),
-                  roomTotal: r.basePriceOverride == null
-                      ? ''
-                      : '${r.basePriceOverride}',
+                  roomTotal: stayTotal(
+                    r.basePriceOverride,
+                    nightsOf(r.checkInDate, r.checkOutDate),
+                  ),
                   status: r.status,
                   extras: {
                     for (final c in r.switchableCharges)
                       c.id: ExtraDraft(
                         quantity: c.quantity.round(),
-                        agreedTotal: c.agreedAmount == null
-                            ? ''
-                            : '${c.agreedAmount}',
+                        agreedTotal: stayTotal(
+                          c.agreedAmount,
+                          nightsOf(r.checkInDate, r.checkOutDate),
+                        ),
                       ),
                   },
                 ),
@@ -1187,9 +1237,7 @@ class BookingViewModel extends StateNotifier<BookingState> {
         // and re-quoted — otherwise an edit opens with every extra unticked.
         state = state.copyWith(
           extras: extras,
-          roomTotal: booking.basePriceOverride == null
-              ? ''
-              : '${booking.basePriceOverride}',
+          roomTotal: stayTotal(booking.basePriceOverride, nights),
         );
         // Preselect the bed (or buyout) this stay already holds — selectRoom
         // clears both, since a freshly picked room starts with neither.
@@ -1256,9 +1304,14 @@ class BookingViewModel extends StateNotifier<BookingState> {
     // and the quote it starts — actually exists.
     await selectRoom(match);
     state = state.copyWith(
-      extras: form.extras,
-      roomTotal: form.roomTotal,
-      discount: form.discount,
+      extras: _locked
+          ? {
+              for (final e in form.extras.entries)
+                e.key: ExtraDraft(quantity: e.value.quantity),
+            }
+          : form.extras,
+      roomTotal: _locked ? '' : form.roomTotal,
+      discount: _locked ? '' : form.discount,
     );
     await refreshQuote();
   }
@@ -1409,7 +1462,7 @@ class BookingViewModel extends StateNotifier<BookingState> {
       quantity: quantity,
       // The agreed figure is for the line, not per unit, so it survives a
       // change of count untouched.
-      agreedTotal: current.agreedTotal,
+      agreedTotal: _locked ? '' : current.agreedTotal,
       agreedTotalTouched: current.agreedTotalTouched,
     );
     state = state.copyWith(extras: next);
@@ -1665,7 +1718,13 @@ class BookingViewModel extends StateNotifier<BookingState> {
     _updateExtraRoom(
       index,
       (r) => r.copyWith(
-        extras: ChargeSelections.withQuantity(r.extras, chargeId, quantity),
+        extras: ChargeSelections.withQuantity(
+          _locked
+              ? ChargeSelections.withAgreedAmount(r.extras, chargeId, '')
+              : r.extras,
+          chargeId,
+          quantity,
+        ),
       ),
     );
     await refreshQuote();
@@ -1838,7 +1897,7 @@ class BookingViewModel extends StateNotifier<BookingState> {
       final formMap = <String, dynamic>{
         if (ota != null) 'ota': jsonEncode(ota),
         if (multiRoom)
-          'rooms': _jsonList(MultiRoomLogic.roomsPayload(state).map(
+          'rooms': _jsonList(MultiRoomLogic.roomsPayload(state).map(_priced).map(
             (r) => ota == null
                 ? r
                 : (Map.of(r)
@@ -1851,7 +1910,7 @@ class BookingViewModel extends StateNotifier<BookingState> {
           // same as the web form; meaningless (and simply omitted) on an
           // ordinary room. A list of plain numbers, so no escaping is needed.
           if (room.isDormitory) 'bedIds': '[${state.bedIds.join(',')}]',
-          if (rate != null) 'basePriceOverride': '$rate',
+          if (rate != null && !_locked) 'basePriceOverride': '$rate',
           if (ota == null) 'switchableCharges': _extrasJson(),
         },
         'checkInDate': iso(tripCheckIn),
@@ -1873,7 +1932,7 @@ class BookingViewModel extends StateNotifier<BookingState> {
         // Sent whole. The quote the desk agreed to was priced with this off
         // it, so leaving it out here would book the stay at a total nobody
         // was shown.
-        if (discount != null) 'discountAmount': '$discount',
+        if (discount != null && !_locked) 'discountAmount': '$discount',
         if (idProofType != null) 'idProofType': idProofType,
         if (idProofNumber != null && idProofNumber.trim().isNotEmpty)
           'idProofNumber': idProofNumber.trim(),
@@ -2016,11 +2075,11 @@ class BookingViewModel extends StateNotifier<BookingState> {
 
       final formMap = <String, dynamic>{
         if (multiRoom)
-          'rooms': _jsonList(MultiRoomLogic.roomsPayload(state))
+          'rooms': _jsonList(MultiRoomLogic.roomsPayload(state).map(_priced))
         else ...{
           'roomId': '${room.id}',
           if (moveDate != null) 'moveDate': moveDate,
-          if (rate != null) 'basePriceOverride': '$rate',
+          if (rate != null && !_locked) 'basePriceOverride': '$rate',
           // Always sent for a dormitory room — state.bedIds was preloaded
           // with whatever this stay already held (see selectRoom's caller in
           // startEdit), so it reflects either that or whatever the picker
@@ -2040,7 +2099,7 @@ class BookingViewModel extends StateNotifier<BookingState> {
         // Set either way, never omitted — blank is how a concession already
         // agreed gets taken back, and that has to reach the server as an
         // explicit 0 rather than being read as "leave it alone".
-        'discountAmount': '${discount ?? 0}',
+        if (!_locked) 'discountAmount': '${discount ?? 0}',
         // An edit SETS the advance; blank is how the server is told to clear it.
         if (advance != null) ...{
           'advanceAmount': advance.value > 0 ? '${advance.value}' : '',
@@ -2141,8 +2200,10 @@ class BookingViewModel extends StateNotifier<BookingState> {
 
   String _jsonList(Iterable<Map<String, dynamic>> rows) => _jsonValue(rows);
 
-  String _extrasJson() =>
-      _jsonList(ChargeSelections.chargesPayload(state.extras, state.nights));
+  String _extrasJson() => _jsonList([
+    for (final c in ChargeSelections.chargesPayload(state.extras, state.nights))
+      _locked ? (Map.of(c)..remove('agreedAmount')) : c,
+  ]);
 
   /// Clear the flow, for starting another booking. The chart is kept — it
   /// belongs to the screen behind this one.

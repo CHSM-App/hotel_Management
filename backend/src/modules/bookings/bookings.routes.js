@@ -1,5 +1,5 @@
 const { Router } = require('express');
-const { authenticate, requirePermission } = require('../../middleware/authenticate');
+const { authenticate, requirePermission, requireRole } = require('../../middleware/authenticate');
 const { idProofUpload } = require('../../middleware/idProofUpload');
 const { idScanUpload } = require('../../middleware/idScanUpload');
 const { idScanLimiter } = require('../../middleware/rateLimit');
@@ -41,12 +41,8 @@ const {
 
 const router = Router();
 
-// Who/device behind a booking edit or cancel. New bookings, check-in/out and
-// drafts are not logged.
-const LOGGED = /^\/\d+(\/cancel)?$/;
-router.use((req, res, next) =>
-  req.method === 'PATCH' && LOGGED.test(req.path) ? bookingEditLog(req, res, next) : next()
-);
+// `bookingEditLog` records who changed a booking and from which device, on every
+// write after it was created. After `idempotent`, so a replay isn't logged twice.
 
 const staff = requirePermission('bookings.manage');
 // The guest & ID register reads this same list, so a role granted only
@@ -75,7 +71,7 @@ router.get('/overstay-conflicts', authenticate, staff, listOverstayConflictsHand
 router.get('/past-window', authenticate, staff, getPastWindowHandler);
 router.get('/:id/edit-window', authenticate, staff, getEditWindowHandler);
 router.get('/:id', authenticate, staff, getBookingHandler);
-router.get('/:id/edits', authenticate, staff, listBookingEditsHandler);
+router.get('/:id/edits', authenticate, requireRole('OWNER'), listBookingEditsHandler);
 router.get('/:id/available-rooms', authenticate, staff, listAvailableRoomsForBookingHandler);
 router.get('/:id/overstay', authenticate, staff, getOverstayHandler);
 router.get('/:id/rooms/:roomId/overstay', authenticate, staff, getOverstayHandler);
@@ -88,14 +84,14 @@ router.get('/:id/guests/:guestId/id-proof', authenticate, canSeeRegister, getGue
 router.post('/scan-id', authenticate, staff, idScanLimiter, idScanUpload, scanIdsHandler);
 router.post('/past', authenticate, staff, idProofUpload, createPastBookingHandler);
 router.post('/', authenticate, staff, idempotent, idProofUpload, createBookingHandler);
-router.patch('/:id', authenticate, staff, idProofUpload, updateBookingHandler);
-router.patch('/:id/check-in', authenticate, staff, idempotent, idProofUpload, checkInHandler);
+router.patch('/:id', authenticate, staff, bookingEditLog, idProofUpload, updateBookingHandler);
+router.patch('/:id/check-in', authenticate, staff, idempotent, bookingEditLog, idProofUpload, checkInHandler);
 router.patch('/:id/check-out', authenticate, staff, checkOutHandler);
 // One room of a multi-room booking; the plain routes above act on all of them.
-router.patch('/:id/rooms/:roomId/check-in', authenticate, staff, idempotent, idProofUpload, checkInHandler);
+router.patch('/:id/rooms/:roomId/check-in', authenticate, staff, idempotent, bookingEditLog, idProofUpload, checkInHandler);
 router.patch('/:id/rooms/:roomId/check-out', authenticate, staff, checkOutHandler);
-router.patch('/:id/rooms/:roomId/extend-overstay', authenticate, staff, extendOverstayHandler);
-router.patch('/:id/cancel', authenticate, staff, cancelBookingHandler);
+router.patch('/:id/rooms/:roomId/extend-overstay', authenticate, staff, bookingEditLog, extendOverstayHandler);
+router.patch('/:id/cancel', authenticate, staff, bookingEditLog, cancelBookingHandler);
 router.post('/:id/send-whatsapp', authenticate, staff, sendBookingWhatsAppHandler);
 
 module.exports = router;

@@ -40,7 +40,11 @@ final authViewModelProvider =
 
 final bookingViewModelProvider =
     StateNotifierProvider<BookingViewModel, BookingState>(
-      (ref) => BookingViewModel(ref.watch(bookingUsecaseProvider)),
+      (ref) => BookingViewModel(
+        ref.watch(bookingUsecaseProvider),
+        // Changing a price takes Rooms & rates access.
+        pricesLocked: () => ref.read(authViewModelProvider).me?.user.can('rooms.manage') == false,
+      ),
     );
 
 /// The receipt printer this device prints to (per device, not per lodge).

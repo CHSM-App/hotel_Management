@@ -20,6 +20,7 @@ import '../billing/bill_pdf.dart';
 import '../theme.dart';
 import 'advance_receipt_screen.dart';
 import 'booking_actions.dart';
+import 'booking_history.dart';
 import 'form_c.dart';
 import 'id_proof_viewer_screen.dart';
 import 'receipt_download.dart';
@@ -349,6 +350,8 @@ class _BookingDetailScreenState extends ConsumerState<BookingDetailScreen> {
                       extras,
                       services,
                       if (billed) ...[charges, food],
+                      if (ref.read(authViewModelProvider).me?.user.role == 'OWNER')
+                        BookingHistory(bookingId: widget.bookingId),
                     ];
                     final right = <Widget?>[
                       if (!billed) charges,

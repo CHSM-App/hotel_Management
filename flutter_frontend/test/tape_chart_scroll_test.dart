@@ -17,6 +17,7 @@ import 'package:checkin_karo/domain/repository/booking_repo.dart';
 import 'package:checkin_karo/presentation/providers/repository_provider.dart';
 import 'package:checkin_karo/presentation/providers/view_model_provider.dart';
 import 'package:checkin_karo/screens/bookings/tape_chart.dart';
+import 'package:checkin_karo/domain/models/booking_edit.dart';
 
 /// A repository that hands back a few rooms in one category and counts every
 /// `tapeChart` fetch, so the test can tell whether dragging near the far edge
@@ -140,6 +141,9 @@ class _FakeBookingRepository implements BookingRepository {
 
   @override
   Future<Overstay> overstay(int id) => throw UnimplementedError();
+
+  @override
+  Future<List<BookingEdit>> bookingEdits(int id) async => const [];
 
   @override
   Future<void> extendOverstay(int id, int roomId) => throw UnimplementedError();

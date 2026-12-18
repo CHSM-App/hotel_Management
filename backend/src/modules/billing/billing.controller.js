@@ -96,6 +96,12 @@ function settleScope(req) {
 // Bill and check out in one step: the booking leaves CHECKED_IN only if this
 // whole request succeeds. With a roomId and other rooms staying, only that room
 // pays and leaves (no invoice yet); otherwise the final invoice is written.
+// What happened, for the booking's history (middleware/bookingEditLog.js).
+const logChanges = (res, changes) => {
+  res.locals.editLog = { changes: changes.map(([field, to]) => ({ field, from: null, to })) };
+};
+const billText = (invoice) => `${invoice.invoiceNumber} · ₹${invoice.totalAmount}`;
+
 async function settleCheckoutHandler(req, res, next) {
   try {
     const parsed = issueInvoiceSchema.safeParse(req.body);
@@ -129,6 +135,18 @@ async function settleCheckoutHandler(req, res, next) {
               settle: { lateCharge: 0, checkedOutAt, invoiceAt },
             }),
           };
+    logChanges(
+      res,
+      result.mode === 'ROOM'
+        ? [
+            ['Checked out', `Room ${result.settlement.roomNumber}`],
+            ['Collected', `₹${result.settlement.collected}`],
+          ]
+        : [
+            ['Checked out', 'Stay billed'],
+            ['Bill', billText(result.invoice)],
+          ]
+    );
     res.status(201).json(warnings.length ? { ...result, warnings } : result);
   } catch (err) {
     next(err);
@@ -147,6 +165,7 @@ async function issueInvoiceHandler(req, res, next) {
       Number(req.params.bookingId),
       parsed.data
     );
+    logChanges(res, [['Bill issued', billText(invoice)]]);
     res.status(201).json({ invoice });
   } catch (err) {
     next(err);
@@ -394,6 +413,9 @@ async function voidInvoiceHandler(req, res, next) {
       throw new ApiError(parsed.error.issues[0].message, 400);
     }
     const invoice = await billingService.voidInvoice(req.user.lodgeId, Number(req.params.id), parsed.data.reason);
+    // :id is the bill here, and a food or event bill has no booking.
+    res.locals.bookingId = invoice.bookingId ?? null;
+    logChanges(res, [['Bill voided', billText(invoice)], ['Reason', parsed.data.reason]]);
     res.json({ invoice });
   } catch (err) {
     next(err);
@@ -434,6 +456,7 @@ async function issueAdvanceReceiptHandler(req, res, next) {
       Number(req.params.bookingId),
       parsed.data
     );
+    logChanges(res, [['Advance received', `${receipt.receiptNumber} · ₹${receipt.amountReceived}`]]);
     res.status(201).json({ receipt });
   } catch (err) {
     next(err);
@@ -447,6 +470,7 @@ async function issueHeldAdvanceReceiptHandler(req, res, next) {
       req.user.sub,
       Number(req.params.bookingId)
     );
+    logChanges(res, [['Advance receipt', `${receipt.receiptNumber} · ₹${receipt.amountReceived}`]]);
     res.status(201).json({ receipt });
   } catch (err) {
     next(err);

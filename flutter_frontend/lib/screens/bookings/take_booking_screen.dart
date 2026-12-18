@@ -5881,6 +5881,8 @@ class _QuoteCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final quote = state.quote;
     final vm = ref.read(bookingViewModelProvider.notifier);
+    final canPrice =
+        ref.watch(authViewModelProvider).me?.user.can('rooms.manage') ?? true;
     // Several rooms can share the same calendar nights. Show the shared stay
     // window here; each room line carries its own night count.
     final stayNightCount = state.multiQuote == null
@@ -5912,7 +5914,7 @@ class _QuoteCard extends ConsumerWidget {
           // Said once, in words, above the boxes — the pencil inside each one
           // marks which figures are editable, but a pencil alone reads as
           // decoration on a touchscreen that never gets a hover to reveal it.
-          const Align(
+          if (canPrice) const Align(
             alignment: Alignment.centerLeft,
             child: Text(
               'Amounts in boxes can be changed — tap to edit',
@@ -5938,7 +5940,12 @@ class _QuoteCard extends ConsumerWidget {
                     ),
                   ),
                   const SizedBox(width: AppTheme.s8),
-                  if (line.roomIndex != null &&
+                  if (!canPrice)
+                    Text(
+                      formatPrice(line.amount),
+                      style: Theme.of(context).textTheme.bodyMedium,
+                    )
+                  else if (line.roomIndex != null &&
                       line.roomIndex! > 0 &&
                       line.roomIndex! <= state.extraRooms.length &&
                       line.isBase)

@@ -29,6 +29,7 @@ import 'package:checkin_karo/screens/bookings/take_booking_screen.dart';
 import 'package:checkin_karo/screens/shell/dashboard_shell.dart';
 import 'package:checkin_karo/screens/shell/feature.dart';
 import 'package:checkin_karo/screens/theme.dart';
+import 'package:checkin_karo/domain/models/booking_edit.dart';
 
 /// Renders the signed-in app against a canned /me and tape chart.
 ///
@@ -234,6 +235,9 @@ class _FakeBookings implements BookingRepository {
 
   @override
   Future<Overstay> overstay(int id) async => Overstay(bookingId: id);
+
+  @override
+  Future<List<BookingEdit>> bookingEdits(int id) async => const [];
 
   @override
   Future<void> extendOverstay(int id, int roomId) async {}

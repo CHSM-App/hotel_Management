@@ -334,6 +334,9 @@ async function resolveIdProofs(lodgeId, data, files, carried) {
   return { primary, guests };
 }
 
+// Changing a price while booking takes the same access as the rate card.
+const pricesLocked = (req) => !req.permissions.includes('rooms.manage');
+
 // A stay that already happened: same fields as a new booking, plus when the guest
 // really arrived and left and how the bill was paid. The stay dates come from the
 // two timestamps, so the form only asks for each once.
@@ -371,6 +374,7 @@ async function createPastBookingHandler(req, res, next) {
     const result = await bookingsService.createPastBooking(req.user.lodgeId, req.user.sub, {
       ...parsed.data,
       ...extras.data,
+      lockPrices: pricesLocked(req),
       idProofDocument: ids.primary,
       guests: ids.guests,
     });
@@ -440,6 +444,7 @@ async function createBookingHandler(req, res, next) {
       guests: ids.guests,
       offlineReplay,
       warnings,
+      lockPrices: pricesLocked(req),
     });
     res.status(201).json(warnings.length ? { ...result, warnings } : result);
   } catch (err) {
@@ -538,6 +543,15 @@ async function checkInHandler(req, res, next) {
       offlineReplay: req.get('X-Offline-Replay') === '1',
       warnings,
     });
+    const room = booking.rooms?.find((r) => String(r.roomId) === String(req.params.roomId));
+    res.locals.editLog = {
+      changes: [
+        { field: 'Checked in', from: null, to: room ? `Room ${room.roomNumber}` : 'All rooms due' },
+        ...(parsed.data.advanceAmount > 0
+          ? [{ field: 'Advance collected', from: null, to: `₹${parsed.data.advanceAmount}` }]
+          : []),
+      ],
+    };
     res.json({ booking, warnings });
   } catch (err) {
     cleanupUploads();
@@ -581,6 +595,7 @@ async function updateBookingHandler(req, res, next) {
     const primaryFile = files.find((file) => file.fieldname === 'idProofDocument');
     const { editLog, ...booking } = await bookingsService.updateBooking(req.user.lodgeId, Number(req.params.id), {
       ...parsed.data,
+      lockPrices: pricesLocked(req),
       idProofDocument: primaryFile ? primaryFile.filename : null,
       // Only when the party was sent at all — attachGuestFiles maps by
       // position, and mapping an absent list would turn it into an empty one.
@@ -679,6 +694,16 @@ async function cancelBookingHandler(req, res, next) {
       throw new ApiError(parsed.error.issues[0].message, 400);
     }
     const booking = await bookingsService.cancelBooking(req.user.lodgeId, Number(req.params.id), parsed.data);
+    res.locals.editLog = {
+      changes: [
+        ['Booking', 'Cancelled'],
+        ['Reason', parsed.data.reason],
+        ['Refund', parsed.data.refundAmount],
+        ['Cancellation charge', parsed.data.cancellationCharge],
+      ]
+        .filter(([, to]) => to != null)
+        .map(([field, to]) => ({ field, from: null, to })),
+    };
     res.json({ booking });
   } catch (err) {
     next(err);

@@ -14,6 +14,14 @@ import 'package:checkin_karo/presentation/view_models/booking_viewmodel.dart';
 /// A wrong format here is silent: the server accepts the request, prices the
 /// stay at rack rate or drops a guest, and nothing anywhere says so.
 void main() {
+  test('a stored nightly rate survives the trip through the total box', () {
+    for (final rate in [1000, 333.33, 0]) {
+      final total = BookingViewModel.stayTotal(rate, 3);
+      expect(BookingViewModel.perNight(total, 3), rate);
+    }
+    expect(BookingViewModel.stayTotal(null, 3), '');
+  });
+
   // ── A negotiated total becomes a stored rate ──────────────────────────────
   //
   // Reception agrees a total — "call it 1,500 for the two nights" — and the

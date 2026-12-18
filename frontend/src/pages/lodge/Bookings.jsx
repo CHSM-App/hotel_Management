@@ -61,6 +61,7 @@ import {
   withQuantity,
 } from './chargeSelections';
 import ExtraRoomCard from './ExtraRoomCard';
+import BookingHistory from './BookingHistory';
 import StayDates from './StayDates';
 import { Ico, ICO_BED, ICO_LAYERS, ICO_BATH, ICO_PEOPLE, ICO_STAR, RoomBadge } from './roomIcons';
 import { OtaCard, OtaSummary } from './OtaBooking';
@@ -654,6 +655,42 @@ function draftableForm(form) {
   };
 }
 
+// Without Rooms & rates access a save names no price at all, and the server
+// keeps whatever the booking already holds.
+function omitPrices(formData) {
+  const bare = (list) => list.map(({ agreedAmount, ...c }) => c);
+  formData.delete('discountAmount');
+  formData.delete('basePriceOverride');
+  for (const key of ['switchableCharges', 'rooms']) {
+    if (!formData.has(key)) continue;
+    const list = JSON.parse(formData.get(key));
+    formData.set(
+      key,
+      JSON.stringify(
+        key === 'rooms'
+          ? list.map(({ basePriceOverride, ...r }) => ({ ...r, switchableCharges: bare(r.switchableCharges) }))
+          : bare(list)
+      )
+    );
+  }
+}
+
+// A draft priced by someone with access, reopened by someone without.
+function withoutPrices(form) {
+  const bare = (room) => ({
+    ...room,
+    basePriceOverride: '',
+    switchableCharges: (room.switchableCharges ?? []).map((c) => ({ ...c, agreedAmount: '' })),
+  });
+  return {
+    ...bare(form),
+    discountAmount: '',
+    discountPercent: '',
+    discountSource: '',
+    extraRooms: (form.extraRooms ?? []).map(bare),
+  };
+}
+
 // A draft saved against an older shape of this form would restore into a
 // half-populated one and crash on the first .map — cheaper to check the two
 // fields the form can't run without than to version the payload.
@@ -739,6 +776,9 @@ export default function Bookings({
   const [canEditBilledStays, setCanEditBilledStays] = useState(false);
   const [canAddPastBookings, setCanAddPastBookings] = useState(false);
   const [isGst, setIsGst] = useState(false);
+  // Changing a price takes Rooms & rates access; the server enforces it.
+  const [canPrice, setCanPrice] = useState(true);
+  const [isOwner, setIsOwner] = useState(false);
   // Which guest WhatsApp messages the property sends by hand (Setup > WhatsApp
   // Messages). A message set to manual gets a Send button below.
   const [waSettings, setWaSettings] = useState({});
@@ -752,6 +792,8 @@ export default function Bookings({
         setCanAddPastBookings(Boolean(r.lodge?.canAddPastBookings));
         setIsGst(Boolean(r.lodge?.isGstRegistered));
         setWaSettings(r.lodge?.settings || {});
+        setCanPrice(Boolean(r.user?.permissions?.includes('rooms.manage')));
+        setIsOwner(r.user?.role === 'OWNER');
       })
       .catch(() => {
         setCanEditBilledStays(false);
@@ -1944,7 +1986,7 @@ export default function Bookings({
     // A draft parked before the party was kept as two counts carries only the
     // rows and a bump for undetailed adults; the counts come from those.
     beginForm('CREATE', {
-      ...parked.form,
+      ...(canPrice ? parked.form : withoutPrices(parked.form)),
       adultCount:
         parked.form.adultCount ?? String(parked.form.adults.length + (Number(parked.form.extraGuests) || 0)),
       childCount: parked.form.childCount ?? String(parked.form.children.length),
@@ -2417,7 +2459,11 @@ export default function Bookings({
   };
 
   const setChargeQuantity = (chargeId, quantity) => {
-    setBookingForm((f) => ({ ...f, switchableCharges: withQuantity(f.switchableCharges, chargeId, quantity) }));
+    // An agreed figure belongs to the count it was agreed for.
+    setBookingForm((f) => {
+      const list = canPrice ? f.switchableCharges : withAgreedAmount(f.switchableCharges, chargeId, '');
+      return { ...f, switchableCharges: withQuantity(list, chargeId, quantity) };
+    });
   };
 
   // What the desk typed into an extras line, keyed by charge. Held separately
@@ -3046,6 +3092,7 @@ export default function Bookings({
           formData.append('refundAcknowledged', revision.refundOk ? 'true' : 'false');
         }
 
+        if (!canPrice) omitPrices(formData);
         const { booking } = await apiPatchForm(`/bookings/${editTarget.id}`, formData, { token });
         // Straight back to the stay that was being corrected, showing what the
         // save actually produced rather than what was typed — the server
@@ -3109,6 +3156,7 @@ export default function Bookings({
           formData.append('paymentLines', JSON.stringify(toPaymentLines(finalRows)));
           if (isGst) formData.append('billingSide', pastSide);
         }
+        if (!canPrice) omitPrices(formData);
         const created = await apiPostForm(pastMode ? '/bookings/past' : '/bookings', formData, { token });
         if (!pastMode && bookingForm.bookingType === 'WALK_IN') {
           await apiPatch(`/bookings/${created.id}/check-in`, { walkIn: true }, { token });
@@ -5726,6 +5774,7 @@ export default function Bookings({
                   <div className="booking-form__rooms">
                     {bookingForm.extraRooms.map((room, i) => (
                       <ExtraRoomCard
+                        lockPrices={!canPrice}
                         key={room.key}
                         total={1 + bookingForm.extraRooms.length}
                         today={today}
@@ -5771,9 +5820,11 @@ export default function Bookings({
                         each box marks which figures are editable; this is what
                         tells a new receptionist that any of them are, without
                         waiting for a hover that never happens on a touchscreen. */}
-                    <p className="sim-result__hint">
-                      Amounts in boxes can be changed — tap to edit
-                    </p>
+                    {canPrice && (
+                      <p className="sim-result__hint">
+                        Amounts in boxes can be changed — tap to edit
+                      </p>
+                    )}
                     {quote.charges.map((charge, i) => (
                       <Fragment key={i}>
                       {/* Several rooms: each room's lines sit under its own
@@ -5801,7 +5852,9 @@ export default function Bookings({
 
                             A season uplift stays fixed — it is a percentage of
                             the rate above it, so it follows on its own. */}
-                        {charge.roomIndex && (charge.isBase || charge.chargeId) ? (
+                        {!canPrice ? (
+                          <span>{formatPrice(charge.amount)}</span>
+                        ) : charge.roomIndex && (charge.isBase || charge.chargeId) ? (
                           <EditableAmount
                             id={extraLineFieldId(charge)}
                             label={charge.label}
@@ -6368,6 +6421,7 @@ export default function Bookings({
                     {bookingDetail.serviceUsages?.length > 0 && (
                       <RoomServicesSection usages={bookingDetail.serviceUsages} />
                     )}
+                    {isOwner && <BookingHistory key={bookingDetail.id} bookingId={bookingDetail.id} token={token} />}
                   </StayDetails>
                 )}
 

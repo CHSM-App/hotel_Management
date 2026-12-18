@@ -17,9 +17,11 @@ const advanceReceiptsService = require('../billing/advanceReceipts.service');
 const enquiriesService = require('../enquiries/enquiries.service');
 const { logger } = require('../../config/logger');
 const draftsService = require('./drafts.service');
+const { assertNoTypedPrices, keepStoredPrices } = require('./priceLock');
 const customersService = require('../customers/customers.service');
 const { allocateBookingNumber } = require('./bookingNumbers');
 const { snapshotOf, diffBookingEdit } = require('./editDiff');
+const { kindOf } = require('../../middleware/bookingEditLog');
 const { spreadOtaAmount, keptOtaNights, otaStay } = require('./otaStay');
 const lateCheckout = require('./lateCheckout');
 const { istDateOf } = require('./bookings.schema');
@@ -2247,6 +2249,7 @@ async function createBooking(lodgeId, userId, input) {
   // manager's carries its own per-night figures (rooms[].otaNights).
   const deskOta = input.ota?.amount != null;
   const rooms = deskOta ? spreadOtaAmount(normalizeRoomInputs(input), input.ota.amount) : normalizeRoomInputs(input);
+  if (input.lockPrices) assertNoTypedPrices(normalizeRoomInputs(input), input.discountAmount);
   // Platforms often hide the guest's number.
   if (deskOta) input.guestPhone ??= '';
   const roomRows = await loadAndCheckRooms(pool, lodgeId, rooms);
@@ -3285,6 +3288,24 @@ async function extendOverstayToToday(lodgeId, bookingId, roomId, userId = null) 
 // room doesn't carry keep their current value. The older flat roomId / bedIds /
 // switchableCharges / dates are still accepted and act on the first room (dates on
 // all of them), so a client that only knows one room keeps working.
+// The booking's rooms with their rate and extras, as snapshotOf reads them.
+async function historyRooms(pool, bookingId) {
+  const result = await pool
+    .request()
+    .input('bookingId', sql.BigInt, bookingId)
+    .query(`
+      SELECT br.id, rm.room_number, br.check_in_date, br.check_out_date, br.base_price_override,
+             sc.name AS extra_name, x.quantity, x.agreed_amount
+      FROM dbo.booking_rooms br
+      JOIN dbo.rooms rm ON rm.id = br.room_id
+      LEFT JOIN dbo.booking_room_switchable_charges x ON x.booking_room_id = br.id
+      LEFT JOIN dbo.switchable_charges sc ON sc.id = x.charge_id
+      WHERE br.booking_id = @bookingId AND br.status <> 'CANCELLED'
+      ORDER BY br.id, sc.name
+    `);
+  return result.recordset;
+}
+
 async function updateBooking(lodgeId, bookingId, input, userId = null) {
   const pool = await getPool();
 
@@ -3346,7 +3367,7 @@ async function updateBooking(lodgeId, bookingId, input, userId = null) {
   if (currentRooms.length === 0) {
     throw new ApiError('Booking not found.', 404);
   }
-  const beforeEdit = snapshotOf(bookingRow, currentRooms);
+  const beforeEdit = snapshotOf(bookingRow, await historyRooms(pool, bookingId));
   const currentBeds = (
     await pool
       .request()
@@ -3404,6 +3425,9 @@ async function updateBooking(lodgeId, bookingId, input, userId = null) {
       if (input.checkInDate != null) r.checkInDate = input.checkInDate;
       if (input.checkOutDate != null) r.checkOutDate = input.checkOutDate;
     }
+  }
+  if (input.lockPrices) {
+    requested = keepStoredPrices(requested, currentRooms, input.discountAmount, bookingRow.discount_amount);
   }
 
   const defaultCheckIn = input.checkInDate ?? toIsoDate(currentRooms[0].check_in_date);
@@ -3920,10 +3944,9 @@ async function updateBooking(lodgeId, bookingId, input, userId = null) {
     const q = (text) => pool.request().input('bookingId', sql.BigInt, bookingId).query(text);
     const [b, r] = await Promise.all([
       q('SELECT guest_name, guest_phone, guest_address, num_guests, num_children, discount_amount, advance_amount, total_price FROM dbo.bookings WHERE id = @bookingId'),
-      q(`SELECT rm.room_number, br.check_in_date, br.check_out_date FROM dbo.booking_rooms br
-         JOIN dbo.rooms rm ON rm.id = br.room_id WHERE br.booking_id = @bookingId AND br.status <> 'CANCELLED' ORDER BY br.id`),
+      historyRooms(pool, bookingId),
     ]);
-    editLog.changes = diffBookingEdit(beforeEdit, snapshotOf(b.recordset[0], r.recordset));
+    editLog.changes = diffBookingEdit(beforeEdit, snapshotOf(b.recordset[0], r));
     if (input.guests) editLog.changes.push({ field: 'Guest list', from: null, to: `${input.guests.length} saved` });
     if (input.vehicles) editLog.changes.push({ field: 'Vehicles', from: null, to: `${input.vehicles.length} saved` });
     if (input.idProofDocument) editLog.changes.push({ field: 'ID proof', from: null, to: 'replaced' });
@@ -4251,7 +4274,7 @@ async function listBookingEdits(lodgeId, bookingId) {
       .input('lodgeId', sql.BigInt, lodgeId)
       .input('bookingId', sql.BigInt, bookingId)
       .query(`
-        SELECT TOP 100 l.id, l.created_at, l.user_role, l.device_id, l.device_info, l.client_ip, l.action,
+        SELECT l.id, l.created_at, l.user_role, l.device_id, l.device_info, l.client_ip, l.action,
                l.fields, l.changes, l.invoice_id, u.name AS user_name
         FROM dbo.booking_edit_log l
         LEFT JOIN dbo.users u ON u.id = l.user_id
@@ -4270,7 +4293,7 @@ async function listBookingEdits(lodgeId, bookingId) {
       deviceId: r.device_id,
       device: r.device_info,
       ip: r.client_ip,
-      kind: /cancel$/.test(r.action) ? 'CANCEL' : 'EDIT',
+      kind: kindOf(r.action),
       fields: r.fields ? r.fields.split(',') : [],
       invoiceId: r.invoice_id == null ? null : Number(r.invoice_id),
       changes,

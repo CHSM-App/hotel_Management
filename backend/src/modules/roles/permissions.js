@@ -36,7 +36,7 @@ const PERMISSIONS = [
   {
     key: 'rooms.manage',
     label: 'Rooms & rates',
-    description: 'Add rooms, categories, seasonal pricing and booking extras.',
+    description: 'Add rooms, categories, seasonal pricing and booking extras. Also lets them change prices or give a concession while booking.',
   },
   {
     key: 'reports.view',

@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:image_picker/image_picker.dart' show XFile;
 
+import '../models/booking_edit.dart';
 import '../models/booking.dart';
 import '../models/draft.dart';
 import '../models/guest_match.dart';
@@ -77,6 +78,7 @@ class BookingUsecase {
 
   /// One stay, in full.
   Future<Booking> booking(int id) => repository.booking(id);
+  Future<List<BookingEdit>> bookingEdits(int id) => repository.bookingEdits(id);
 
   /// Today's arrivals, due soon or already overdue.
   Future<List<CheckAlert>> checkinAlerts() => repository.checkinAlerts();

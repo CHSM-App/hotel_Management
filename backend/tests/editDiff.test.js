@@ -18,3 +18,12 @@ test('phone, total and dates are reported with from/to', () => {
   assert.deepEqual(d.map((x) => x.field), ['Phone', 'Total price', 'Rooms & dates']);
   assert.equal(d[2].to, '101: 2026-11-07 → 2026-11-12');
 });
+
+test('a changed room rate or extra is named', () => {
+  const bed = { id: 1, room_number: '101', check_in_date: '2026-11-07', check_out_date: '2026-11-10', extra_name: 'AC', quantity: 1, agreed_amount: null };
+  const d = diffBookingEdit(snapshotOf(row, [bed]), snapshotOf(row, [{ ...bed, base_price_override: 900, agreed_amount: 150 }]));
+  assert.deepEqual(d.map((x) => [x.field, x.from, x.to]), [
+    ['Agreed room rate', '101: list price', '101: ₹900'],
+    ['Extras', '101: AC ×1', '101: AC ×1 at ₹150'],
+  ]);
+});

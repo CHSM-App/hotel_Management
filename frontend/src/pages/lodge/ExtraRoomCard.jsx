@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { apiGet, ApiError } from '../../lib/api';
 import { formatPrice, floorLabel } from './priceFormat';
-import { isHiddenExtra, selectionOf, toggleSelection, withQuantity } from './chargeSelections';
+import { isHiddenExtra, selectionOf, toggleSelection, withAgreedAmount, withQuantity } from './chargeSelections';
 import PageLoader from '../../components/PageLoader';
 import QtyStepper from '../../components/QtyStepper';
 import StayDates from './StayDates';
@@ -33,6 +33,7 @@ export default function ExtraRoomCard({
   errorFor,
   onChange,
   onRemove,
+  lockPrices = false,
 }) {
   const [rooms, setRooms] = useState(null);
   const [error, setError] = useState('');
@@ -330,7 +331,13 @@ export default function ExtraRoomCard({
                         label={charge.name}
                         value={selection.quantity}
                         onChange={(quantity) =>
-                          onChange({ switchableCharges: withQuantity(room.switchableCharges, charge.id, quantity) })
+                          onChange({
+                            switchableCharges: withQuantity(
+                              lockPrices ? withAgreedAmount(room.switchableCharges, charge.id, '') : room.switchableCharges,
+                              charge.id,
+                              quantity
+                            ),
+                          })
                         }
                       />
                     )}
