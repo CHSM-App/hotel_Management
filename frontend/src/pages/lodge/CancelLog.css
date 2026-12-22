@@ -1,0 +1,33 @@
+.cancel-hold { margin-bottom: 14px; padding: 12px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; color: var(--ink); }
+.cancel-hold--waiting { border: 2px solid #b45309; }
+.cancel-hold__title { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; font: inherit; font-size: 15px; font-weight: 800; }
+.cancel-hold__count { min-width: 24px; padding: 1px 7px; border-radius: 999px; background: var(--border); font-size: 13px; text-align: center; font-variant-numeric: tabular-nums; }
+.cancel-hold--waiting .cancel-hold__count { background: #b45309; color: #fff; }
+.cancel-hold__empty { margin: 0; padding: 10px 12px; border: 1px dashed var(--border); border-radius: 10px; font-size: 13.5px; line-height: 1.5; }
+.cancel-hold__empty--error { border-color: #b3261e; color: #b3261e; }
+.cancel-hold__list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cancel-hold__card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  background: #fbf3e3;
+  border: 1px solid #e9cf94;
+  border-radius: 10px;
+  color: #4d360f;
+}
+.cancel-hold__dish { font-size: 16px; }
+.cancel-hold__actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.cancel-hold__actions .bar-btn { min-height: 44px; }
+.cancel-log__range { display: flex; flex-wrap: wrap; gap: 14px; margin: 6px 0 12px; }
+.cancel-log__scroll { overflow-x: auto; margin-bottom: 14px; }
+.cancel-log__table { width: 100%; border-collapse: collapse; font-size: 13.5px; background: var(--surface); }
+.cancel-log__table th,
+.cancel-log__table td { padding: 8px 10px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }

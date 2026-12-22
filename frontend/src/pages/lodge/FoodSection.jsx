@@ -1,6 +1,7 @@
 import Quotations from './Quotations';
 import OrdersPanel from './OrdersPanel';
 import Billing from './Billing';
+import CancelLog from './CancelLog';
 import './Events.css';
 
 // The Restaurant side of Orders & Billing. OrdersBilling.jsx draws the one tab strip and
@@ -23,6 +24,7 @@ export function restaurantTabs(permissions = []) {
     history: canOrders,
     bills: canBill,
     quotation: canOrders,
+    cancelled: canOrders,
     openLabel: canWork ? 'Kitchen queue' : canOrders ? 'Open orders' : 'Food to bill',
   };
 }
@@ -37,6 +39,7 @@ export default function FoodSection({ lodge, permissions = [], tab = 'open', too
 
   if (tab === 'quotation') return t.quotation ? <Quotations kind="FOOD" /> : null;
   if (tab === 'history' && !t.history) return null;
+  if (tab === 'cancelled') return t.cancelled ? <CancelLog showHistory={t.canWork} /> : null;
 
   if (tab === 'bills' || (tab === 'open' && billingOnly)) {
     if (!t.canBill) return null;

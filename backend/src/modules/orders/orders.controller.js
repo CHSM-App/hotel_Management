@@ -1,5 +1,8 @@
-const { counterOrderSchema, customerSchema, updateStatusSchema, updateItemReadySchema, editOrderSchema, cancelItemsSchema } = require('./orders.schema');
+const {
+  cancelRangeSchema,
+  settleCancelSchema, counterOrderSchema, customerSchema, updateStatusSchema, updateItemReadySchema, editOrderSchema, cancelItemsSchema } = require('./orders.schema');
 const ordersService = require('./orders.service');
+const cancelLog = require('./cancelLog');
 const { getPool, sql } = require('../../config/connection');
 const { ApiError } = require('../../middleware/errorHandler');
 
@@ -282,6 +285,7 @@ async function editOrderHandler(req, res, next) {
     const input = parse(editOrderSchema, req.body);
     const order = await ordersService.replaceOrderItems(req.user.lodgeId, Number(req.params.id), input.items, {
       note: input.note,
+      userId: req.user.sub,
       
     });
     res.json({ order });
@@ -315,11 +319,36 @@ async function updateItemReadyHandler(req, res, next) {
 
 // Correcting food that already came out (a returned dish). Same rules as
 // editing: unbilled, the captain's to do.
+async function listCancelsHandler(req, res, next) {
+  try {
+    const { from, to } = parse(cancelRangeSchema, req.query);
+    const today = new Date(Date.now() + 5.5 * 3600000).toISOString().slice(0, 10);
+    // Only whoever runs the kitchen or the property sees the history; a captain sees the hold tray.
+    const holdOnly = !req.permissions.includes('orders.manage');
+    res.json({ entries: await cancelLog.listCancels(req.user.lodgeId, { from: from || today, to: to || from || today, holdOnly }) });
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function settleCancelHandler(req, res, next) {
+  try {
+    const input = parse(settleCancelSchema, req.body);
+    const { allReady } = await cancelLog.settleCancel(req.user.lodgeId, Number(req.params.id), input, req.user.sub);
+    // The reused dish was the order's last one: call the order ready.
+    if (allReady) await ordersService.updateStatus(req.user.lodgeId, input.orderId, 'READY', { userId: req.user.sub });
+    res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+}
+
 async function returnItemsHandler(req, res, next) {
   try {
     const input = parse(cancelItemsSchema, req.body);
     const order = await ordersService.cancelOrderItems(req.user.lodgeId, Number(req.params.id), input.itemIds, {
       cancelReason: input.cancelReason,
+      userId: req.user.sub,
       returning: true,
       restock: input.restock,
     });
@@ -360,6 +389,7 @@ async function cancelItemsHandler(req, res, next) {
     const input = parse(cancelItemsSchema, req.body);
     const order = await ordersService.cancelOrderItems(req.user.lodgeId, Number(req.params.id), input.itemIds, {
       cancelReason: input.cancelReason,
+      userId: req.user.sub,
       
     });
     res.json({ order });
@@ -412,6 +442,8 @@ async function clearPinLockoutHandler(req, res, next) {
 }
 
 module.exports = {
+  listCancelsHandler,
+  settleCancelHandler,
   listOrdersHandler,
   listQueueHandler,
   getOrderHandler,

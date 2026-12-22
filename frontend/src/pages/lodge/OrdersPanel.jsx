@@ -12,6 +12,8 @@ import './MenuPanel.css';
 import './OrdersPanel.css';
 import './KitchenCard.css';
 import KdsIcon from './KdsIcon';
+import CookNext from './CookNext';
+import { HoldTray } from './CancelLog';
 import PageLoader from '../../components/PageLoader';
 
 const POLL_MS = 10000;
@@ -544,6 +546,30 @@ export default function OrdersPanel({ lodge, permissions = [], view: viewProp = 
       setBusyItemId(null);
     }
   };
+
+  // "Cook next" acts on one dish across several orders at once.
+  const [cookBusy, setCookBusy] = useState(false);
+  const cookAll = async (lines, step) => {
+    setCookBusy(true);
+    try {
+      for (const line of lines) await step(line);
+      setError('');
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Could not update that dish.');
+    }
+    await load();
+    setCookBusy(false);
+  };
+  const startDish = (lines) =>
+    cookAll(lines, (l) => apiPatch(`/orders/${l.orderId}/status`, { status: 'PREPARING' }, { token: session?.token }));
+  const readyDish = (lines) =>
+    cookAll(lines, async (l) => {
+      const data = await apiPatch(`/orders/${l.orderId}/items/${l.itemId}/ready`, { ready: true }, { token: session?.token });
+      // Last dish out: call the order ready too, so the captain is alerted.
+      if (data.order.status === 'PREPARING' && data.order.items.every((i) => i.readyAt)) {
+        await apiPatch(`/orders/${l.orderId}/status`, { status: 'READY' }, { token: session?.token });
+      }
+    });
 
   // The queue is sectioned by stage; a kitchen login never sees unaccepted orders.
   const groupBy = 'none';
@@ -1112,6 +1138,12 @@ export default function OrdersPanel({ lodge, permissions = [], view: viewProp = 
             </div>
           )}
 
+          <HoldTray refresh={orders} onSettled={load} />
+
+          {canCook && (
+            <CookNext orders={queue} now={now} lateMinutes={LATE_MINUTES} whereOf={targetLabel} busy={cookBusy} onStart={startDish} onReady={readyDish} />
+          )}
+
           {groups.map((g) => (
             <div className="orders-group" key={g.key}>
               <h3 className={`orders-group__title${g.key === 'PENDING' && groupBy === 'status' ? ' orders-group__title--pending' : ''}`}>
@@ -1173,7 +1205,7 @@ export default function OrdersPanel({ lodge, permissions = [], view: viewProp = 
 // order or just some dishes, then a "can't be undone" confirmation. Dishes the
 // kitchen has finished can't be cancelled, and any of them rules out cancelling
 // the whole order — the server enforces the same.
-function CancelOrderDialog({ order, onClose, onDone }) {
+export function CancelOrderDialog({ order, onClose, onDone }) {
   const session = getSession();
   const [chosen, setChosen] = useState([]);
   const [reason, setReason] = useState('');

@@ -1,5 +1,6 @@
 const crypto = require('crypto');
 const { getPool, sql } = require('../../config/connection');
+const cancelLog = require('./cancelLog');
 const { cleanTag } = require('./customerTag');
 const { ApiError } = require('../../middleware/errorHandler');
 const inventoryService = require('../inventory/inventory.service');
@@ -280,7 +281,7 @@ async function createOrder(lodgeId, { source, roomId, bookingId, tableId, guestN
 // replaced with exactly what was sent. Adding a dish to an order that was
 // already READY or DELIVERED sends it back to PREPARING so the kitchen sees it.
 // `createdBy` limits a captain to orders they rang in.
-async function replaceOrderItems(lodgeId, orderId, items, { note, createdBy = null } = {}) {
+async function replaceOrderItems(lodgeId, orderId, items, { note, createdBy = null, userId = null } = {}) {
   const pool = await getPool();
   const lines = items.length ? await resolveOrderLines(pool, lodgeId, items) : [];
 
@@ -311,6 +312,15 @@ async function replaceOrderItems(lodgeId, orderId, items, { note, createdBy = nu
     if (lines.length === 0 && cooked.recordset[0].n === 0) {
       throw new ApiError('Add at least one item to the order.', 400);
     }
+
+    const before = (await cancelLog.orderLines(transaction, orderId)).filter((l) => !l.readyAt);
+    await cancelLog.logRemoved(
+      transaction,
+      lodgeId,
+      orderId,
+      cancelLog.removedByEdit(before, lines.map((l) => ({ menuItemId: l.menuItemId, portionId: l.menuItemPortionId, quantity: l.quantity }))),
+      { kind: 'EDIT', status: order.status, userId }
+    );
 
     // Put back first, so an edit can keep the last bottle it is already holding.
     // ponytail: an unchanged line logs a return and a sale on every edit; diff the lines if the history gets noisy.
@@ -761,7 +771,7 @@ async function setItemDelivered(lodgeId, orderId, itemId, { createdBy = null } =
 // Partial cancel: drops the chosen dishes off a live, unbilled order. Only
 // dishes the kitchen has not finished can go. If that leaves nothing on the
 // ticket the order itself is cancelled.
-async function cancelOrderItems(lodgeId, orderId, itemIds, { cancelReason, createdBy = null, returning = false, restock = false } = {}) {
+async function cancelOrderItems(lodgeId, orderId, itemIds, { cancelReason, createdBy = null, returning = false, restock = false, userId = null } = {}) {
   const pool = await getPool();
   const transaction = new sql.Transaction(pool);
   await transaction.begin();
@@ -796,6 +806,15 @@ async function cancelOrderItems(lodgeId, orderId, itemIds, { cancelReason, creat
       if (item.ready_at && !returning) throw new ApiError('A dish that is already ready can’t be cancelled.', 409);
       if (!item.ready_at && returning) throw new ApiError('Only a dish that has come out can be returned.', 409);
     }
+
+    const picked = new Set(itemIds.map(String));
+    await cancelLog.logRemoved(
+      transaction,
+      lodgeId,
+      orderId,
+      (await cancelLog.orderLines(transaction, orderId)).filter((l) => picked.has(String(l.id))),
+      { kind: returning ? 'RETURN' : 'CANCEL', status: order.status, reason: cancelReason, userId }
+    );
 
     // A cancelled dish never left the shelf. A returned one may be unfit to sell
     // again (a melted ice cream), so only the person taking it back can say.
@@ -1066,6 +1085,12 @@ async function updateStatus(lodgeId, orderId, nextStatus, { cancelReason, userId
 
     // Drinks that rode on this order go back into the bar's stock with it.
     if (nextStatus === 'CANCELLED') {
+      await cancelLog.logRemoved(transaction, lodgeId, orderId, await cancelLog.orderLines(transaction, orderId), {
+        kind: 'CANCEL',
+        status: current.status,
+        reason: cancelReason,
+        userId,
+      });
       await require('../bar/bar.service').cancelRestaurantDrinks(transaction, lodgeId, orderId, userId);
       // So do counted menu items. Covers a rejected QR order too.
       await restoreStock(transaction, lodgeId, orderId, { userId });

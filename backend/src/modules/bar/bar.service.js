@@ -884,7 +884,7 @@ async function listTargets(lodgeId) {
   const pool = await getPool();
   const [tables, guests] = await Promise.all([
     pool.request().input('lodgeId', sql.BigInt, lodgeId).query(
-      "SELECT id, label FROM dbo.dining_tables WHERE lodge_id = @lodgeId AND area = 'BAR' AND is_active = 1 ORDER BY LEN(label), label"
+      "SELECT id, label, seats, pos_x, pos_y FROM dbo.dining_tables WHERE lodge_id = @lodgeId AND area = 'BAR' AND is_active = 1 ORDER BY LEN(label), label"
     ),
     pool.request().input('lodgeId', sql.BigInt, lodgeId).query(
       `SELECT DISTINCT br.room_id, r.room_number, b.id AS booking_id, b.guest_name, b.guest_phone
@@ -896,7 +896,7 @@ async function listTargets(lodgeId) {
     ),
   ]);
   return {
-    tables: tables.recordset.map((t) => ({ id: t.id, label: t.label })),
+    tables: tables.recordset.map((t) => ({ id: t.id, label: t.label, seats: t.seats, x: t.pos_x, y: t.pos_y })),
     guests: guests.recordset.map((g) => ({
       roomId: g.room_id,
       roomNumber: g.room_number,

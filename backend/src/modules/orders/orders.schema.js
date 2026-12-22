@@ -83,7 +83,22 @@ const cancelItemsSchema = z.object({
   restock: z.boolean().optional().default(false),
 });
 
+const isoDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date.').optional();
+const cancelRangeSchema = z.object({ from: isoDay, to: isoDay });
+
+// What became of a dish on hold. REUSED names the dish of another order it went to.
+const settleCancelSchema = z
+  .object({
+    outcome: z.enum(['REUSED', 'WASTED', 'STAFF_MEAL', 'COMPLIMENTARY'], { error: 'Say what happened to the dish.' }),
+    note: z.string().trim().max(200).optional(),
+    orderId: z.coerce.number().int().positive().optional(),
+    itemId: z.coerce.number().int().positive().optional(),
+  })
+  .refine((d) => d.outcome !== 'REUSED' || (d.orderId && d.itemId), { message: 'Pick the order the dish went to.' });
+
 module.exports = {
+  cancelRangeSchema,
+  settleCancelSchema,
   cancelItemsSchema,
   editOrderSchema,
   ORDER_STATUSES,

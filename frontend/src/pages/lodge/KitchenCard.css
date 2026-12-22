@@ -329,3 +329,31 @@ label.kds__row:hover { background: #f4f7fb; }
 @media (pointer: coarse) {
   .kds__mini { min-width: 40px; min-height: 40px; }
 }
+
+/* ---- cook next ---- */
+.cooknext { margin-bottom: 14px; }
+.cooknext__list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cooknext__row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  color: var(--ink);
+}
+.cooknext__row--late { background: #fde4e1; border-color: #9f1c12; color: #9f1c12; }
+.cooknext__qty { font-size: 22px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.cooknext__dish { display: flex; flex: 1; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.cooknext__note { font-weight: 700; }
+.cooknext__time { font-size: 13px; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cooknext .kds__btn { flex: none; min-width: 72px; min-height: 44px; }
+.cooknext__later { margin: 8px 0 0; font-size: 13px; color: var(--ink); }

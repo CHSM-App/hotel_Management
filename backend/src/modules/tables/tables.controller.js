@@ -3,6 +3,7 @@ const {
   updateTableSchema,
   bulkCreateTableSchema,
   statusSchema,
+  positionSchema,
 } = require('./tables.schema');
 const tablesService = require('./tables.service');
 const { ApiError } = require('../../middleware/errorHandler');
@@ -76,6 +77,14 @@ async function updateTableStatusHandler(req, res, next) {
   }
 }
 
+async function setPositionHandler(req, res, next) {
+  try {
+    res.json(await tablesService.setTablePosition(req.user.lodgeId, Number(req.params.id), parse(positionSchema, req.body)));
+  } catch (err) {
+    next(err);
+  }
+}
+
 async function regenerateQrHandler(req, res, next) {
   try {
     const result = await tablesService.regenerateQrToken(req.user.lodgeId, Number(req.params.id));
@@ -95,6 +104,7 @@ async function deleteTableHandler(req, res, next) {
 }
 
 module.exports = {
+  setPositionHandler,
   listCustomersHandler,
   listTablesHandler,
   createTableHandler,

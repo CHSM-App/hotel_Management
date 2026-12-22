@@ -3,7 +3,8 @@ import Billing from './Billing';
 import { ViewToggle } from './OrdersPanel';
 import FoodSection, { restaurantTabs } from './FoodSection';
 import BarSection, { barTabs } from './BarSection';
-import BarTakeOrder from './BarTakeOrder';
+import OrderScreen from './OrderScreen';
+import FloorView from './FloorView';
 import { useUrlState } from '../../lib/urlState';
 import { printKot } from './barFormat';
 import './Events.css';
@@ -14,7 +15,7 @@ import './Bar.css';
 // right, and one take-order form whose small flag says which side the order is. Which
 // sides exist follows the property's own flags (servesFood, hasBar), then what the login
 // may do. Restaurant shows first.
-const TABS = [['open', 'Open orders'], ['history', 'History'], ['bills', 'Bills'], ['quotation', 'Quotation']];
+const TABS = [['open', 'Open orders'], ['history', 'History'], ['bills', 'Bills'], ['quotation', 'Quotation'], ['cancelled', 'Cancelled']];
 
 export default function OrdersBilling({ lodge, permissions = [], initialView = null, onViewBarReport = null }) {
   const rest = lodge?.servesFood ? restaurantTabs(permissions) : null;
@@ -26,6 +27,7 @@ export default function OrdersBilling({ lodge, permissions = [], initialView = n
   const [taking, setTaking] = useState(null); // 'restaurant' | 'bar' while the take-order form is open
   const [placed, setPlaced] = useState(null); // { side, orderNumber, kot } just placed
   const [pending, setPending] = useState(0);
+  const [takeTable, setTakeTable] = useState(null); // table picked on the floor
   // One spreadsheet | cards switch for whichever sides are on screen.
   const [listView, setListView] = useState('sheet');
   const [version, setVersion] = useState(0);
@@ -39,10 +41,17 @@ export default function OrdersBilling({ lodge, permissions = [], initialView = n
 
   // A tab exists if a side that is showing has it. An accountant's "Open orders" is Food to bill.
   const has = (key) => (shows('restaurant') && hasRest && rest[key]) || (shows('bar') && hasBar && bar[key]);
-  const tabs = TABS.filter(([key]) => has(key));
+  // The floor is for whoever serves or bills; a kitchen login starts on its queue.
+  const may = (p) => permissions.includes(p);
+  const floor =
+    side === 'bar'
+      ? Boolean(bar && (bar.canTake || may('bar.bill')))
+      : Boolean(lodge?.foodTableService) && (may('orders.take') || (may('orders.manage') && !may('orders.cook')));
+  const tabs = [...(floor ? [['floor', 'Tables']] : []), ...TABS.filter(([key]) => has(key))];
+  const home = tabs[0]?.[0];
   const openLabel = !shows('bar') || !hasBar ? rest?.openLabel ?? 'Open orders' : 'Open orders';
   // Old links (?view=billing) land on Bills.
-  const tab = tabs.some(([k]) => k === wantedTab) ? wantedTab : tabs.some(([k]) => k === 'bills') && initialView === 'billing' ? 'bills' : tabs[0]?.[0];
+  const tab = tabs.some(([k]) => k === wantedTab) ? wantedTab : tabs.some(([k]) => k === 'bills') && initialView === 'billing' ? 'bills' : home;
 
   const canTakeRest = hasRest && permissions.includes('orders.take');
   const canTakeBar = hasBar && bar.canTake;
@@ -50,12 +59,17 @@ export default function OrdersBilling({ lodge, permissions = [], initialView = n
 
   if (taking) {
     return (
-      <BarTakeOrder
+      <OrderScreen
         key="take"
         lodge={lodge}
         permissions={permissions}
         initialSide={taking}
-        hasFood={Boolean(lodge?.servesFood)}
+        initialTable={takeTable}
+        onBarBill={(pickKey) => {
+          setTaking(null);
+          setPlaced({ billNow: { side: 'bar', pickKey } });
+          setWantedTab('open');
+        }}
         onBack={() => setTaking(null)}
         onPlaced={(o) => {
           setPlaced(o);
@@ -63,7 +77,8 @@ export default function OrdersBilling({ lodge, permissions = [], initialView = n
           setVersion((v) => v + 1);
           // Land where the new order is: its own side, on the live tab.
           if (sides.length > 1) setWantedSide(o.side === 'bar' || o.billNow?.side === 'bar' ? 'bar' : null);
-          setWantedTab('open');
+          // Back to the floor if it was started there; a bar bill opens on its own tab.
+          setWantedTab(tab === 'floor' && !o.billNow ? 'floor' : 'open');
         }}
       />
     );
@@ -73,7 +88,7 @@ export default function OrdersBilling({ lodge, permissions = [], initialView = n
     <div>
       <div className="subtabs">
         {tabs.map(([key, label]) => (
-          <button key={key} type="button" className="subtabs__item" aria-current={tab === key ? 'page' : undefined} onClick={() => setWantedTab(key === 'open' ? null : key)}>
+          <button key={key} type="button" className="subtabs__item" aria-current={tab === key ? 'page' : undefined} onClick={() => setWantedTab(key === home ? null : key)}>
             {key === 'open' ? openLabel : label}
             {key === 'open' && pending > 0 && <span className="orders-tab__badge">{pending}</span>}
           </button>
@@ -89,7 +104,7 @@ export default function OrdersBilling({ lodge, permissions = [], initialView = n
             </div>
           )}
           {takeSide && tab === 'open' && (
-            <button type="button" className="bar-btn bar-btn--primary" onClick={() => { setPlaced(null); setTaking(takeSide); }}>+ Take order</button>
+            <button type="button" className="bar-btn bar-btn--primary" onClick={() => { setPlaced(null); setTakeTable(null); setTaking(takeSide); }}>+ Take order</button>
           )}
         </div>
       </div>
@@ -103,6 +118,25 @@ export default function OrdersBilling({ lodge, permissions = [], initialView = n
 
       {placed?.billNow?.side === 'restaurant' && (
         <Billing lodge={lodge} billNowTab={placed.billNow} modalOnly onClose={() => { setPlaced((p) => (p ? { ...p, billNow: null } : p)); setVersion((v) => v + 1); }} />
+      )}
+
+      {tab === 'floor' && (
+        <FloorView
+          key={`f${side}${version}`}
+          lodge={lodge}
+          permissions={permissions}
+          side={side}
+          onTake={(tableId) => {
+            if (!takeSide) return;
+            setPlaced(null);
+            setTakeTable(tableId);
+            setTaking(takeSide);
+          }}
+          onBarBill={(pickKey) => {
+            setPlaced({ billNow: { side: 'bar', pickKey } });
+            setWantedTab('open');
+          }}
+        />
       )}
 
       {shows('restaurant') && hasRest && rest[tab] && (

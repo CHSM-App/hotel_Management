@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { apiGet, apiPost, apiPatch, apiDelete, ApiError } from '../../lib/api';
 import { getSession } from '../../lib/auth';
 import { readCache, writeCache, invalidateCache } from '../../lib/dataCache';
+import FloorPlan from './FloorPlan';
 import IconButton from '../../components/IconButton';
 import { EditIcon, TrashIcon, RefreshIcon } from '../../components/ActionIcons';
 import Req from '../../components/RequiredMark';
@@ -202,6 +203,19 @@ export default function TablesPanel({ area = 'RESTAURANT' }) {
       })
       .catch((err) => setError(err instanceof ApiError ? err.message : 'Could not load tables.'));
 
+  const [showPlan, setShowPlan] = useState(false);
+  // Moved on screen first; a failed save reloads where the server still has it.
+  const moveTable = async (table, pos) => {
+    setTables((current) => writeCache(`/tables${q}`, current.map((t) => (t.id === table.id ? { ...t, ...pos } : t))));
+    try {
+      await apiPatch(`/tables/${table.id}/position`, pos, { token: session?.token });
+      invalidateCache('/tables:active');
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Could not save the table position.');
+      load();
+    }
+  };
+
   useEffect(() => {
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -352,6 +366,9 @@ export default function TablesPanel({ area = 'RESTAURANT' }) {
           {tables ? `${tables.length} table${tables.length === 1 ? '' : 's'}` : ' '}
         </span>
         <div className="tables-toolbar__actions">
+          <button type="button" className="btn-secondary" aria-pressed={showPlan} disabled={!tables?.length} onClick={() => setShowPlan((v) => !v)}>
+            {showPlan ? 'Hide floor plan' : 'Floor plan'}
+          </button>
           <button type="button" className="btn-secondary" disabled={downloadable.length === 0} onClick={downloadAll}>
             Download all codes
           </button>
@@ -392,6 +409,13 @@ export default function TablesPanel({ area = 'RESTAURANT' }) {
       )}
 
       {!error && tables && tables.length > 0 && (
+        <>
+        {showPlan && (
+          <>
+            <p className="menu-panel__hint">Drag each table to where it stands. It saves as you go.</p>
+            <FloorPlan tables={tables.filter((t) => t.isActive)} onMove={moveTable} />
+          </>
+        )}
         <div className="tgrid">
           {tables.map((table) => {
             const url = tableOrderUrl(origin, table.qrToken);
@@ -450,6 +474,7 @@ export default function TablesPanel({ area = 'RESTAURANT' }) {
             );
           })}
         </div>
+        </>
       )}
 
       {showForm && (

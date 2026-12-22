@@ -16,7 +16,11 @@ const bulkCreateTableSchema = z.object({
 
 const statusSchema = z.object({ isActive: z.boolean({ error: 'isActive must be true or false.' }) });
 
+const percent = z.coerce.number().int().min(0).max(100);
+const positionSchema = z.object({ x: percent, y: percent });
+
 module.exports = {
+  positionSchema,
   createTableSchema,
   updateTableSchema: createTableSchema,
   bulkCreateTableSchema,

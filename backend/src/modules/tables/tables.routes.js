@@ -8,6 +8,7 @@ const {
   updateTableHandler,
   updateTableStatusHandler,
   regenerateQrHandler,
+  setPositionHandler,
   deleteTableHandler,
 } = require('./tables.controller');
 
@@ -24,6 +25,7 @@ router.get('/customers', authenticate, requirePermission('food.manage', 'orders.
 router.post('/', authenticate, requirePermission('food.manage', 'bar.manage'), createTableHandler);
 router.post('/bulk', authenticate, requirePermission('food.manage', 'bar.manage'), bulkCreateTablesHandler);
 router.patch('/:id', authenticate, requirePermission('food.manage', 'bar.manage'), updateTableHandler);
+router.patch('/:id/position', authenticate, requirePermission('food.manage', 'bar.manage'), setPositionHandler);
 router.patch('/:id/status', authenticate, requirePermission('food.manage', 'bar.manage'), updateTableStatusHandler);
 router.post('/:id/regenerate-qr', authenticate, requirePermission('food.manage', 'bar.manage'), regenerateQrHandler);
 router.delete('/:id', authenticate, requirePermission('food.manage', 'bar.manage'), deleteTableHandler);

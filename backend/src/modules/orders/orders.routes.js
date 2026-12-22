@@ -16,6 +16,8 @@ const {
   updateItemDeliveredHandler,
   deliverAllHandler,
   clearPinLockoutHandler,
+  listCancelsHandler,
+  settleCancelHandler,
   roomOccupancyHandler,
   roomGuestsHandler,
 } = require('./orders.controller');
@@ -46,6 +48,10 @@ router.get(
   requirePermission('orders.manage', 'orders.take'),
   roomOccupancyHandler
 );
+// The record of dishes taken off orders, and what became of them.
+router.get('/cancels', authenticate, requirePermission('orders.manage', 'orders.take', 'orders.cook'), listCancelsHandler);
+router.post('/cancels/:id/settle', authenticate, requirePermission('orders.manage', 'orders.take', 'orders.cook'), settleCancelHandler);
+
 // Kitchen sees the whole day; a captain sees only their own orders — the
 // handler itself does that narrowing once it knows which permission got them
 // in the door.

@@ -18,6 +18,8 @@ function mapTable(row) {
     seats: row.seats,
     qrToken: row.qr_token,
     isActive: !!row.is_active,
+    x: row.pos_x ?? null,
+    y: row.pos_y ?? null,
   };
 }
 
@@ -28,7 +30,7 @@ async function listTables(lodgeId, area = 'RESTAURANT') {
     .input('lodgeId', sql.BigInt, lodgeId)
     .input('area', sql.NVarChar, area)
     .query(`
-      SELECT id, label, seats, qr_token, is_active
+      SELECT id, label, seats, qr_token, is_active, pos_x, pos_y
       FROM dbo.dining_tables
       WHERE lodge_id = @lodgeId AND area = @area
       ORDER BY LEN(label) ASC, label ASC
@@ -56,6 +58,19 @@ async function listOpenCustomers(lodgeId) {
     (out[row.table_id] ||= []).push(row.customer_tag);
   }
   return out;
+}
+
+async function setTablePosition(lodgeId, id, { x, y }) {
+  const pool = await getPool();
+  const r = await pool
+    .request()
+    .input('lodgeId', sql.BigInt, lodgeId)
+    .input('id', sql.BigInt, id)
+    .input('x', sql.Int, x)
+    .input('y', sql.Int, y)
+    .query('UPDATE dbo.dining_tables SET pos_x = @x, pos_y = @y WHERE id = @id AND lodge_id = @lodgeId');
+  if (r.rowsAffected[0] === 0) throw new ApiError('Table not found.', 404);
+  return { id, x, y };
 }
 
 async function createTable(lodgeId, input, area = 'RESTAURANT') {
@@ -238,6 +253,7 @@ async function deleteTable(lodgeId, tableId) {
 }
 
 module.exports = {
+  setTablePosition,
   listTables,
   listOpenCustomers,
   createTable,

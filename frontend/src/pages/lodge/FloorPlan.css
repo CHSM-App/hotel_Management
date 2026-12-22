@@ -1,0 +1,46 @@
+.floor {
+  position: relative;
+  width: 100%;
+  height: 420px;
+  margin-bottom: 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+}
+.floor__table {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 72px;
+  height: 56px;
+  padding: 2px;
+  overflow: hidden;
+  border: 2px solid #8a6a43;
+  border-radius: 10px;
+  background: #f1e2c9;
+  color: #3b2b14;
+  font: inherit;
+  cursor: pointer;
+}
+.bar-tk__floor { grid-column: 1 / -1; flex-basis: 100%; }
+.bar-tk__floor .floor { height: 320px; margin: 0; }
+.floor--edit .floor__table { cursor: grab; touch-action: none; }
+.floor--edit .floor__table:active { cursor: grabbing; }
+
+/* Chairs above and below. Each state has a colour and also says its name on the table. */
+.floor__table { overflow: visible; width: 84px; height: 66px; font-variant-numeric: tabular-nums; transition: background-color 180ms ease, border-color 180ms ease; }
+.floor__table::before,
+.floor__table::after { content: ''; position: absolute; left: 30%; width: 40%; height: 6px; border-radius: 4px; background: #c4a98a; }
+.floor__table::before { top: -10px; }
+.floor__table::after { bottom: -10px; }
+.floor__table b { font-size: 15px; line-height: 1.15; }
+.floor__table small { font-size: 11.5px; font-weight: 600; line-height: 1.25; }
+.floor__table:focus-visible,
+.floor__table--on { outline: 3px solid #0b2e5c; outline-offset: 3px; }
+.floor__table--cooking { background: #0f766e; border-color: #0b5750; color: #fff; }
+.floor__table--ready { background: #15803d; border-color: #0f5c2c; color: #fff; }
+.floor__table--bill { background: #b45309; border-color: #86400a; color: #fff; }
+.floor__badge { position: absolute; top: -9px; right: -9px; z-index: 1; padding: 1px 6px; border: 1px solid #c9b596; border-radius: 999px; background: #fff; color: #16212e; font-size: 11px; font-weight: 800; white-space: nowrap; }
+@media (prefers-reduced-motion: reduce) { .floor__table { transition: none; } }

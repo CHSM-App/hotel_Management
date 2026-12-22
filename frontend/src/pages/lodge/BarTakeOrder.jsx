@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { apiGet, apiPatch, apiPost } from '../../lib/api';
+import FloorPlan from './FloorPlan';
+import TableOrders from './TableOrders';
 import PageLoader from '../../components/PageLoader';
 import { useToast } from '../../components/Toast';
 import { Note, Seg } from './BarBits';
@@ -27,7 +29,7 @@ const twoUp = (list, sizeCount) => {
 // The same form takes Restaurant and Bar orders: a small flag in the header says which one this
 // order is, and decides where it is posted and which bill and report it lands in. Either side can
 // order dishes and drinks (drinks need bar.take, dishes on the Bar side need the bar's food read).
-export default function BarTakeOrder({ lodge = null, permissions = [], initialSide = null, hasFood, onBack, onPlaced, editOrder = null }) {
+export default function BarTakeOrder({ lodge = null, permissions = [], initialSide = null, hasFood, onBack, onPlaced, editOrder = null, initialTable = null, onBarBill = null }) {
   const token = barToken();
   const toast = useToast();
   // Which sides this login may place orders on. Without a lodge (old callers) it is the bar only.
@@ -43,8 +45,8 @@ export default function BarTakeOrder({ lodge = null, permissions = [], initialSi
   const [targets, setTargets] = useState({ tables: [], guests: [] });
   const [kind, setKind] = useState(side === 'restaurant' || !canBar ? 'food' : 'drinks');
   const [cart, setCart] = useState([]);
-  const [source, setSource] = useState('COUNTER');
-  const [targetId, setTargetId] = useState('');
+  const [source, setSource] = useState(initialTable ? 'TABLE' : 'COUNTER');
+  const [targetId, setTargetId] = useState(initialTable ? String(initialTable) : '');
   const [guestName, setGuestName] = useState('');
   const [guestPhone, setGuestPhone] = useState('');
   const [note, setNote] = useState(''); // kitchen note, restaurant orders only
@@ -105,7 +107,7 @@ export default function BarTakeOrder({ lodge = null, permissions = [], initialSi
         lodge?.foodTableService ? apiGet('/tables', { token }) : Promise.resolve({ tables: [] }),
         lodge?.foodRoomService ? apiGet('/orders/room-guests', { token }) : Promise.resolve({ guests: [] }),
       ])
-        .then(([t, g]) => live && setTargets({ tables: t.tables.filter((x) => x.isActive !== false).map((x) => ({ id: x.id, label: x.label })), guests: g.guests }))
+        .then(([t, g]) => live && setTargets({ tables: t.tables.filter((x) => x.isActive !== false).map((x) => ({ id: x.id, label: x.label, seats: x.seats, x: x.x, y: x.y })), guests: g.guests }))
         .catch(() => {});
     }
     return () => {
@@ -332,7 +334,7 @@ export default function BarTakeOrder({ lodge = null, permissions = [], initialSi
       <div className="bar-tk__grid" style={{ '--cart': `${cartWidth}px` }}>
         <section className="bar-tk__menu" aria-label="Menu">
           <div className="bar-tk__bar">
-            <button type="button" className="bar-btn bar-tk__back" onClick={onBack} aria-label="Back to open orders">← Orders</button>
+            <button type="button" className="bar-btn bar-tk__back" onClick={onBack} aria-label={initialTable ? 'Back to tables' : 'Back to open orders'}>{initialTable ? '← Tables' : '← Orders'}</button>
             {(hasFood || canRest) && canBar && <Seg value={kind} onChange={switchKind} options={[['food', 'Food'], ['drinks', 'Drinks']]} />}
             <input className="bar-input bar-tk__search" type="search" placeholder={kind === 'food' ? 'Search dishes' : 'Search drinks or brands'} aria-label="Search" value={search} onChange={(e) => setSearch(e.target.value)} />
             {kind === 'food' && <Seg value={diet} onChange={setDiet} options={[['ALL', 'All'], ['VEG', 'Veg'], ['NON_VEG', 'Non-veg']]} />}
@@ -438,7 +440,7 @@ export default function BarTakeOrder({ lodge = null, permissions = [], initialSi
 
         <aside className="bar-tk__cart" id="bar-tk-cart" aria-label="New order">
           <header className="bar-tk__cart-head">
-            <span>{editOrder ? `Order #${editOrder.orderNumber}` : 'New order'}</span>
+            <span>{editOrder ? `Order #${editOrder.orderNumber}` : source === 'TABLE' && targetId ? `Table ${targets.tables.find((t) => String(t.id) === String(targetId))?.label ?? ''}` : 'New order'}</span>
             <span className="bar-tk__count">{count} item{count === 1 ? '' : 's'}</span>
           </header>
 
@@ -450,6 +452,7 @@ export default function BarTakeOrder({ lodge = null, permissions = [], initialSi
 
           {!editOrder && (
           <div className="bar-tk__dest">
+            {!initialTable && (
             <label className="bar-field">
               <span>For</span>
               <select value={source} onChange={(e) => { setSource(e.target.value); setTargetId(''); }}>
@@ -459,7 +462,8 @@ export default function BarTakeOrder({ lodge = null, permissions = [], initialSi
                 {(!restaurant || lodge?.foodRoomService) && <option value="ROOM">Room</option>}
               </select>
             </label>
-            {source === 'TABLE' && (
+            )}
+            {source === 'TABLE' && !initialTable && (
               <label className="bar-field">
                 <span>Table</span>
                 <select value={targetId} onChange={(e) => setTargetId(e.target.value)}>
@@ -505,10 +509,19 @@ export default function BarTakeOrder({ lodge = null, permissions = [], initialSi
                 <input value={note} maxLength={300} placeholder="e.g. less spicy" onChange={(e) => setNote(e.target.value)} />
               </label>
             )}
+            {source === 'TABLE' && !initialTable && targets.tables.length > 0 && (
+              <div className="bar-tk__floor">
+                <FloorPlan tables={targets.tables} selected={targetId} onPick={(t) => setTargetId(String(t.id))} />
+              </div>
+            )}
           </div>
           )}
 
           <div className="bar-tk__lines">
+            {!editOrder && source === 'TABLE' && targetId && (
+              <TableOrders key={`${side}-${targetId}`} lodge={lodge} permissions={permissions} isBar={!restaurant} tableId={targetId}
+                label={targets.tables.find((t) => String(t.id) === String(targetId))?.label ?? ''} onBarBill={onBarBill} />
+            )}
             {existing && (
               <div className="bar-tk__existing">
                 <div className="bar-tk__existing-head">On this order · {formatPrice(existing.subtotal)}</div>
