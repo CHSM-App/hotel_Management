@@ -1,31 +1,17 @@
 .floorview { display: flex; flex-direction: column; gap: 12px; margin-top: 10px; color: var(--ink); }
 
-.floorview__stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 0; }
-.floorview__stats > div { padding: 8px 14px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; }
-.floorview__stats dt { font-size: 12px; font-weight: 600; opacity: .75; }
-.floorview__stats dd { margin: 0; font-size: 20px; font-weight: 800; font-variant-numeric: tabular-nums; }
-.floorview__stats .floorview__stat--ready { border-color: #15803d; background: #dcfce7; color: #14532d; }
 
 .floorview__body { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px; }
 .floorview__main { flex: 999 1 520px; min-width: 0; }
 .floorview__side { flex: 1 1 320px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .floorview__side .cancel-hold { margin: 0; }
+/* Nothing to show: the floor takes the whole width. */
+.floorview__side:empty { display: none; }
 
-.floorview__tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-bottom: 10px; }
-.floorview__tools input { min-height: 44px; width: 180px; padding: 6px 12px; border: 1px solid var(--border); border-radius: 10px; font: inherit; background: var(--surface); color: var(--text); }
 
-.floorview__key { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0; padding: 0; list-style: none; font-size: 13px; }
-.floorview__key li { display: inline-flex; align-items: center; gap: 6px; }
-.floorview__dot { width: 12px; height: 12px; border-radius: 4px; }
-.floorview__dot--free { background: #f1e2c9; border: 1px solid #8a6a43; }
-.floorview__dot--cooking { background: #0f766e; }
-.floorview__dot--ready { background: #15803d; }
-.floorview__dot--bill { background: #b45309; }
 
 .floorview__room { overflow: hidden; border: 6px solid #b08a5c; border-radius: 16px; background: #f6f1e8; }
-.floorview__room--arrange { background: #f6f1e8 radial-gradient(#cdb894 1.2px, transparent 1.2px) 0 0 / 22px 22px; }
-.floorview__room .floor { width: auto; height: clamp(360px, calc(100vh - 380px), 640px); margin: 14px 12px; background: transparent; border: 0; }
-.floorview__banner { margin: 0; padding: 8px 14px; background: #0b2e5c; color: #fff; font-size: 13.5px; }
+.floorview__room .floor { width: auto; height: clamp(460px, calc(100vh - 244px), 760px); margin: 9px; background: transparent; border: 0; }
 .floorview__counter { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 14px; background: #e4c49a; color: #3b2b14; }
 .floorview__loading { display: grid; place-items: center; height: 420px; border: 1px dashed var(--border); border-radius: 16px; }
 
@@ -37,6 +23,20 @@
 .floorview__close { width: 44px; height: 44px; margin: -8px -8px 0 0; border: 0; border-radius: 10px; background: transparent; color: inherit; font-size: 22px; cursor: pointer; }
 .floorview__close:hover { background: var(--border); }
 .floorview__hint { margin: 0; font-size: 13.5px; line-height: 1.5; }
+.floorview__card h3 { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.floorview__count, .floorview__side .cancel-hold__count { min-width: 24px; padding: 1px 7px; border-radius: 999px; background: var(--brand-wash); color: var(--brand); font-size: 12.5px; text-align: center; font-variant-numeric: tabular-nums; }
+.floorview__ticket { margin-top: 8px; border: 1px solid var(--border); border-radius: 10px; font-size: 14px; overflow: hidden; }
+.floorview__ticket-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; background: var(--brand-wash); color: var(--brand-ink); }
+.floorview__ticket-head small { font-size: 12px; font-weight: 600; opacity: .7; }
+.floorview__age { padding: 1px 8px; border-radius: 999px; background: var(--surface); font-size: 12px; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.floorview__age--late { background: #fdf0d5; color: #7a4a05; }
+.floorview__ticket ul { margin: 0; padding: 4px 10px 6px; list-style: none; }
+.floorview__ticket li { display: grid; grid-template-columns: 30px 1fr auto; align-items: center; gap: 0 6px; padding: 3px 0; }
+.floorview__ticket li b { font-variant-numeric: tabular-nums; }
+.floorview__side .cancel-hold { padding: 14px 16px; border-radius: 14px; }
+.floorview__side .cancel-hold__title { justify-content: space-between; }
+.floorview__side .cancel-hold--waiting .cancel-hold__count { background: #b45309; color: #fff; }
+.floorview__side .cancel-hold__empty:not(.cancel-hold__empty--error) { padding: 0; border: 0; opacity: .7; }
 .floorview__order { padding: 8px 0; border-top: 1px solid var(--border); font-size: 14px; }
 .floorview__order-head { display: flex; justify-content: space-between; gap: 8px; font-variant-numeric: tabular-nums; }
 .floorview__order ul { margin: 6px 0 0; padding: 0; list-style: none; }
@@ -48,7 +48,6 @@
 .floorview__row .bar-btn { min-height: 44px; }
 .floorview__actions { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 10px; border-top: 1px solid var(--border); }
 .floorview__actions .bar-btn { flex: 1 1 110px; min-height: 48px; font-size: 15px; }
-.floorview__stats .floorview__stat--hold { border-color: #b45309; background: #fdf0d5; color: #7a4a05; }
 
 .floorview__add { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; margin-bottom: 10px; padding: 12px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; }
 .floorview__add label { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; font-weight: 600; }
@@ -56,13 +55,55 @@
 .floorview__add .bar-seg,
 .floorview__add .bar-btn { min-height: 44px; }
 .floorview__add p { flex-basis: 100%; margin: 0; color: #b3261e; font-size: 13.5px; }
-.floorview__manage { display: flex; gap: 10px; margin-left: auto; }
-.floorview__manage .bar-btn { min-height: 44px; }
 
 .floorview__sent { border-bottom: 2px solid var(--border); padding-bottom: 10px; margin-bottom: 4px; color: var(--ink); }
-.floorview__sent .floorview__order:first-of-type { border-top: 0; }
+.floorview__sent .floorview__ticket:first-of-type { border-top: 0; }
 .floorview__sent > .floorview__hint { padding: 8px 0 0; }
 
-.floorview__order li > span { flex: 1; min-width: 0; }
+.floorview__ticket li > span { flex: 1; min-width: 0; }
 .floorview__minus { min-width: 40px; min-height: 40px; padding: 0 8px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: #b3261e; font: inherit; font-weight: 800; cursor: pointer; }
 .floorview__minus--sure { background: #b3261e; border-color: #b3261e; color: #fff; }
+
+/* ---- The dining room. A calm ivory floor with a fine inlay line, so the only strong
+   colour in it is a table that needs attention. Scoped here: the small plans in the
+   take-order form and table setup keep their plain look. ---- */
+.floorview__room { position: relative; border: 1px solid #e4dccd; border-radius: 20px; background: radial-gradient(120% 90% at 50% 0%, #fffdf9 0%, #f4efe5 100%); box-shadow: 0 1px 2px rgba(22, 33, 46, .05), 0 18px 40px -22px rgba(62, 45, 20, .35); }
+.floorview__room::before { content: ''; position: absolute; inset: 8px 8px 64px; border: 1px solid rgba(176, 141, 87, .28); border-radius: 14px; pointer-events: none; }
+.floorview__room .floor-wrap { margin: 0; }
+.floorview__room .floor { --tw: 104px; --th: 80px; }
+
+.floorview__room .floor__table { --chair: #ddd3bf; gap: 1px; border: 1px solid #ded3bd; border-radius: 20px; background: linear-gradient(180deg, #fff, #fbf7ee); color: #16212e; box-shadow: inset 0 0 0 4px rgba(176, 141, 87, .09), 0 1px 2px rgba(62, 45, 20, .1), 0 10px 20px -10px rgba(62, 45, 20, .35); transition: left 180ms ease, top 180ms ease, translate 180ms ease, box-shadow 180ms ease; }
+.floorview__room .floor__table::before,
+.floorview__room .floor__table::after { left: 27%; width: 46%; height: 6px; background: var(--chair); }
+.floorview__room .floor__table::before { top: -11px; border-radius: 10px 10px 4px 4px; }
+.floorview__room .floor__table::after { bottom: -11px; border-radius: 4px 4px 10px 10px; }
+/* The position is an inline transform, so the lift uses translate, which stacks on it. */
+.floorview__room .floor__table:hover { translate: 0 -2px; box-shadow: inset 0 0 0 4px rgba(176, 141, 87, .14), 0 2px 4px rgba(62, 45, 20, .1), 0 16px 26px -12px rgba(62, 45, 20, .45); }
+.floorview__room .floor__table b { font-family: var(--serif); font-size: 19px; font-weight: 700; }
+.floorview__room .floor__table small { font-size: 12.5px; font-weight: 700; }
+.floorview__room .floor__table small:last-of-type { font-size: 10px; letter-spacing: .09em; text-transform: uppercase; opacity: .85; }
+
+.floorview__room .floor__table--cooking,
+.floorview__room .floor__table--ready,
+.floorview__room .floor__table--bill { color: #fff; border-color: transparent; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .22), 0 1px 2px rgba(22, 33, 46, .2), 0 14px 24px -12px var(--glow); }
+.floorview__room .floor__table--cooking { --chair: #6fa8a1; --glow: #0f5f59; background: linear-gradient(160deg, #15857b, #0b544e); }
+.floorview__room .floor__table--ready { --chair: #74b58b; --glow: #14633a; background: linear-gradient(160deg, #1a8a49, #0f5c31); }
+.floorview__room .floor__table--bill { --chair: #d3a273; --glow: #8a440b; background: linear-gradient(160deg, #b85a0e, #823a08); }
+.floorview__room .floor__table--on,
+.floorview__room .floor__table:focus-visible { outline: 2px solid #b08d57; outline-offset: 5px; }
+.floorview__room .floor__badge { top: -10px; right: -10px; padding: 2px 8px; border: 2px solid #fff; background: #0b2e5c; color: #fff; font-size: 10.5px; box-shadow: 0 2px 6px rgba(22, 33, 46, .25); }
+
+.floorview__counter { position: relative; margin: 0 8px 8px; padding: 8px 10px 8px 18px; border-radius: 14px; background: linear-gradient(135deg, #123a6b, #072748); color: #fff; box-shadow: inset 0 2px 0 rgba(255, 193, 7, .55); }
+.floorview__counter b { font-family: var(--serif); font-size: 15px; letter-spacing: .14em; text-transform: uppercase; }
+
+
+.floorview__card { border-radius: 14px; padding: 14px 16px; }
+
+@media (prefers-reduced-motion: reduce) { .floorview__room .floor__table { transition: none; } .floorview__room .floor__table:hover { translate: none; } }
+
+.floorview__counter > span { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.floorview__sent li > span:first-child { flex: 1; min-width: 0; }
+.floorview__qty { display: flex; flex-shrink: 0; align-items: center; gap: 2px; font-variant-numeric: tabular-nums; }
+.floorview__sent .floorview__qty input { width: 46px; min-height: 34px; padding: 0 2px; border: 1px solid var(--border); border-radius: 8px; font: inherit; font-weight: 800; text-align: center; }
+.floorview__sent .floorview__qty .floorview__minus { min-width: 34px; min-height: 34px; }
+.floorview__sent .floorview__plus { color: var(--brand); }

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { apiGet, apiPost, apiPatch } from '../../lib/api';
+import { apiGet, apiPost } from '../../lib/api';
 import PageLoader from '../../components/PageLoader';
 import Quotations from './Quotations';
 import BarBilling from './BarBilling';
@@ -95,17 +95,6 @@ function OpenOrders({ listView = 'cards', lodgeName, placed, canTake, canRoom, o
   const [now, setNow] = useState(() => Date.now());
   const [highlight, setHighlight] = useState(placed?.id ?? null);
   const reload = () => setVersion((v) => v + 1);
-  // Move an open table order to another customer (or rename them), then refresh.
-  const moveCustomer = async (o) => {
-    const next = window.prompt(`Customer for order #${o.orderNumber} (leave blank for the table's shared bill)`, o.customerTag || '');
-    if (next === null) return;
-    try {
-      await apiPatch(`/bar/orders/${o.id}/customer`, { customerTag: next.trim() || null }, { token: barToken() });
-      reload();
-    } catch (e) {
-      window.alert(errText(e, 'Could not move the order.'));
-    }
-  };
   const lowSeen = useRef(null); // ids already low, so only a sale that crosses the limit raises the alert
 
   // Poll: dishes move through the kitchen while the captain is looking at this page.
@@ -200,7 +189,6 @@ function OpenOrders({ listView = 'cards', lodgeName, placed, canTake, canRoom, o
           busy={busy}
           roomFor={roomFor}
           setRoomFor={setRoomFor}
-          moveCustomer={moveCustomer}
           onRoomDone={(o, msg) => { setRoomFor(null); setNotice(`Order #${o.orderNumber}: ${msg}`); reload(); }}
         />
       ) : (
@@ -233,16 +221,7 @@ function OpenOrders({ listView = 'cards', lodgeName, placed, canTake, canRoom, o
                   <span className="kds__status">{state[1]}</span>
                 </div>
                 <div className="kds__meta">
-                  {(customer || o.source === 'TABLE') && (
-                    <span className="order-customer">
-                      {customer}
-                      {o.source === 'TABLE' && (
-                        <button type="button" className="bar-link" onClick={() => moveCustomer(o)} title="Move this order to another customer at the table">
-                          {o.customerTag ? 'Change' : 'Assign customer'}
-                        </button>
-                      )}
-                    </span>
-                  )}
+                  {customer && <span className="order-customer">{customer}</span>}
                 </div>
 
                 <ul className="kds__items">

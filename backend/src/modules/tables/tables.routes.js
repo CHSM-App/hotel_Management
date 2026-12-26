@@ -10,6 +10,7 @@ const {
   regenerateQrHandler,
   setPositionHandler,
   deleteTableHandler,
+  moveOrdersHandler,
 } = require('./tables.controller');
 
 const router = Router();
@@ -21,6 +22,8 @@ router.get('/', authenticate, requirePermission('food.manage', 'orders.manage', 
 
 // Open customers per table, for the order forms (restaurant and bar).
 router.get('/customers', authenticate, requirePermission('food.manage', 'orders.manage', 'orders.take', 'bar.manage', 'bar.take', 'bar.bill'), listCustomersHandler);
+
+router.post('/:id/move-orders', authenticate, requirePermission('orders.manage', 'orders.take', 'bar.take'), moveOrdersHandler);
 
 router.post('/', authenticate, requirePermission('food.manage', 'bar.manage'), createTableHandler);
 router.post('/bulk', authenticate, requirePermission('food.manage', 'bar.manage'), bulkCreateTablesHandler);

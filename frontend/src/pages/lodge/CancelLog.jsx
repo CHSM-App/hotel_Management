@@ -36,7 +36,7 @@ function useCancels(from, to, refresh) {
 
 // Dishes off an order whose food still exists. Each stays here until someone says
 // what happened to it.
-function Hold({ entries, error, load, setError, onSettled }) {
+function Hold({ entries, error, load, setError, onSettled, hideEmpty = false }) {
   const token = getSession()?.token;
   const [busy, setBusy] = useState(null);
   const held = (entries ?? []).filter((e) => !e.outcome);
@@ -54,6 +54,8 @@ function Hold({ entries, error, load, setError, onSettled }) {
     setBusy(null);
   };
 
+  if (hideEmpty && !error && !held.length) return null;
+
   return (
     <section className={`cancel-hold${held.length ? ' cancel-hold--waiting' : ''}`} aria-label="Hold tray">
       <h3 className="cancel-hold__title">
@@ -62,7 +64,7 @@ function Hold({ entries, error, load, setError, onSettled }) {
       {error && <p className="cancel-hold__empty cancel-hold__empty--error" role="alert">{error}</p>}
       {!error && !held.length && (
         <p className="cancel-hold__empty">
-          {entries ? 'Nothing on hold. A dish cancelled while being cooked, or after it was ready, waits here until you say where it went.' : 'Loading…'}
+          {entries ? 'Nothing on hold. Cancelled dishes already cooking or ready wait here.' : 'Loading…'}
         </p>
       )}
       <ul className="cancel-hold__list">
@@ -92,11 +94,11 @@ function Hold({ entries, error, load, setError, onSettled }) {
   );
 }
 
-// The hold tray on its own, above the kitchen queue.
+// The hold tray on its own, beside the floor: only there when something is waiting.
 export function HoldTray({ refresh, onSettled }) {
   const today = todayIST();
   const { entries, error, setError, load } = useCancels(today, today, refresh);
-  return <Hold entries={entries} error={error} load={load} setError={setError} onSettled={onSettled} />;
+  return <Hold entries={entries} error={error} load={load} setError={setError} onSettled={onSettled} hideEmpty />;
 }
 
 // The Cancelled tab: the hold tray, then for the owner who took what off and what

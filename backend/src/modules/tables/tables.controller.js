@@ -4,6 +4,7 @@ const {
   bulkCreateTableSchema,
   statusSchema,
   positionSchema,
+  moveSchema,
 } = require('./tables.schema');
 const tablesService = require('./tables.service');
 const { ApiError } = require('../../middleware/errorHandler');
@@ -77,6 +78,15 @@ async function updateTableStatusHandler(req, res, next) {
   }
 }
 
+async function moveOrdersHandler(req, res, next) {
+  try {
+    const { toTableId, customerTag } = parse(moveSchema, req.body);
+    res.json(await tablesService.moveOrders(req.user.lodgeId, Number(req.params.id), toTableId, customerTag ?? null));
+  } catch (err) {
+    next(err);
+  }
+}
+
 async function setPositionHandler(req, res, next) {
   try {
     res.json(await tablesService.setTablePosition(req.user.lodgeId, Number(req.params.id), parse(positionSchema, req.body)));
@@ -104,6 +114,7 @@ async function deleteTableHandler(req, res, next) {
 }
 
 module.exports = {
+  moveOrdersHandler,
   setPositionHandler,
   listCustomersHandler,
   listTablesHandler,

@@ -2513,7 +2513,7 @@ async function listOpenFoodTabs(lodgeId) {
              MAX(o.order_number) AS order_number,
              COUNT(*) AS order_count,
              -- plus the bar drinks ordered on these restaurant orders (billed on this bill)
-             SUM(o.subtotal + ${COMPANION_DRINKS_SQL}) AS subtotal,
+             SUM(o.subtotal + cd.drinks) AS subtotal,
              CASE WHEN o.source = 'COUNTER' THEN o.is_parcel END AS is_parcel,
              MIN(o.placed_at) AS opened_at, MAX(o.delivered_at) AS last_delivered_at,
              -- Who a room tab is actually running for — the same guest the bill
@@ -2537,6 +2537,8 @@ async function listOpenFoodTabs(lodgeId) {
         FROM dbo.bookings b
         WHERE o.source = 'ROOM' AND b.id = o.booking_id
       ) rb
+      -- SQL Server will not SUM a subquery directly, so the drinks are computed per order here.
+      OUTER APPLY (SELECT ${COMPANION_DRINKS_SQL} AS drinks) cd
       WHERE o.lodge_id = @lodgeId AND o.status <> 'CANCELLED' AND o.invoice_id IS NULL
         AND ${NOT_ON_STAY_BILL}
         -- booking_id is grouped for room orders so two stays in the same room —

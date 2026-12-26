@@ -148,15 +148,17 @@ async function roomGuestsHandler(req, res, next) {
       .request()
       .input('lodgeId', sql.BigInt, req.user.lodgeId)
       .query(`
-        SELECT DISTINCT br.room_id, b.id AS booking_id, b.guest_name, b.guest_phone
+        SELECT DISTINCT br.room_id, r.room_number, b.id AS booking_id, b.guest_name, b.guest_phone
         FROM dbo.booking_rooms br
         JOIN dbo.bookings b ON b.id = br.booking_id
+        JOIN dbo.rooms r ON r.id = br.room_id
         WHERE b.lodge_id = @lodgeId AND br.status = 'CHECKED_IN' AND b.status = 'CHECKED_IN'
-        ORDER BY br.room_id, b.id
+        ORDER BY r.room_number, b.id
       `);
     res.json({
       guests: result.recordset.map((g) => ({
         roomId: g.room_id,
+        roomNumber: g.room_number,
         bookingId: g.booking_id,
         guestName: g.guest_name || '',
         guestPhone: g.guest_phone || '',

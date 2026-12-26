@@ -4094,6 +4094,9 @@ button.on-file:hover { background: color-mix(in srgb, var(--color-success, #1a7f
   box-shadow: 0 1px 2px rgba(16, 24, 40, 0.05), 0 6px 18px -8px rgba(16, 24, 40, 0.14);
   transition: box-shadow 0.2s ease, border-color 0.2s ease;
 }
+/* RoomsPanel.css's unscoped .room-card:hover lifts with a transform, which
+   traps the date calendar's z-index inside this card, under the next one. */
+.booking-form .room-card:hover { transform: none; }
 .booking-form .room-card:hover,
 .booking-form .room-card:focus-within {
   border-color: color-mix(in srgb, var(--border) 60%, var(--brand) 40%);

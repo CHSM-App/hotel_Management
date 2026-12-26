@@ -11,6 +11,7 @@ const cases = [
   ['expenses.manage', 'hasExpenses'],
   ['income.manage', 'hasExpenses'],
   ['profitLoss.view', 'hasExpenses'],
+  ['ledgers.manage', 'hasLedgers'],
 ];
 
 for (const [permission, flag] of cases) {

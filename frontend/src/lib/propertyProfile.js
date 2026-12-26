@@ -79,6 +79,9 @@ export const FOOD_SERVICE_STYLES = [
 // Shared by OwnerDashboard (to build its sidebar) and by the onboarding form
 // (to show exactly what the new account will contain). One list means the
 // promise made at signup and the product delivered cannot drift apart.
+// The live views of public/ledgers.html, one sidebar item each. Add a ledger here as it is built.
+const LEDGER_VIEWS = [['sales', 'Sales & revenue', 'trendingUp'], ['customers', 'Guest & customer ledger', 'users'], ['advances', 'Advances (liabilities)', 'wallet'], ['ota', 'OTA & payout ledger', 'layers'], ['staff', 'Staff ledger', 'users'], ['expenses', 'Expense ledger', 'wallet'], ['vendors', 'Purchase & vendor ledger', 'archive'], ['tax', 'Duties & taxes ledger', 'receipt'], ['cash', 'Cash & bank book', 'landmark'], ['tb', 'Trial balance', 'receipt'], ['pl', 'Profit & loss', 'trendingUp']];
+
 export const FEATURES = [
   {
     key: 'bookings',
@@ -380,6 +383,15 @@ export const FEATURES = [
     icon: 'trendingUp',
     group: 'Accounts',
   },
+  ...LEDGER_VIEWS.map(([view, title, icon]) => ({
+    key: `ledgers-${view}`,
+    title,
+    description: 'Double-entry books: every ledger updates from one voucher entry.',
+    permission: 'ledgers.manage',
+    capability: 'hasLedgers',
+    icon,
+    group: 'Ledgers & accounts',
+  })),
   {
     key: 'report-overview',
     title: 'Overview',
@@ -417,7 +429,7 @@ export const FEATURES = [
   },
 ];
 
-export const SIDEBAR_GROUP_ORDER = ['Rooms', 'Restaurant', 'Events', 'Housekeeping', 'Customers', 'Accounts', 'Reports & Analytics', 'Setup'];
+export const SIDEBAR_GROUP_ORDER = ['Rooms', 'Restaurant', 'Events', 'Housekeeping', 'Customers', 'Accounts', 'Ledgers & accounts', 'Reports & Analytics', 'Setup'];
 
 // The 'Restaurant' group is shown under the name of what the property really has:
 // Restaurant, Bar, or Restaurant & Bar. Only the heading changes; keys stay put.

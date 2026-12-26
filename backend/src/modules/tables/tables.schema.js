@@ -16,10 +16,15 @@ const bulkCreateTableSchema = z.object({
 
 const statusSchema = z.object({ isActive: z.boolean({ error: 'isActive must be true or false.' }) });
 
-const percent = z.coerce.number().int().min(0).max(100);
+// A percentage of the floor's visible size; past 100 the room scrolls. Matches FloorPlan's MAX.
+const percent = z.coerce.number().int().min(0).max(400);
 const positionSchema = z.object({ x: percent, y: percent });
 
+// customerTag null (or left out) means everyone at the table.
+const moveSchema = z.object({ toTableId: z.coerce.number().int().positive(), customerTag: z.string().trim().max(60).nullable().optional() });
+
 module.exports = {
+  moveSchema,
   positionSchema,
   createTableSchema,
   updateTableSchema: createTableSchema,

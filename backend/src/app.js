@@ -31,6 +31,7 @@ const assetsRoutes = require('./modules/assets/assets.routes');
 const expensesRoutes = require('./modules/expenses/expenses.routes');
 const incomeRoutes = require('./modules/income/income.routes');
 const accountsRoutes = require('./modules/accounts/accounts.routes');
+const ledgerRoutes = require('./modules/ledger/ledger.routes');
 const lodgeServicesRoutes = require('./modules/services/services.routes');
 const housekeepingRoutes = require('./modules/housekeeping/housekeeping.routes');
 const enquiriesRoutes = require('./modules/enquiries/enquiries.routes');
@@ -310,6 +311,7 @@ const API_ROUTES = [
   ['/expenses', expensesRoutes],
   ['/income', incomeRoutes],
   ['/accounts', accountsRoutes],
+  ['/ledger', ledgerRoutes],
   ['/lodge-services', lodgeServicesRoutes],
   ['/housekeeping', housekeepingRoutes],
   ['/enquiries', enquiriesRoutes],

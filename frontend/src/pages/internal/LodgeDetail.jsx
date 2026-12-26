@@ -414,6 +414,7 @@ export default function LodgeDetail() {
     hasHousekeeping: lodge.has_housekeeping,
     hasLaundry: lodge.has_laundry,
     hasBar: lodge.has_bar,
+    hasLedgers: lodge.has_ledgers,
   };
   const type = capabilities ? propertyTypeOf(capabilities) : null;
 

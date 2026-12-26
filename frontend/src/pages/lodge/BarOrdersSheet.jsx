@@ -25,7 +25,7 @@ const SORT = {
   total: (o) => o.subtotal,
 };
 
-export default function BarOrdersSheet({ orders, highlight, canTake, canRoom, onIssueBill, onEdit, act, cancel, confirm, busy, roomFor, setRoomFor, moveCustomer, onRoomDone, setConfirm }) {
+export default function BarOrdersSheet({ orders, highlight, canTake, canRoom, onIssueBill, onEdit, act, cancel, confirm, busy, roomFor, setRoomFor, onRoomDone, setConfirm }) {
   const [sort, setSort] = useState({ key: null, dir: 1 });
   const [open, setOpen] = useState({});
   const [now, setNow] = useState(() => Date.now());
@@ -81,11 +81,6 @@ export default function BarOrdersSheet({ orders, highlight, canTake, canRoom, on
                   <td className="history-table__customer">
                     {o.customerTag || o.guestName ? <strong>{o.customerTag || o.guestName}</strong> : <span className="history-table__none">—</span>}
                     {o.guestPhone && <span>{o.guestPhone}</span>}
-                    {o.source === 'TABLE' && canTake && (
-                      <button type="button" className="bar-link" onClick={() => moveCustomer(o)} title="Move this order to another customer at the table">
-                        {o.customerTag ? 'Change' : 'Assign'}
-                      </button>
-                    )}
                   </td>
                   <td className="history-table__items">
                     <div className="sumline">

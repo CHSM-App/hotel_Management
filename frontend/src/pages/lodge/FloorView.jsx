@@ -12,8 +12,9 @@ import './OrdersPanel.css';
 import './FloorView.css';
 
 const POLL_MS = 10000;
-const todayIST = () => new Date(Date.now() + 5.5 * 3600000).toISOString().slice(0, 10);
 const minutesSince = (iso, now) => Math.max(0, Math.floor((now - new Date(iso).getTime()) / 60000));
+// 45 min, 16h 19m, 7d 11h: an order left open for days shouldn't read as 10796 min.
+const age = (min) => (min < 60 ? `${min} min` : min < 1440 ? `${Math.floor(min / 60)}h ${min % 60}m` : `${Math.floor(min / 1440)}d ${Math.floor((min % 1440) / 60)}h`);
 // The floor: every table where it stands, coloured by what is happening there, with
 // the chosen table, the hold tray and the kitchen beside it, all on one screen.
 export default function FloorView({ lodge, permissions = [], side, onTake, onBarBill }) {
@@ -24,12 +25,9 @@ export default function FloorView({ lodge, permissions = [], side, onTake, onBar
   const manage = can('orders.manage');
   const [tables, setTables] = useState(null);
   const [orders, setOrders] = useState([]);
-  const [entries, setEntries] = useState([]);
   const [error, setError] = useState('');
   const [picked, setPicked] = useState(null);
-  const [arrange, setArrange] = useState(false);
   const [adding, setAdding] = useState(false);
-  const [jump, setJump] = useState('');
   const [now, setNow] = useState(() => Date.now());
   const chosen = useRef(null);
   // On a phone the details sit below the floor; bring them into view.
@@ -39,14 +37,12 @@ export default function FloorView({ lodge, permissions = [], side, onTake, onBar
 
   const load = useCallback(async () => {
     try {
-      const [t, open, log] = await Promise.all([
+      const [t, open] = await Promise.all([
         apiGet(isBar ? '/bar/targets' : '/tables', { token }),
         loadOpenOrders(isBar, manage, token),
-        isBar ? { entries: [] } : apiGet(`/orders/cancels?from=${todayIST()}&to=${todayIST()}`, { token }).catch(() => ({ entries: [] })),
       ]);
       setTables(t.tables.filter((x) => x.isActive !== false));
       setOrders(open);
-      setEntries(log.entries);
       setNow(Date.now());
       setError('');
     } catch (err) {
@@ -71,9 +67,12 @@ export default function FloorView({ lodge, permissions = [], side, onTake, onBar
     const first = list.reduce((a, o) => (new Date(o.placed) < new Date(a) ? o.placed : a), list[0].placed);
     const state = ready ? 'ready' : cooking ? 'cooking' : 'bill';
     const word = { ready: `${ready} ready`, cooking: 'Cooking', bill: 'To bill' }[state];
-    return { state, text: formatPrice(total), sub: word, badge: `${minutesSince(first, now)}m` };
+    return { state, text: formatPrice(total), sub: word, badge: age(minutesSince(first, now)) };
   };
 
+  const addButton = (can('food.manage') || can('bar.manage')) && (
+    <button type="button" className="bar-btn" aria-expanded={adding} onClick={() => setAdding((v) => !v)}>+ Add tables</button>
+  );
   const table = tables?.find((t) => String(t.id) === String(picked));
   // Tapping a table opens its order screen. A login that only bills sees the table here instead.
   const canTake = can(isBar ? 'bar.take' : 'orders.take');
@@ -89,28 +88,19 @@ export default function FloorView({ lodge, permissions = [], side, onTake, onBar
     }
   };
 
-  const goTo = (e) => {
-    e.preventDefault();
-    const wanted = jump.trim().toLowerCase();
-    const found = tables?.find((t) => [t.label.toLowerCase(), t.label.toLowerCase().replace(/^t/, '')].includes(wanted));
-    if (!found) return;
-    setJump('');
-    open(found.id);
-  };
-
-  const counts = { free: 0, cooking: 0, ready: 0, bill: 0 };
-  for (const t of tables ?? []) counts[info(t).state] += 1;
-  const cancelled = entries.filter((e) => new Date(new Date(e.cancelledAt).getTime() + 5.5 * 3600000).toISOString().slice(0, 10) === todayIST());
-  const inKitchen = orders.filter((o) => o.cooking > 0);
+  // Only what needs eyes now: dishes ready to carry out, and dishes being cooked.
+  // The waiting queue has its own tab.
+  const live = orders
+    .map((o) => ({
+      o,
+      lines: (isBar ? o.foodItems : o.items)
+        .filter((i) => !i.deliveredAt && (i.readyAt || (isBar ? i.kitchenStatus : o.status) === 'PREPARING'))
+        .sort((x, y) => Boolean(y.readyAt) - Boolean(x.readyAt)),
+    }))
+    .filter((x) => x.lines.length)
+    .sort((x, y) => Boolean(y.lines[0].readyAt) - Boolean(x.lines[0].readyAt));
   const where = (o) => (o.tableLabel ? `Table ${o.tableLabel}` : o.roomNumber ? `Room ${o.roomNumber}` : o.isParcel ? 'Parcel' : 'Counter');
 
-  const stats = [
-    ['Busy tables', `${(tables?.length ?? 0) - counts.free} / ${tables?.length ?? 0}`],
-    ['Ready to serve', orders.reduce((n, o) => n + o.ready, 0), orders.some((o) => o.ready) ? 'ready' : null],
-    ['Still unpaid', formatPrice(orders.reduce((n, o) => n + o.subtotal, 0))],
-    ...(!isBar ? [['On hold', entries.filter((e) => !e.outcome).length, entries.some((e) => !e.outcome) ? 'hold' : null]] : []),
-    ...(!isBar && manage ? [['Cancelled today', `${cancelled.reduce((n, e) => n + e.quantity, 0)} · ${formatPrice(cancelled.reduce((n, e) => n + e.amount, 0))}`]] : []),
-  ];
   const tray = <HoldTray key="tray" refresh={orders} onSettled={load} />;
   const chosenCard = table && (
     <section key="table" className="floorview__card floorview__card--on" aria-label="Chosen table" ref={chosen}>
@@ -124,38 +114,10 @@ export default function FloorView({ lodge, permissions = [], side, onTake, onBar
 
   return (
     <div className="floorview">
-      <dl className="floorview__stats">
-        {stats.map(([label, value, tone]) => (
-          <div key={label} className={tone ? `floorview__stat--${tone}` : undefined}>
-            <dt>{label}</dt>
-            <dd>{value}</dd>
-          </div>
-        ))}
-      </dl>
       {error && <div className="bar-note bar-note--error" role="alert">{error}</div>}
 
       <div className="floorview__body">
         <div className="floorview__main">
-          <div className="floorview__tools">
-            <form onSubmit={goTo}>
-              <input value={jump} onChange={(e) => setJump(e.target.value)} placeholder="Table no. + Enter" aria-label="Go to table" />
-            </form>
-            <ul className="floorview__key" aria-label="Table colours">
-              {[['free', 'Free'], ['cooking', 'Cooking'], ['ready', 'Ready'], ['bill', 'To bill']].map(([state, label]) => (
-                <li key={state}><i className={`floorview__dot floorview__dot--${state}`} />{label} <b>{counts[state]}</b></li>
-              ))}
-            </ul>
-            {(can('food.manage') || can('bar.manage')) && (
-              <div className="floorview__manage">
-                <button type="button" className="bar-btn" aria-expanded={adding} onClick={() => setAdding((v) => !v)}>
-                  + Add tables
-                </button>
-                <button type="button" className="bar-btn" aria-pressed={arrange} disabled={!tables?.length} onClick={() => setArrange((v) => !v)}>
-                  {arrange ? 'Done arranging' : 'Arrange tables'}
-                </button>
-              </div>
-            )}
-          </div>
           {adding && (
             <AddTables
               isBar={isBar}
@@ -163,19 +125,20 @@ export default function FloorView({ lodge, permissions = [], side, onTake, onBar
               onAdded={async () => {
                 await load();
                 setAdding(false);
-                setArrange(true);
               }}
             />
           )}
-          {tables && !tables.length && <p className="floorview__hint">No {isBar ? 'bar ' : ''}tables yet. {can('food.manage') || can('bar.manage') ? 'Use “+ Add tables” above.' : 'Ask the owner to add them.'}</p>}
+          {tables && !tables.length && <p className="floorview__hint">No {isBar ? 'bar ' : ''}tables yet. {addButton || 'Ask the owner to add them.'}</p>}
           {!tables && !error && <div className="floorview__loading">Loading the floor…</div>}
           {tables?.length > 0 && (
-            <div className={`floorview__room${arrange ? ' floorview__room--arrange' : ''}`}>
-              {arrange && <p className="floorview__banner" role="status">Drag each table to where it stands. It saves as you go.</p>}
-              <FloorPlan tables={tables} selected={picked} info={info} onPick={arrange ? undefined : (t) => open(t.id)} onMove={arrange ? move : undefined} />
+            <div className="floorview__room">
+              <FloorPlan remember={side} tables={tables} selected={picked} info={info} onPick={(t) => open(t.id)} onMove={can('food.manage') || can('bar.manage') ? move : undefined} />
               <div className="floorview__counter">
                 <b>Counter</b>
-                <button type="button" className="bar-btn" onClick={() => onTake(null)}>+ Takeaway</button>
+                <span>
+                  {addButton}
+                  <button type="button" className="bar-btn" onClick={() => onTake(null)}>+ Takeaway</button>
+                </span>
               </div>
             </div>
           )}
@@ -183,23 +146,26 @@ export default function FloorView({ lodge, permissions = [], side, onTake, onBar
 
         <aside className="floorview__side">
           {chosenCard ? [chosenCard, tray] : tray}
-          <section className="floorview__card" aria-label="In the kitchen">
-            <h3>In the kitchen</h3>
-            {!inKitchen.length && <p className="floorview__hint">Nothing waiting.</p>}
-            {inKitchen.map((o) => (
-              <div key={o.id} className="floorview__order">
-                <div className="floorview__order-head">
-                  <b>{where(o)} · #{o.orderNumber}</b>
-                  <span>{minutesSince(o.placed, now)} min</span>
+          {live.length > 0 && <section className="floorview__card" aria-label="Ready and cooking">
+            <h3>Ready & cooking<span className="floorview__count">{live.length}</span></h3>
+            {live.map(({ o, lines }) => (
+              <div key={o.id} className="floorview__ticket">
+                <div className="floorview__ticket-head">
+                  <b>{where(o)} <small>#{o.orderNumber}</small></b>
+                  <span className={`floorview__age${minutesSince(o.placed, now) >= 30 ? ' floorview__age--late' : ''}`}>{age(minutesSince(o.placed, now))}</span>
                 </div>
                 <ul>
-                  {(isBar ? o.foodItems : o.items).filter((i) => !i.readyAt).map((i) => (
-                    <li key={i.id}><span>{i.quantity}× {i.name}</span></li>
+                  {lines.map((i) => (
+                    <li key={i.id}>
+                      <b>{i.quantity}×</b>
+                      <span>{i.name}</span>
+                      <span className={`floorview__chip floorview__chip--${i.readyAt ? 'ready' : 'in-kitchen'}`}>{i.readyAt ? 'Ready' : 'Cooking'}</span>
+                    </li>
                   ))}
                 </ul>
               </div>
             ))}
-          </section>
+          </section>}
         </aside>
       </div>
 

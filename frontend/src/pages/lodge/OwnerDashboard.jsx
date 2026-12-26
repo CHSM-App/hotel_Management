@@ -50,6 +50,7 @@ const AccountsHome = lazy(() => import('./accounts/AccountsHome'));
 const LedgerPage = lazy(() => import('./accounts/LedgerPage'));
 const OnlineSalesPage = lazy(() => import('./accounts/OnlineSalesPage'));
 const PayrollPanel = lazy(() => import('./accounts/PayrollPanel'));
+const LedgersFrame = lazy(() => import('./LedgersFrame'));
 import ProfileMenu from './ProfileMenu';
 import LoginSplash from '../../components/LoginSplash';
 import PageLoader from '../../components/PageLoader';
@@ -1281,6 +1282,8 @@ export default function OwnerDashboard() {
                 />
               )}
 
+              {activeFeature && activeFeature.key.startsWith('ledgers-') && <LedgersFrame view={activeFeature.key.slice(8)} />}
+
               {activeFeature && activeFeature.key === 'acc-home' && (
                 <AccountsHome permissions={permissions} onOpenSection={showSection} />
               )}
@@ -1302,6 +1305,7 @@ export default function OwnerDashboard() {
               {activeFeature &&
                 !activeFeature.key.startsWith('report-') &&
                 !activeFeature.key.startsWith('acc-') &&
+                !activeFeature.key.startsWith('ledgers-') &&
                 !['rooms', 'otherServices', 'housekeeping', 'laundry', 'bookings', 'billing', 'eventBilling', 'guests', 'customers', 'credit', 'enquiries', 'staff', 'billNumbering', 'whatsappSettings', 'food', 'barMenu', 'menu', 'events', 'eventRegister', 'eventSetup', 'assets', 'expenses', 'income'].includes(
                   activeFeature.key
                 ) && (

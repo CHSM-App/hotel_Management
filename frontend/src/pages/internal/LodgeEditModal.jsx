@@ -21,6 +21,7 @@ const ADDONS = [
   { key: 'hasHousekeeping', feature: FEATURES.find((f) => f.key === 'housekeeping'), needsRooms: true, orEvents: true },
   { key: 'hasLaundry', feature: FEATURES.find((f) => f.key === 'laundry'), needsRooms: true, orEvents: true },
   { key: 'hasBar', feature: FEATURES.find((f) => f.key === 'barMenu') },
+  { key: 'hasLedgers', feature: { title: 'Ledgers & accounts', description: 'Double-entry books: sales, customers, advances, OTA, staff, expenses, suppliers, taxes, cash and bank, trial balance and profit & loss.' } },
 ];
 
 const GSTIN_PATTERN = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/;
@@ -74,6 +75,7 @@ function formFromLodge(lodge, owner) {
     hasHousekeeping: !!lodge.has_housekeeping,
     hasLaundry: !!lodge.has_laundry,
     hasBar: !!lodge.has_bar,
+    hasLedgers: !!lodge.has_ledgers,
     canEditBilledStays: !!lodge.can_edit_billed_stays,
     canAddPastBookings: !!lodge.can_add_past_bookings,
     // dbo.lodge_settings switches; the defaults match a lodge with no row.

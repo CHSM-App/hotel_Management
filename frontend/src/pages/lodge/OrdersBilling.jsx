@@ -85,7 +85,7 @@ export default function OrdersBilling({ lodge, permissions = [], initialView = n
   }
 
   return (
-    <div>
+    <div className="orders-billing">
       <div className="subtabs">
         {tabs.map(([key, label]) => (
           <button key={key} type="button" className="subtabs__item" aria-current={tab === key ? 'page' : undefined} onClick={() => setWantedTab(key === home ? null : key)}>
@@ -103,7 +103,7 @@ export default function OrdersBilling({ lodge, permissions = [], initialView = n
               ))}
             </div>
           )}
-          {takeSide && tab === 'open' && (
+          {takeSide && (tab === 'open' || tab === 'floor') && (
             <button type="button" className="bar-btn bar-btn--primary" onClick={() => { setPlaced(null); setTakeTable(null); setTaking(takeSide); }}>+ Take order</button>
           )}
         </div>

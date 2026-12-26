@@ -9,6 +9,9 @@ export const Field = ({ label, children }) => (
   </label>
 );
 
+// Which side a dish on an order belongs to.
+export const SideTag = ({ bar }) => <span className={`src-tag src-tag--${bar ? 'bar' : 'rest'}`}>{bar ? 'Bar' : 'Restaurant'}</span>;
+
 export const Seg = ({ value, onChange, options }) => (
   <div className="bar-seg" role="group">
     {options.map(([key, label]) => (

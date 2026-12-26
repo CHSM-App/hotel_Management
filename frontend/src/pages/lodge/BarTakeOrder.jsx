@@ -335,7 +335,6 @@ export default function BarTakeOrder({ lodge = null, permissions = [], initialSi
         <section className="bar-tk__menu" aria-label="Menu">
           <div className="bar-tk__bar">
             <button type="button" className="bar-btn bar-tk__back" onClick={onBack} aria-label={initialTable ? 'Back to tables' : 'Back to open orders'}>{initialTable ? '← Tables' : '← Orders'}</button>
-            {(hasFood || canRest) && canBar && <Seg value={kind} onChange={switchKind} options={[['food', 'Food'], ['drinks', 'Drinks']]} />}
             <input className="bar-input bar-tk__search" type="search" placeholder={kind === 'food' ? 'Search dishes' : 'Search drinks or brands'} aria-label="Search" value={search} onChange={(e) => setSearch(e.target.value)} />
             {kind === 'food' && <Seg value={diet} onChange={setDiet} options={[['ALL', 'All'], ['VEG', 'Veg'], ['NON_VEG', 'Non-veg']]} />}
           </div>

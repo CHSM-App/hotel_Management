@@ -92,6 +92,12 @@ const PERMISSIONS = [
     capability: 'hasExpenses',
   },
   {
+    key: 'ledgers.manage',
+    label: 'Ledgers & accounts',
+    description: 'Open the double-entry ledgers, trial balance and profit & loss, and record vouchers.',
+    capability: 'hasLedgers',
+  },
+  {
     key: 'income.manage',
     label: 'Other Income',
     description: 'Log and review income outside room/food/function billing — interest, scrap sale, rent received, and the like.',

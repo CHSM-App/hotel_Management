@@ -3705,3 +3705,40 @@ label.order-card__item { padding: 3px 6px; }
 .orders-billing__host {
   display: contents;
 }
+
+/* One row: tabs on the left; view tools, side switch and the primary action on the right. */
+.orders-billing .subtabs { min-height: 47px; }
+.orders-billing .subtabs__item { padding-block: 10px; }
+
+/* The view switch and the sound button, at one quiet height. */
+.orders-billing .subtabs__tools .order-history__filters { gap: 2px; padding: 2px; background: var(--neu-sunken); border-radius: 10px; }
+.orders-billing .subtabs__tools .history-chip { min-height: 32px; border-radius: 8px; box-shadow: none; background: transparent; }
+.orders-billing .subtabs__tools .history-chip--icon { width: 36px; }
+.orders-billing .subtabs__tools .history-chip--on { background: var(--surface); border-color: var(--border); color: var(--brand-ink); }
+.orders-billing .subtabs__tools .history-chip:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
+
+/* Row actions: outlined, so only the next step is solid. */
+.orders-billing .history-sheet--queue .history-table__btn:not(.history-table__btn--primary):not(.history-table__btn--danger) {
+  background: var(--surface);
+  border-color: var(--border);
+  color: var(--brand-ink);
+}
+.orders-billing .history-sheet--queue .history-table__btn:not(.history-table__btn--primary):not(.history-table__btn--danger):hover:not(:disabled) {
+  background: var(--neu-sunken);
+  border-color: var(--brand);
+}
+.orders-billing .history-sheet--queue .history-table__btn { min-width: 38px; height: 32px; padding: 0 10px; }
+.orders-billing .history-sheet--queue .history-table__btn:hover:not(:disabled) { transform: none; box-shadow: none; }
+
+/* An empty hold tray over the queue is one line, not a panel. */
+.orders-billing .orders-panel .cancel-hold:not(.cancel-hold--waiting) { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; padding-block: 10px; }
+.orders-billing .orders-panel .cancel-hold:not(.cancel-hold--waiting) > * { margin: 0; }
+.orders-billing .orders-panel .cancel-hold:not(.cancel-hold--waiting) .cancel-hold__empty { border: 0; padding: 0; }
+.orders-billing .orders-panel .cancel-hold:not(.cancel-hold--waiting) .cancel-hold__list { display: none; }
+
+/* Narrow screens: the controls take their own line so Take order never scrolls out of reach. */
+@media (max-width: 800px) {
+  .orders-billing .subtabs { flex-wrap: wrap; }
+  .orders-billing .subtabs__tools { order: -1; flex-wrap: wrap; justify-content: flex-end; width: 100%; padding-left: 0; }
+}
+.src-tag--rest { background: #e3f4ea; color: #14532d; }

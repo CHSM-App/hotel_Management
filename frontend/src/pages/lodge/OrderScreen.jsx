@@ -2,18 +2,22 @@ import { useEffect, useMemo, useState } from 'react';
 import { apiGet, apiPost } from '../../lib/api';
 import PageLoader from '../../components/PageLoader';
 import { useToast } from '../../components/Toast';
-import { Seg } from './BarBits';
+import { Seg, SideTag } from './BarBits';
 import { barToken, errText } from './barFormat';
 import { formatPrice } from './priceFormat';
 import TableOrders from './TableOrders';
 import QuickAdd from './QuickAdd';
-import PayScreen from './PayScreen';
+import Billing from './Billing';
 import { custKey } from './floorData';
 import { matches, parseSearch } from './orderSearch';
 import './Bar.css';
 import './OrderScreen.css';
 
 const FAV_KEY = 'orderFavourites';
+// Chrome and Edge can style a select's list; elsewhere it stays plain text.
+const STYLED_SELECT = Boolean(window.CSS?.supports?.('appearance', 'base-select'));
+const WIDTH_KEY = 'orderPanelWidth';
+const WIDTH = { min: 300, usual: 370, max: 640 };
 const readFavs = () => {
   try {
     return JSON.parse(localStorage.getItem(FAV_KEY)) || {};
@@ -32,12 +36,13 @@ export default function OrderScreen({ lodge, permissions = [], initialSide = 're
   const canBar = Boolean(lodge?.hasBar) && can('bar.take');
   const canRest = Boolean(lodge?.servesFood) && can('orders.take');
   const [side, setSide] = useState((initialSide === 'restaurant' && canRest) || !canBar ? 'restaurant' : 'bar');
-  const restaurant = side === 'restaurant';
+  const restaurant = side === 'restaurant'; // whose order this is: its tables and its bill
+  // The menu being looked at is a separate choice: one order can take from both.
+  const [menuSide, setMenuSide] = useState(side);
 
   const [food, setFood] = useState(null);
   const [drinks, setDrinks] = useState(null);
   const [targets, setTargets] = useState({ tables: [], guests: [] });
-  const [openCustomers, setOpenCustomers] = useState({});
   const [source, setSource] = useState(initialTable ? 'TABLE' : 'COUNTER');
   const [targetId, setTargetId] = useState(initialTable ? String(initialTable) : '');
   const [customer, setCustomer] = useState('');
@@ -52,6 +57,13 @@ export default function OrderScreen({ lodge, permissions = [], initialSide = 're
   const [pay, setPay] = useState(null);
   const [menuRead, setMenuRead] = useState(0);
   const [favs] = useState(readFavs);
+  // How wide this device likes the order panel.
+  const [width, setWidth] = useState(() => Number(localStorage.getItem(WIDTH_KEY)) || WIDTH.usual);
+  const resize = (px) => {
+    const next = Math.round(Math.min(WIDTH.max, Math.max(WIDTH.min, px)));
+    setWidth(next);
+    localStorage.setItem(WIDTH_KEY, next);
+  };
 
   useEffect(() => {
     let live = true;
@@ -64,7 +76,6 @@ export default function OrderScreen({ lodge, permissions = [], initialSide = 're
 
   useEffect(() => {
     let live = true;
-    apiGet('/tables/customers', { token }).then((d) => live && setOpenCustomers(d.customers || {})).catch(() => {});
     const load = restaurant
       ? Promise.all([
           lodge?.foodTableService ? apiGet('/tables', { token }) : { tables: [] },
@@ -118,8 +129,9 @@ export default function OrderScreen({ lodge, permissions = [], initialSide = 're
             line: { key: `d${s.id}`, kind: 'DRINK', menuItemId: s.id, name: p.name, size: s.label, price: s.price, productId: p.id, ml: s.ml, stockMl: p.stockMl },
           })),
       }));
-    return restaurant ? [...dishes, ...bottles] : [...bottles, ...dishes];
-  }, [food, drinks, restaurant]);
+    // Each menu shows its own things only.
+    return menuSide === 'restaurant' ? dishes : bottles;
+  }, [food, drinks, menuSide]);
 
   const groups = useMemo(() => [['fav', 'Favourites'], ...new Map(catalogue.map((i) => [i.group, i.groupName]))], [catalogue]);
 
@@ -127,16 +139,12 @@ export default function OrderScreen({ lodge, permissions = [], initialSide = 're
   const typed = words.join(' ');
   const shown = useMemo(() => {
     const want = typed.split(' ').filter(Boolean);
-    if (want.length) {
-      return catalogue
-        .map((i) => ({ ...i, sizes: i.sizes.filter((s) => matches(want, `${i.name} ${i.extra || ''} ${s.label}`)) }))
-        .filter((i) => i.sizes.length)
-        .sort((a, b) => Number(!a.name.toLowerCase().startsWith(want[0])) - Number(!b.name.toLowerCase().startsWith(want[0])));
-    }
-    if (tab !== 'fav') return catalogue.filter((i) => i.group === tab);
-    // Favourites: what this device orders most, topped up from the start of the menu.
-    return [...catalogue].sort((a, b) => (favs[b.key] || 0) - (favs[a.key] || 0)).slice(0, 12);
-  }, [catalogue, typed, tab, favs]);
+    if (!want.length) return [];
+    return catalogue
+      .map((i) => ({ ...i, sizes: i.sizes.filter((s) => matches(want, `${i.name} ${i.extra || ''} ${s.label}`)) }))
+      .filter((i) => i.sizes.length)
+      .sort((a, b) => Number(!a.name.toLowerCase().startsWith(want[0])) - Number(!b.name.toLowerCase().startsWith(want[0])));
+  }, [catalogue, typed]);
 
   // Drinks of every size pour from the same bottles.
   const most = (line) => {
@@ -155,25 +163,6 @@ export default function OrderScreen({ lodge, permissions = [], initialSide = 're
   const qtyOf = (key) => cart.find((l) => l.key === key)?.qty || 0;
   const add = (line, n = 1) => setQty(line, qtyOf(line.key) + n);
 
-  // The last round again, as far as it is still on the menu.
-  const repeat = () => {
-    const last = [...sent].sort((a, b) => new Date(b.placed) - new Date(a.placed))[0];
-    const all = catalogue.flatMap((i) => i.sizes);
-    const found = (last?.lines || [])
-      .map((l) => ({
-        qty: l.quantity,
-        size: all.find((s) =>
-          l.menuItemId != null
-            ? s.line.itemId === l.menuItemId && (s.line.portionId ?? null) === (l.portionId ?? null)
-            : s.line.name === l.name && s.line.size === (l.size || '')
-        ),
-      }))
-      .filter((r) => r.size && r.size.left !== 0);
-    if (!found.length) return toast.show('Nothing from the last round is on the menu now.', 'error');
-    for (const r of found) add(r.size.line, r.qty);
-    return undefined;
-  };
-
   const table = targets.tables.find((t) => String(t.id) === String(targetId));
   const guest = source === 'ROOM' ? targets.guests.find((g) => String(g.bookingId) === String(targetId)) : null;
   const where =
@@ -182,8 +171,10 @@ export default function OrderScreen({ lodge, permissions = [], initialSide = 're
   const newTotal = cart.reduce((s, l) => s + l.price * l.qty, 0);
   const sentTotal = source === 'TABLE' ? sent.reduce((s, o) => s + o.subtotal, 0) : 0;
   const canBill = can(restaurant ? 'billing.manage' : 'bar.bill');
-  // Each customer at a table pays separately.
-  const customers = source === 'TABLE' ? [...new Map(sent.map((o) => [custKey(o.customerTag), o.customerTag])).entries()] : [];
+  // A table runs one order: more dishes join the same bill. (An older order under a
+  // customer's name keeps its key until it is billed.)
+  const onTable = source === 'TABLE' && sent.length > 0;
+  const tableKey = onTable ? custKey(sent[0].customerTag) : '';
 
   const send = async (billNow = false) => {
     if (busy || !cart.length) return;
@@ -200,13 +191,13 @@ export default function OrderScreen({ lodge, permissions = [], initialSide = 're
       tableId: source === 'TABLE' ? Number(targetId) : null,
       roomId: guest?.roomId ?? null,
       bookingId: guest?.bookingId ?? null,
-      customerTag: source === 'TABLE' ? customer.trim() || null : null,
+      customerTag: null,
       isParcel: source === 'PARCEL',
     };
     let res;
     try {
       res = restaurant
-        ? await apiPost('/orders', { ...base, guestName: walkIn ? customer : '', guestPhone: walkIn ? mobile : '', note: note.trim(), items: foodLines, drinkItems: drinkLines }, { token })
+        ? await apiPost('/orders', { ...base, guestName: source === 'ROOM' ? '' : customer, guestPhone: source === 'ROOM' ? '' : mobile, note: note.trim(), items: foodLines, drinkItems: drinkLines }, { token })
         : await apiPost(
             '/bar/orders',
             { ...base, source: source === 'PARCEL' ? 'COUNTER' : source, guestName: guest ? guest.guestName : customer || null, guestPhone: guest ? guest.guestPhone : mobile || null, items: drinkLines, foodItems: foodLines },
@@ -230,15 +221,14 @@ export default function OrderScreen({ lodge, permissions = [], initialSide = 're
     const kot = {
       title: 'KOT',
       where: `${restaurant ? 'Restaurant' : 'Bar'} - ${where}`,
-      guest: customer || null,
+      guest: customer || guest?.guestName || null,
       note: restaurant ? note.trim() || null : null,
       items: cart.map((l) => ({ name: `${l.name}${l.size ? ` ${l.size}` : ''}`, qty: l.qty })),
     };
     const placed = { id: res.id, orderNumber: res.orderNumber, side, kot, billNow: null };
-    const tag = custKey(customer);
     if (!billNow) return void onPlaced(placed);
     if (!restaurant) {
-      const pickKey = source === 'TABLE' ? `T${targetId}~${encodeURIComponent(tag)}` : source === 'ROOM' ? `R${guest.roomId}` : `C${res.id}`;
+      const pickKey = source === 'TABLE' ? `T${targetId}~` : source === 'ROOM' ? `R${guest.roomId}` : `C${res.id}`;
       return void onPlaced({ ...res, ...placed, billNow: { side: 'bar', pickKey } });
     }
     // The order is in. If it cannot be marked for billing, it is still billed from Bills.
@@ -251,7 +241,7 @@ export default function OrderScreen({ lodge, permissions = [], initialSide = 're
     setCart([]);
     setBusy(false);
     setPay({
-      tab: source === 'TABLE' ? `table-${targetId}~${encodeURIComponent(tag)}` : source === 'ROOM' ? `room-booking-${guest.bookingId}` : `counter-${res.id}`,
+      tab: source === 'TABLE' ? `table-${targetId}~` : source === 'ROOM' ? `room-booking-${guest.bookingId}` : `counter-${res.id}`,
       label: source === 'TABLE' && customer.trim() ? `${where} · ${customer.trim()}` : walkIn ? `${where} · #${res.orderNumber}` : where,
       placed,
     });
@@ -268,10 +258,140 @@ export default function OrderScreen({ lodge, permissions = [], initialSide = 're
     setSearch('');
   };
 
+  const pickTarget = (id) => {
+    setTargetId(id);
+    setSent([]);
+    setCustomer('');
+    setError('');
+  };
+
+  // Guests change tables: their order goes with them. Dishes not yet sent stay in the
+  // order being typed.
+  const moveTo = async (to) => {
+    setBusy(true);
+    setError('');
+    const body = { toTableId: Number(to.id) };
+    const moved = `Order moved to table ${to.label}.`;
+    try {
+      await apiPost(`/tables/${targetId}/move-orders`, body, { token });
+      pickTarget(to.id);
+      toast.show(moved, 'success');
+    } catch (e) {
+      setError(errText(e, 'Could not move the order.'));
+    }
+    setBusy(false);
+  };
+  const choices =
+    source === 'TABLE'
+      ? targets.tables.map((t) => ({ id: String(t.id), label: t.label, note: t.seats ? `${t.seats} seats` : '' }))
+      : (targets.guests ?? []).map((g) => ({ id: String(g.bookingId), label: g.roomNumber, note: g.guestName || '' }));
+
+  // Restaurant and bar have their own tables, so the table is picked again; a room is the
+  // same guest either way. What is already typed stays.
+  const changeSide = (next) => {
+    const room = source === 'ROOM' && (next === 'bar' || lodge?.foodRoomService);
+    const table = source === 'TABLE' && (next === 'bar' || lodge?.foodTableService);
+    setSide(next);
+    if (room) return;
+    if (!table) setSource(source === 'PARCEL' ? 'PARCEL' : 'COUNTER');
+    setTargets({ tables: [], guests: [] });
+    pickTarget('');
+  };
+
+  // Picking another table while this one has an order asks whether the customer is moving
+  // there. Cancel just opens the other table, to take its order.
+  const chooseTable = (id) => {
+    const to = choices.find((o) => o.id === id);
+    const ask = source === 'TABLE' && to && sent.length > 0;
+    if (ask && window.confirm(`Move the customer and their order from table ${table?.label} to table ${to.label}?\n\nOK: move them.\nCancel: only open table ${to.label}.`)) moveTo(to);
+    else pickTarget(id);
+  };
+
   // Bill what has already been sent.
-  const billSent = (key, tag) => {
-    if (!restaurant) return onBarBill(`T${targetId}~${encodeURIComponent(key)}`);
-    return setPay({ tab: `table-${targetId}~${encodeURIComponent(key)}`, label: tag ? `${where} · ${tag}` : where });
+  const billSent = () => {
+    if (!restaurant) return onBarBill(`T${targetId}~${encodeURIComponent(tableKey)}`);
+    return setPay({ tab: `table-${targetId}~${encodeURIComponent(tableKey)}`, label: where });
+  };
+
+  // The whole menu as one list, section after section. Favourites (what this device
+  // orders most) lead it once there are any.
+  const sections = words.length
+    ? [{ key: 'found', items: shown }]
+    : groups
+        .map(([key, label]) => ({
+          key,
+          label,
+          items: key === 'fav' ? catalogue.filter((i) => favs[i.key]).sort((a, b) => favs[b.key] - favs[a.key]).slice(0, 8) : catalogue.filter((i) => i.group === key),
+        }))
+        .filter((s) => s.items.length);
+  const at = sections.some((s) => s.key === tab) ? tab : sections[0]?.key;
+  const jump = (key) => {
+    const card = document.getElementById(`pos-sec-${key}`);
+    card.open = true;
+    document.getElementById('pos-list').scrollTop = card.offsetTop;
+    setTab(key);
+  };
+
+  const veg = (item) => item.veg != null && <i className={`bar-veg bar-veg--${item.veg ? 'veg' : 'non'}`} role="img" aria-label={item.veg ? 'Veg' : 'Non-veg'} />;
+
+  // One size, with its own stepper.
+  const sizeRow = (item, s, title) => {
+    const n = qtyOf(s.line.key);
+    const name = `${item.name}${s.label ? ` · ${s.label}` : ''}`;
+    const full = s.left === 0 || n >= most(s.line);
+    return (
+      <div key={s.line.key} className={`pos__row${n ? ' pos__row--on' : ''}`}>
+        <button type="button" className="pos__row-name" disabled={full} onClick={() => add(s.line)}>
+          {title == null && veg(item)}
+          <span>
+            {title ?? name}
+            {(item.stock || s.left != null) && <small>{s.left === 0 ? 'Sold out' : s.left != null ? `${s.left} left` : item.stock}</small>}
+          </span>
+        </button>
+        <b className="pos__row-price">{formatPrice(s.price)}</b>
+        <span className="pos__qty">
+          <button type="button" disabled={!n} onClick={() => setQty(s.line, n - 1)} aria-label={`Fewer ${name}`}>−</button>
+          <b>{n || '–'}</b>
+          <button type="button" disabled={full} onClick={() => add(s.line)} aria-label={`Add ${name}`}>+</button>
+        </span>
+      </div>
+    );
+  };
+
+  // An item with several sizes is one row; the size is picked in a dropdown under it. It is a
+  // native popover, so Escape and a tap outside close it. `at` keeps ids apart between lists.
+  const row = (item, at) => {
+    if (item.sizes.length === 1) return sizeRow(item, item.sizes[0]);
+    const n = item.sizes.reduce((a, s) => a + qtyOf(s.line.key), 0);
+    const drop = `sizes-${at}-${item.key}`;
+    return (
+      <div key={item.key} className={`pos__row${n ? ' pos__row--on' : ''}`}>
+        <button type="button" className="pos__row-name" popoverTarget={drop}>
+          {veg(item)}
+          <span>{item.name}<small>{item.sizes.length} sizes</small></span>
+        </button>
+        <b className="pos__row-price">{formatPrice(Math.min(...item.sizes.map((s) => s.price)))}+</b>
+        <button type="button" className="pos__pick" popoverTarget={drop} aria-label={`Choose size of ${item.name}`}>
+          {n ? `${n} added` : 'Select'} ▾
+        </button>
+        <div id={drop} popover="auto" className="pos__drop" aria-label={`Sizes of ${item.name}`}>
+          <div className="pos__rows">{item.sizes.map((s) => sizeRow(item, s, s.label))}</div>
+        </div>
+      </div>
+    );
+  };
+  const card = ({ key, label, items }) => {
+    const added = items.reduce((a, i) => a + i.sizes.reduce((b, s) => b + qtyOf(s.line.key), 0), 0);
+    return (
+      <details key={key} id={`pos-sec-${key}`} className="pos__cat" open={key === sections[0].key} onToggle={(e) => e.currentTarget.open && setTab(key)}>
+        <summary>
+          {label}
+          <small>{items.length} {items.length === 1 ? 'item' : 'items'}</small>
+          {added > 0 && <em>{added} added</em>}
+        </summary>
+        <div className="pos__rows">{items.map((i) => row(i, key))}</div>
+      </details>
+    );
   };
 
   if ((lodge?.servesFood && !food) || (canBar && !drinks)) return error ? <p className="bar-note bar-note--error" role="alert">{error}</p> : <PageLoader label="Loading the menu" />;
@@ -285,98 +405,132 @@ export default function OrderScreen({ lodge, permissions = [], initialSide = 're
 
   return (
     <div className="pos">
-      <header className="pos__top">
-        <button type="button" className="bar-btn pos__back" onClick={onBack}>← {initialTable ? 'Tables' : 'Orders'}</button>
-        <h2>{where}</h2>
-        {!initialTable && (
-          <>
-            {canBar && canRest && <Seg value={side} onChange={(v) => { setSide(v); setSource('COUNTER'); setTargetId(''); setSent([]); setTab('fav'); }} options={[['restaurant', 'Restaurant'], ['bar', 'Bar']]} />}
-            <Seg value={source} onChange={(v) => { setSource(v); setTargetId(''); setSent([]); }} options={sources} />
-            {(source === 'TABLE' || source === 'ROOM') && (
-              <select value={targetId} onChange={(e) => { setTargetId(e.target.value); setSent([]); }} aria-label={source === 'TABLE' ? 'Table' : 'Room'}>
-                <option value="">Choose…</option>
-                {source === 'TABLE'
-                  ? targets.tables.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)
-                  : targets.guests.map((g) => <option key={g.bookingId} value={g.bookingId}>{g.roomNumber}{g.guestName ? ` · ${g.guestName}` : ''}</option>)}
-              </select>
-            )}
-          </>
-        )}
-        {source === 'TABLE' && sent.length > 0 && <button type="button" className="bar-btn pos__repeat" onClick={repeat}>↻ Repeat last round</button>}
-      </header>
       {error && <p className="bar-note bar-note--error" role="alert">{error}</p>}
 
-      <div className="pos__body">
+      <div className="pos__body" style={{ '--order-w': `${width}px` }}>
         <section className="pos__menu" aria-label="Menu">
-          <input className="pos__search" value={search} onChange={(e) => setSearch(e.target.value)} onKeyDown={onSearchKey}
-            placeholder="Type a name: paneer*2, pt, whisky 60, then Enter" aria-label="Search and add" />
+          <header className="pos__bar">
+            <button type="button" className="pos__back" onClick={onBack} aria-label={`Back to ${initialTable ? 'tables' : 'orders'}`}>←</button>
+            {canBar && canRest && (
+              <Seg value={menuSide} onChange={(v) => { setMenuSide(v); setTab('fav'); setSearch(''); }} options={[['restaurant', 'Restaurant'], ['bar', 'Bar']]} />
+            )}
+            <input className="pos__search" value={search} onChange={(e) => setSearch(e.target.value)} onKeyDown={onSearchKey}
+              placeholder="Search dish, e.g. paneer*2" aria-label="Search and add" />
+          </header>
           {!words.length && (
-            <div className="pos__tabs" role="group" aria-label="Sections">
-              {groups.map(([key, label]) => (
-                <button key={key} type="button" aria-pressed={tab === key} onClick={() => setTab(key)}>{label}</button>
+            <div className="pos__tabs" role="group" aria-label="Sections" onWheel={(e) => { e.currentTarget.scrollLeft += e.deltaY; }}>
+              {sections.map(({ key, label }) => (
+                <button key={key} type="button" aria-pressed={at === key} onClick={() => jump(key)}>{label}</button>
               ))}
             </div>
           )}
-          {!shown.length && <p className="pos__none">Nothing matches.</p>}
-          <div className="pos__grid">
-            {shown.map((item, n) => {
-              const inCart = item.sizes.reduce((a, s) => a + qtyOf(s.line.key), 0);
-              const single = item.sizes.length === 1 ? item.sizes[0] : null;
-              const head = (
-                <>
-                  <span className="pos__name">
-                    {item.veg != null && <i className={`bar-veg bar-veg--${item.veg ? 'veg' : 'non'}`} role="img" aria-label={item.veg ? 'Veg' : 'Non-veg'} />}
-                    {item.name}
-                  </span>
-                  {item.stock && <small className="pos__stock">{item.stock}</small>}
-                </>
-              );
-              return (
-                <div key={item.key} className={`pos__tile${words.length && n === 0 ? ' pos__tile--first' : ''}${inCart ? ' pos__tile--on' : ''}`}>
-                  {inCart > 0 && <em className="pos__count">{inCart}</em>}
-                  {single ? (
-                    <button type="button" className="pos__tap" disabled={single.left === 0} onClick={() => add(single.line)}>
-                      {head}
-                      <span className="pos__price">
-                        {formatPrice(single.price)}{single.label ? ` · ${single.label}` : ''}
-                        {single.left != null && <small>{single.left ? `${single.left} left` : 'Sold out'}</small>}
-                      </span>
-                    </button>
-                  ) : (
-                    <>
-                      <div className="pos__head">{head}</div>
-                      <div className="pos__sizes">
-                        {item.sizes.map((s) => (
-                          <button key={s.line.key} type="button" disabled={s.left === 0} onClick={() => add(s.line)} aria-label={`Add ${item.name} ${s.label}`}>
-                            <b>{s.label}</b>
-                            <span>{formatPrice(s.price)}</span>
-                          </button>
-                        ))}
-                      </div>
-                    </>
-                  )}
-                </div>
-              );
-            })}
+          {words.length > 0 && !shown.length && <p className="pos__none">Nothing matches.</p>}
+          <div className="pos__list" id="pos-list">
+            {words.length > 0 && <div className="pos__rows">{shown.map((i) => row(i, 'found'))}</div>}
+            {!words.length && sections.map(card)}
           </div>
         </section>
 
         <aside className="pos__order" id="pos-order" aria-label="Order">
+          <div
+            className="pos__grip"
+            role="separator"
+            tabIndex={0}
+            aria-orientation="vertical"
+            aria-label="Order panel width"
+            aria-valuenow={width}
+            aria-valuemin={WIDTH.min}
+            aria-valuemax={WIDTH.max}
+            title="Drag to resize. Double-click to reset."
+            onPointerDown={(e) => {
+              e.preventDefault();
+              e.currentTarget.setPointerCapture(e.pointerId);
+            }}
+            onPointerMove={(e) => {
+              if (e.currentTarget.hasPointerCapture(e.pointerId)) resize(e.currentTarget.parentElement.getBoundingClientRect().right - e.clientX);
+            }}
+            onDoubleClick={() => resize(WIDTH.usual)}
+            onKeyDown={(e) => {
+              const step = { ArrowLeft: 20, ArrowRight: -20 }[e.key];
+              if (!step) return;
+              e.preventDefault();
+              resize(width + step);
+            }}
+          />
+          <header className="pos__for">
+            {canBar && canRest ? (
+              <select className="pos__tag" aria-label="Order is for" value={side} onChange={(e) => changeSide(e.target.value)}>
+                <option value="restaurant">Restaurant</option>
+                <option value="bar">Bar</option>
+              </select>
+            ) : (
+              <SideTag bar={!restaurant} />
+            )}
+            <h2>{where}</h2>
+            {guest?.guestName && <span>{guest.guestName}</span>}
+          </header>
+          <div className="pos__dest">
+            <label className="pos__field">
+              <span>Order type</span>
+              <select value={source} onChange={(e) => { setSource(e.target.value); pickTarget(''); }}>
+                {sources.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </select>
+            </label>
+            {(source === 'TABLE' || source === 'ROOM') && (
+              <label className={`pos__field${targetId ? '' : ' pos__field--ask'}`}>
+                <span>{source === 'TABLE' ? 'Table' : 'Room'}</span>
+                <select value={targetId} onChange={(e) => chooseTable(e.target.value)}>
+                  <option value="">{choices.length ? 'Choose…' : source === 'TABLE' ? 'No tables yet' : 'No guests'}</option>
+                  {choices.map((o) => {
+                    const name = source === 'ROOM' ? o.note : '';
+                    // Styled, the name is a second column drawn from data-note, and the
+                    // closed box shows just the number.
+                    return (
+                      <option key={o.id} value={o.id} data-num={o.label} data-note={(STYLED_SELECT && name) || undefined}>
+                        {name && !STYLED_SELECT ? `${o.label}\u2003\u2003${name}` : o.label}
+                      </option>
+                    );
+                  })}
+                </select>
+              </label>
+            )}
+          </div>
           <div className="pos__scroll">
+            {/* A room's guest is on the booking already, so their details are filled in. */}
+            <details className="pos__more" open>
+              <summary>Customer{restaurant ? ' and kitchen note' : ''}</summary>
+              <div>
+                <label>Name<input value={source === 'ROOM' ? guest?.guestName ?? '' : customer} readOnly={source === 'ROOM'} maxLength={60} onChange={(e) => setCustomer(e.target.value)} /></label>
+                <label>Mobile<input type="tel" inputMode="numeric" maxLength={14} value={source === 'ROOM' ? guest?.guestPhone ?? '' : phone} readOnly={source === 'ROOM'} onChange={(e) => setPhone(e.target.value)} /></label>
+                {restaurant && <label className="pos__more-note">Kitchen note<input value={note} maxLength={300} placeholder="e.g. less spicy" onChange={(e) => setNote(e.target.value)} /></label>}
+              </div>
+            </details>
             {source === 'TABLE' && targetId && (
               <TableOrders key={`${side}-${targetId}`} lodge={lodge} permissions={permissions} isBar={!restaurant} tableId={targetId} label={table?.label ?? ''} hideBill onOrders={setSent} />
             )}
-            <h3 className="pos__label">New{count > 0 ? ` · ${count}` : ''}</h3>
-            {!cart.length && <p className="pos__none">Tap a dish, or type its name below.</p>}
+            {cart.length > 0 && <h3 className="pos__label">New · {count}</h3>}
             {cart.map((l) => (
               <div className="pos__line" key={l.key}>
                 <span className="pos__line-name">
-                  <b>{l.name}</b>
-                  <small>{l.size ? `${l.size} · ` : ''}{formatPrice(l.price)}</small>
+                  <b>{l.name}{l.size ? ` · ${l.size}` : ''}</b>
                 </span>
                 <span className="pos__step">
                   <button type="button" onClick={() => setQty(l, l.qty - 1)} aria-label={`Fewer ${l.name}`}>−</button>
-                  <b>{l.qty}</b>
+                  <input
+                    key={l.qty}
+                    defaultValue={l.qty}
+                    inputMode="numeric"
+                    maxLength={3}
+                    aria-label={`Quantity of ${l.name}${l.size ? ` ${l.size}` : ''}`}
+                    onFocus={(e) => e.target.select()}
+                    onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+                    onBlur={(e) => {
+                      // Empty or 0 is left as it was: − removes a line.
+                      const n = parseInt(e.target.value, 10);
+                      e.target.value = l.qty;
+                      if (n >= 1) setQty(l, n);
+                    }}
+                  />
                   <button type="button" onClick={() => setQty(l, l.qty + 1)} aria-label={`More ${l.name}`}>+</button>
                 </span>
                 <b className="pos__amount">{formatPrice(l.price * l.qty)}</b>
@@ -390,17 +544,6 @@ export default function OrderScreen({ lodge, permissions = [], initialSide = 're
               lines={cart.length + sent.reduce((n, o) => n + o.lines.length, 0)}
               onEmptyEnter={() => send()}
             />
-            <details className="pos__more">
-              <summary>Customer{restaurant ? ' and kitchen note' : ''}</summary>
-              <label>{source === 'TABLE' ? 'Who at the table (billed separately)' : 'Name'}
-                <input value={customer} maxLength={60} list="pos-customers" onChange={(e) => setCustomer(e.target.value)} />
-              </label>
-              <datalist id="pos-customers">{(openCustomers[targetId] || []).map((c) => <option key={c} value={c} />)}</datalist>
-              {(source === 'COUNTER' || source === 'PARCEL') && (
-                <label>Mobile<input type="tel" inputMode="numeric" maxLength={14} value={phone} onChange={(e) => setPhone(e.target.value)} /></label>
-              )}
-              {restaurant && <label>Kitchen note<input value={note} maxLength={300} placeholder="e.g. less spicy" onChange={(e) => setNote(e.target.value)} /></label>}
-            </details>
           </div>
 
           <footer className="pos__foot">
@@ -412,10 +555,8 @@ export default function OrderScreen({ lodge, permissions = [], initialSide = 're
               <button type="button" className="pos__send" disabled={!cart.length || busy} onClick={() => send()}>{busy ? 'Sending…' : `Send${count ? ` · ${count}` : ''}`}</button>
               {canBill && cart.length > 0 && <button type="button" className="pos__bill" disabled={busy} onClick={() => send(true)}>Send &amp; bill</button>}
               {canBill && !cart.length &&
-                (customers.length ? (
-                  customers.map(([key, tag]) => (
-                    <button key={key} type="button" className="pos__bill" onClick={() => billSent(key, tag)}>Bill{customers.length > 1 ? ` ${tag || 'table'}` : ''}</button>
-                  ))
+                (onTable ? (
+                  <button type="button" className="pos__bill" onClick={billSent}>Bill</button>
                 ) : (
                   <button type="button" className="pos__bill" disabled>Bill</button>
                 ))}
@@ -431,11 +572,12 @@ export default function OrderScreen({ lodge, permissions = [], initialSide = 're
         </button>
       )}
 
+      {/* The same Issue Bill window as everywhere else. */}
       {pay && (
-        <PayScreen
+        <Billing
           lodge={lodge}
-          tab={pay.tab}
-          label={pay.label}
+          billNowTab={pay}
+          modalOnly
           onClose={() => {
             setPay(null);
             // Sent from here just before billing: tell the host, which goes back to the tables.

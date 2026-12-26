@@ -3181,6 +3181,12 @@ BEGIN
     WHERE permissions LIKE '%"housekeeping.manage"%' AND permissions NOT LIKE '%"laundry.manage"%';
 END
 
+-- Ledgers & accounts add-on (migration 207): its own property flag, off by default.
+IF COL_LENGTH('dbo.lodges', 'has_ledgers') IS NULL
+BEGIN
+    EXEC('ALTER TABLE dbo.lodges ADD has_ledgers BIT NOT NULL CONSTRAINT df_lodges_has_ledgers DEFAULT 0');
+END
+
 -- Migration 129: Laundry is a deliberate add per property now, not handed to
 -- Housekeeping by default. Only the shared default (lodge_id IS NULL) is
 -- touched — a lodge with its own saved Housekeeping permissions is untouched.
@@ -4637,4 +4643,22 @@ GO
 
 IF COL_LENGTH('dbo.dining_tables', 'pos_x') IS NULL
     EXEC('ALTER TABLE dbo.dining_tables ADD pos_x INT NULL, pos_y INT NULL');
+GO
+
+-- 206_ledger_docs.sql
+--
+-- "Ledgers & accounts": a standalone double-entry voucher book. Only the raw
+-- vouchers (kind 'voucher') and the cash/bank setup (kind 'config') are stored,
+-- as JSON; every ledger is recomputed from them in the browser.
+-- schema.sql carries the same change.
+
+IF OBJECT_ID('dbo.ledger_docs', 'U') IS NULL
+CREATE TABLE dbo.ledger_docs (
+    lodge_id   BIGINT NOT NULL REFERENCES dbo.lodges(id),
+    kind       NVARCHAR(10) NOT NULL,
+    doc_id     NVARCHAR(40) NOT NULL,
+    data       NVARCHAR(MAX) NOT NULL,
+    updated_at DATETIMEOFFSET NOT NULL DEFAULT SYSDATETIMEOFFSET(),
+    CONSTRAINT pk_ledger_docs PRIMARY KEY (lodge_id, kind, doc_id)
+);
 GO

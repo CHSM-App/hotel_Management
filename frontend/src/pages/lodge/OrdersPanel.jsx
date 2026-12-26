@@ -254,36 +254,16 @@ function billedLabel(order) {
 // The tab key for billing one customer's share of a table.
 const customerTabKey = (o) => `table-${o.tableId}~${encodeURIComponent(String(o.customerTag ?? '').replace(/\s+/g, ' ').trim().toLowerCase())}`;
 
-// Who the food is for: the name (and number) typed at the counter, or the guest
-// staying in the room. A table order has neither until someone adds one.
+// Who the food is for: the name (and number) typed at the counter or table, or the guest
+// staying in the room.
 function Customer({ order }) {
-  // A table order is for one customer among several at the table; it can be moved to another
-  // (or renamed) until it is billed. The list refreshes itself shortly after.
-  const [moved, setMoved] = useState(undefined);
-  const tag = moved !== undefined ? moved : order.customerTag;
-  const name = order.guestName || tag;
-  const canMove = order.source === 'TABLE' && !order.billed && order.status !== 'CANCELLED';
-  const move = async () => {
-    const next = window.prompt(`Customer for order #${order.orderNumber} (leave blank for the table's shared bill)`, tag || '');
-    if (next === null) return;
-    try {
-      const res = await apiPatch(`/orders/${order.id}/customer`, { customerTag: next.trim() || null }, { token: getSession()?.token });
-      setMoved(res.order?.customerTag ?? null);
-    } catch (err) {
-      window.alert(err instanceof ApiError ? err.message : 'Could not move the order.');
-    }
-  };
-  if (!name && !order.guestPhone && !canMove) return null;
+  const name = order.guestName || order.customerTag;
+  if (!name && !order.guestPhone) return null;
   return (
     <span className="order-customer">
       {name}
       {name && order.guestPhone ? ' · ' : ''}
       {order.guestPhone}
-      {canMove && (
-        <button type="button" className="btn-link" style={{ marginLeft: 6 }} onClick={move} title="Move this order to another customer at the table">
-          {name ? 'Change' : 'Assign customer'}
-        </button>
-      )}
     </span>
   );
 }

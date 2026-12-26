@@ -67,6 +67,7 @@ async function createLodgeWithOwner(input) {
       .input('hasOtherServices', sql.Bit, input.hasOtherServices)
       .input('hasHousekeeping', sql.Bit, input.hasHousekeeping)
       .input('hasLaundry', sql.Bit, input.hasLaundry)
+      .input('hasLedgers', sql.Bit, input.hasLedgers)
       .input('hasBar', sql.Bit, input.hasBar)
       .query(`
         INSERT INTO dbo.lodges
@@ -74,14 +75,14 @@ async function createLodgeWithOwner(input) {
            latitude, longitude, checkin_mode,
            is_gst_registered, gstin, is_specified_premises,
            has_rooms, serves_food, food_room_service, food_table_service, has_events,
-           has_assets, has_expenses, has_other_services, has_housekeeping, has_laundry, has_bar)
+           has_assets, has_expenses, has_other_services, has_housekeeping, has_laundry, has_bar, has_ledgers)
         OUTPUT inserted.id
         VALUES
           (@name, @slug, @bookingCode, @phone, @whatsappNumber, @address, @nameMr, @addressMr, @city, @state,
            @latitude, @longitude, @checkinMode,
            @isGstRegistered, @gstin, @isSpecifiedPremises,
            @hasRooms, @servesFood, @foodRoomService, @foodTableService, @hasEvents,
-           @hasAssets, @hasExpenses, @hasOtherServices, @hasHousekeeping, @hasLaundry, @hasBar)
+           @hasAssets, @hasExpenses, @hasOtherServices, @hasHousekeeping, @hasLaundry, @hasBar, @hasLedgers)
       `);
 
     const lodgeId = lodgeResult.recordset[0].id;
@@ -138,7 +139,7 @@ async function listLodges() {
       l.checkin_mode, l.is_gst_registered, l.gstin,
       l.is_specified_premises, l.is_active, l.created_at,
       l.has_rooms, l.serves_food, l.food_room_service, l.food_table_service, l.has_events,
-      l.has_assets, l.has_expenses, l.has_other_services, l.has_housekeeping, l.has_laundry, l.has_bar,
+      l.has_assets, l.has_expenses, l.has_other_services, l.has_housekeeping, l.has_laundry, l.has_bar, l.has_ledgers,
       l.can_edit_billed_stays, l.can_add_past_bookings,
       l.logo_path, l.show_logo_on_receipt,
       u.name AS owner_name, u.phone AS owner_phone, u.email AS owner_email,
@@ -180,7 +181,7 @@ async function getLodgeDetail(id) {
       latitude, longitude,
       checkin_mode, is_gst_registered, gstin, is_specified_premises,
       has_rooms, serves_food, food_room_service, food_table_service, has_events,
-      has_assets, has_expenses, has_other_services, has_housekeeping, has_laundry, has_bar,
+      has_assets, has_expenses, has_other_services, has_housekeeping, has_laundry, has_bar, has_ledgers,
       can_edit_billed_stays, can_add_past_bookings,
       check_out_time, check_in_time, early_arrival_from, late_grace_minutes,
       logo_path, show_logo_on_receipt, hero_image_path,
@@ -321,6 +322,7 @@ async function updateLodge(id, input) {
     has_housekeeping: flag('hasHousekeeping', 'has_housekeeping'),
     has_laundry: flag('hasLaundry', 'has_laundry'),
     has_bar: flag('hasBar', 'has_bar'),
+    has_ledgers: flag('hasLedgers', 'has_ledgers'),
     can_edit_billed_stays: flag('canEditBilledStays', 'can_edit_billed_stays'),
     can_add_past_bookings: flag('canAddPastBookings', 'can_add_past_bookings'),
     is_active: flag('isActive', 'is_active'),
@@ -408,6 +410,7 @@ async function updateLodge(id, input) {
     .input('hasOtherServices', sql.Bit, next.has_other_services)
     .input('hasHousekeeping', sql.Bit, next.has_housekeeping)
     .input('hasLaundry', sql.Bit, next.has_laundry)
+    .input('hasLedgers', sql.Bit, next.has_ledgers)
     .input('hasBar', sql.Bit, next.has_bar)
     .input('canEditBilledStays', sql.Bit, next.can_edit_billed_stays)
     .input('canAddPastBookings', sql.Bit, next.can_add_past_bookings)
@@ -423,7 +426,7 @@ async function updateLodge(id, input) {
           has_rooms = @hasRooms, serves_food = @servesFood, food_room_service = @foodRoomService,
           food_table_service = @foodTableService, has_events = @hasEvents,
           has_assets = @hasAssets, has_expenses = @hasExpenses, has_other_services = @hasOtherServices,
-          has_housekeeping = @hasHousekeeping, has_laundry = @hasLaundry, has_bar = @hasBar, can_edit_billed_stays = @canEditBilledStays, can_add_past_bookings = @canAddPastBookings, is_active = @isActive,
+          has_housekeeping = @hasHousekeeping, has_laundry = @hasLaundry, has_bar = @hasBar, has_ledgers = @hasLedgers, can_edit_billed_stays = @canEditBilledStays, can_add_past_bookings = @canAddPastBookings, is_active = @isActive,
           show_logo_on_receipt = @showLogoOnReceipt
       WHERE id = @id
     `);

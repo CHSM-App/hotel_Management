@@ -1,7 +1,7 @@
 const crypto = require('crypto');
 const { getPool, sql } = require('../../config/connection');
 const { ApiError } = require('../../middleware/errorHandler');
-const { customerKey } = require('../orders/customerTag');
+const { customerKey, customerKeySql } = require('../orders/customerTag');
 
 // The token goes in a QR that gets printed once and stuck to a table, so it
 // has to survive being scanned by anything and never be guessable by counting.
@@ -252,7 +252,56 @@ async function deleteTable(lodgeId, tableId) {
     .query('DELETE FROM dbo.dining_tables WHERE id = @tableId');
 }
 
+// Guests change seats: their unbilled orders, restaurant and bar, follow them to another
+// table. customerTag null moves everyone at the table. One batch, so all or nothing.
+async function moveOrders(lodgeId, fromId, toId, customerTag) {
+  if (fromId === toId) throw new ApiError('Choose a different table.', 400);
+  const pool = await getPool();
+  const request = pool
+    .request()
+    .input('lodgeId', sql.BigInt, lodgeId)
+    .input('from', sql.BigInt, fromId)
+    .input('to', sql.BigInt, toId)
+    .input('all', sql.Bit, customerTag == null)
+    .input('key', sql.NVarChar, customerKey(customerTag));
+
+  const target = await request.query(`
+    SELECT t.id,
+      CASE WHEN EXISTS (SELECT 1 FROM dbo.food_orders o WHERE o.table_id = @to AND o.source = 'TABLE' AND o.status <> 'CANCELLED' AND o.invoice_id IS NULL AND o.on_room_bill = 0 AND o.bar_order_id IS NULL)
+        OR EXISTS (SELECT 1 FROM dbo.bar_orders b WHERE b.table_id = @to AND b.source = 'TABLE' AND b.status = 'OPEN' AND b.on_room_bill = 0)
+      THEN 1 ELSE 0 END AS busy
+    FROM dbo.dining_tables t
+    JOIN dbo.dining_tables f ON f.id = @from AND f.lodge_id = t.lodge_id AND f.area = t.area
+    WHERE t.id = @to AND t.lodge_id = @lodgeId AND t.is_active = 1
+  `);
+  if (!target.recordset.length) throw new ApiError('Table not found.', 404);
+  // One table, one order: never move onto a table that already has one.
+  if (target.recordset[0].busy) throw new ApiError('That table already has an order.', 409);
+
+  const result = await request.query(`
+    SET XACT_ABORT ON;
+    DECLARE @moved INT;
+    BEGIN TRANSACTION;
+    UPDATE o SET table_id = @to FROM dbo.food_orders o
+    WHERE o.lodge_id = @lodgeId AND o.table_id = @from AND o.source = 'TABLE' AND o.status <> 'CANCELLED'
+      AND o.invoice_id IS NULL AND o.on_room_bill = 0
+      AND (o.bar_order_id IS NULL OR EXISTS (SELECT 1 FROM dbo.bar_orders b WHERE b.id = o.bar_order_id AND b.status = 'OPEN' AND b.on_room_bill = 0))
+      AND (@all = 1 OR ${customerKeySql('o.customer_tag')} = @key);
+    SET @moved = @@ROWCOUNT;
+    UPDATE dbo.bar_orders SET table_id = @to
+    WHERE lodge_id = @lodgeId AND table_id = @from AND source = 'TABLE' AND status = 'OPEN' AND on_room_bill = 0
+      AND (@all = 1 OR ${customerKeySql('customer_tag')} = @key);
+    SET @moved = @moved + @@ROWCOUNT;
+    COMMIT TRANSACTION;
+    SELECT @moved AS moved;
+  `);
+  const { moved } = result.recordset[0];
+  if (!moved) throw new ApiError('There is no unbilled order to move.', 409);
+  return { moved };
+}
+
 module.exports = {
+  moveOrders,
   setTablePosition,
   listTables,
   listOpenCustomers,

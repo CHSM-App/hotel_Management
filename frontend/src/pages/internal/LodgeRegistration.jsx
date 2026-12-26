@@ -59,6 +59,7 @@ const initialForm = {
   hasHousekeeping: false,
   hasLaundry: false,
   hasBar: false,
+  hasLedgers: false,
   isGstRegistered: false,
   gstin: '',
   isSpecifiedPremises: false,
@@ -137,8 +138,9 @@ export default function LodgeRegistration() {
       hasHousekeeping: form.hasHousekeeping && (baseCapabilities.hasRooms || form.hasEvents),
       hasLaundry: form.hasLaundry && (baseCapabilities.hasRooms || form.hasEvents),
       hasBar: form.hasBar,
+      hasLedgers: form.hasLedgers,
     }),
-    [baseCapabilities, form.hasEvents, form.hasAssets, form.hasExpenses, form.hasOtherServices, form.hasHousekeeping, form.hasLaundry, form.hasBar]
+    [baseCapabilities, form.hasEvents, form.hasAssets, form.hasExpenses, form.hasOtherServices, form.hasHousekeeping, form.hasLaundry, form.hasBar, form.hasLedgers]
   );
 
   const includedFeatures = useMemo(() => featuresForCapabilities(capabilities), [capabilities]);
@@ -161,6 +163,7 @@ export default function LodgeRegistration() {
     { key: 'housekeeping', formKey: 'hasHousekeeping', feature: FEATURES.find((f) => f.key === 'housekeeping'), needsRooms: true, orEvents: true },
     { key: 'laundry', formKey: 'hasLaundry', feature: FEATURES.find((f) => f.key === 'laundry'), needsRooms: true, orEvents: true },
     { key: 'barMenu', formKey: 'hasBar', feature: FEATURES.find((f) => f.key === 'barMenu') },
+    { key: 'ledgers', formKey: 'hasLedgers', feature: { title: 'Ledgers & accounts', description: 'Double-entry books: sales, customers, advances, OTA, staff, expenses, suppliers, taxes, cash and bank, trial balance and profit & loss.' } },
   ];
   const baseFeatures = FEATURES.filter((f) => !ADDONS.some((a) => a.key === f.key));
 
@@ -234,6 +237,7 @@ export default function LodgeRegistration() {
       caps.hasHousekeeping = Boolean(rest.hasHousekeeping) && (caps.hasRooms || caps.hasEvents);
       caps.hasLaundry = Boolean(rest.hasLaundry) && (caps.hasRooms || caps.hasEvents);
       caps.hasBar = Boolean(rest.hasBar);
+      caps.hasLedgers = Boolean(rest.hasLedgers);
       const payload = {
         ...rest,
         ...caps,
