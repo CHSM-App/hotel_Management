@@ -240,7 +240,7 @@ class _FakeBookings implements BookingRepository {
   Future<List<BookingEdit>> bookingEdits(int id) async => const [];
 
   @override
-  Future<void> extendOverstay(int id, int roomId) async {}
+  Future<void> extendOverstay(int id, int roomId, String checkOutDate) async {}
 
   @override
   Future<Booking> checkOut(int id, Map<String, dynamic> body) async =>

@@ -5,11 +5,11 @@ import '../../domain/models/booking.dart';
 import '../../domain/models/invoice.dart';
 import '../../domain/models/overstay.dart';
 import '../../presentation/providers/view_model_provider.dart';
-import '../../widgets/format.dart';
 import '../billing/issue_bill_screen.dart';
 import '../theme.dart';
 import 'cancel_booking_sheet.dart';
 import 'check_in_sheet.dart';
+import 'overstay_dialog.dart';
 
 /// Check in, check out, or cancel a stay — the three moves the register and
 /// the tape chart both offer on a booking, kept in one place so a dialog's
@@ -150,7 +150,8 @@ class BookingActions {
       _say(ref.read(bookingViewModelProvider).error ?? 'Could not check out.');
       return false;
     }
-    if (!await _resolveOverstay(overstay, bookingId, null) || !context.mounted) return false;
+    final late = await _resolveOverstay(overstay, bookingId, null);
+    if (late == null || !context.mounted) return false;
 
     // The guest is still checked in. The server no longer lets a stay end on
     // its own (a stay could read "checked out" with nothing collected), so the
@@ -158,7 +159,7 @@ class BookingActions {
     final navigator = Navigator.of(context);
     await ref.read(billingViewModelProvider.notifier).open(
       _stayFor(booking),
-      settle: const BillSettle(),
+      settle: BillSettle(roomCheckOutTimes: late.times),
     );
     await navigator.push(MaterialPageRoute(builder: (_) => const IssueBillScreen()));
     if (!context.mounted) return false;
@@ -206,14 +207,15 @@ class BookingActions {
       _say(ref.read(bookingViewModelProvider).error ?? 'Could not check out this room.');
       return false;
     }
-    if (!await _resolveOverstay(overstay, bookingId, roomId) || !context.mounted) return false;
+    final late = await _resolveOverstay(overstay, bookingId, roomId);
+    if (late == null || !context.mounted) return false;
 
     // Same settlement as the whole stay, scoped to this one room: it pays for
     // its own nights and leaves; the bill itself comes with the last room.
     final navigator = Navigator.of(context);
     await ref.read(billingViewModelProvider.notifier).open(
       _stayFor(booking),
-      settle: BillSettle(roomId: roomId),
+      settle: BillSettle(roomId: roomId, roomCheckOutTimes: late.times),
     );
     await navigator.push(MaterialPageRoute(builder: (_) => const IssueBillScreen()));
     if (!context.mounted) return false;
@@ -227,46 +229,39 @@ class BookingActions {
     return false;
   }
 
-  /// A guest who stayed past the booked nights: ask whether to bill the extra
-  /// nights. Yes moves the room's check-out to today on the server; No leaves
-  /// the stay as booked. False = backed out (or the server refused, e.g. the
-  /// room is booked); true = carry on to the bill.
-  Future<bool> _resolveOverstay(Overstay late, int bookingId, int? roomId) async {
-    if (late.overstayNights <= 0) return true;
-    final n = late.overstayNights;
-    String nights(int k) => '$k night${k == 1 ? '' : 's'}';
-    final out = late.checkOutDate == null ? 'the booked date' : formatIsoDate(late.checkOutDate);
-    final today = late.today == null ? 'today' : formatIsoDate(late.today);
-    final answer = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Guest stayed longer than booked'),
-        content: Text(
-          'The guest in Room ${late.roomNumber ?? ''} was due to check out on $out but is still in the room.\n\n'
-          'Booked stay: ${nights(late.plannedNights)}\n'
-          'Extra nights stayed: ${nights(n)} ($out → $today)\n'
-          'Extra charge: ≈ ${formatPrice(late.overstayAmount)}'
-          '${late.lastNightRate > 0 ? ' (${nights(n)} × ${formatPrice(late.lastNightRate)}, the last night’s rate)' : ''}'
-          '${late.conflictGuest != null ? '\n\nThis room is booked from ${formatIsoDate(late.conflictFrom)} (${late.conflictGuest}). Adding the nights is refused until that booking is moved.' : ''}'
-          '\n\n• Yes, add ${nights(n)} — the check-out date moves to today and the bill is for all ${nights(late.plannedNights + n)}.'
-          '\n• No, bill as booked — the bill is for the ${nights(late.plannedNights)} booked only; the extra nights are not charged.',
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Back')),
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('No, bill as booked')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text('Yes, add ${nights(n)}')),
-        ],
-      ),
-    );
-    if (answer == null || !context.mounted) return false;
-    if (!answer) return true;
-    final vm = ref.read(bookingViewModelProvider.notifier);
-    final rid = roomId ?? late.roomId;
-    if (rid == null || !await vm.extendOverstay(bookingId, rid)) {
-      if (context.mounted) _say(ref.read(bookingViewModelProvider).error ?? 'Could not add the extra nights.');
-      return false;
+  /// A guest who stayed past the booked nights: ask when they actually left and
+  /// whether to bill the extra nights. Yes moves the room's check-out to that
+  /// date on the server; No leaves the stay as booked. Null = backed out (or the
+  /// server refused, e.g. the room is booked); otherwise carry on to the bill,
+  /// with the departures to record when the guest left before today.
+  Future<({Map<String, String>? times})?> _resolveOverstay(
+    Overstay late,
+    int bookingId,
+    int? roomId,
+  ) async {
+    if (late.overstayNights <= 0) return (times: null);
+    final booked = DateTime.tryParse(late.checkOutDate ?? '');
+    final today = DateTime.tryParse(late.today ?? '');
+    if (booked == null || today == null) {
+      _say('Could not check out.');
+      return null;
     }
-    return true;
+    final answer = await showDialog<OverstayAnswer>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => OverstayDialog(late: late, booked: booked, today: today),
+    );
+    if (answer == null || !context.mounted) return null;
+    final rid = roomId ?? late.roomId;
+    if (answer.addNights) {
+      final vm = ref.read(bookingViewModelProvider.notifier);
+      if (rid == null || !await vm.extendOverstay(bookingId, rid, answer.leftOn)) {
+        if (context.mounted) _say(ref.read(bookingViewModelProvider).error ?? 'Could not add the extra nights.');
+        return null;
+      }
+    }
+    final leftAt = answer.leftAt;
+    return (times: rid == null || leftAt == null ? null : {'$rid': leftAt});
   }
 
   void _say(String message) => ScaffoldMessenger.of(context).showSnackBar(

@@ -143,7 +143,8 @@ class BookingUsecase {
 
   Future<Booking> checkOut(int id) => repository.checkOut(id, {});
 
-  Future<void> extendOverstay(int id, int roomId) => repository.extendOverstay(id, roomId);
+  Future<void> extendOverstay(int id, int roomId, String checkOutDate) =>
+      repository.extendOverstay(id, roomId, checkOutDate);
 
   /// One room of a multi-room stay, on its own.
   Future<Overstay> roomOverstay(int id, int roomId) =>

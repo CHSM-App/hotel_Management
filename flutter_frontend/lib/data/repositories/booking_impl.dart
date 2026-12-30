@@ -288,7 +288,8 @@ class BookingImpl implements BookingRepository {
   );
 
   @override
-  Future<void> extendOverstay(int id, int roomId) => api.extendOverstay(id, roomId);
+  Future<void> extendOverstay(int id, int roomId, String checkOutDate) =>
+      api.extendOverstay(id, roomId, checkOutDate);
 
   @override
   Future<Booking> checkOut(int id, Map<String, dynamic> body) =>

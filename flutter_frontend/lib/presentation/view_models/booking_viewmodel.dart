@@ -836,13 +836,13 @@ class BookingViewModel extends StateNotifier<BookingState> {
     }
   }
 
-  /// Bill the overstay's extra nights (room check-out moves to today). False on
+  /// Bill the overstay's extra nights (room check-out moves to [checkOutDate]). False on
   /// failure — e.g. the room is already booked by someone else — with the
   /// server's reason in [state.error].
-  Future<bool> extendOverstay(int bookingId, int roomId) async {
+  Future<bool> extendOverstay(int bookingId, int roomId, String checkOutDate) async {
     state = state.copyWith(clearError: true);
     try {
-      await usecase.extendOverstay(bookingId, roomId);
+      await usecase.extendOverstay(bookingId, roomId, checkOutDate);
       await loadChart();
       return true;
     } catch (e) {

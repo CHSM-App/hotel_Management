@@ -445,7 +445,11 @@ class BillPreview {
 class BillSettle {
   final int? roomId;
 
-  const BillSettle({this.roomId});
+  /// Departures earlier than now, by room id (ISO instants) — a forgotten
+  /// checkout being closed late.
+  final Map<String, String>? roomCheckOutTimes;
+
+  const BillSettle({this.roomId, this.roomCheckOutTimes});
 }
 
 /// What `settle-checkout` answers: the bill, or — when other rooms are still

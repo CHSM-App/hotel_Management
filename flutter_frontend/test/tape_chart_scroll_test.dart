@@ -146,7 +146,7 @@ class _FakeBookingRepository implements BookingRepository {
   Future<List<BookingEdit>> bookingEdits(int id) async => const [];
 
   @override
-  Future<void> extendOverstay(int id, int roomId) => throw UnimplementedError();
+  Future<void> extendOverstay(int id, int roomId, String checkOutDate) => throw UnimplementedError();
 
   @override
   Future<Booking> checkOut(int id, Map<String, dynamic> body) =>

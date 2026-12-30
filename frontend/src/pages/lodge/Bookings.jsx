@@ -3291,6 +3291,8 @@ export default function Bookings({
   // so only the first room went and the rest were dropped.
   const checkOutQueueRef = useRef([]);
   const checkOutAllRef = useRef(false);
+  // Departures earlier than now picked in the overstay prompt, by room id.
+  const checkOutTimesRef = useRef({});
   // The settlement step a cancellation goes through: null until "Cancel
   // booking" is pressed, then the answers being typed — how much of the
   // advance goes back, and why the stay fell through. What is not refunded is
@@ -3834,13 +3836,23 @@ export default function Bookings({
   // The overstay prompt's answer. Yes: the room's check-out date moves to today
   // on the server (extra nights re-priced as room nights), then checkout goes on.
   // No: nothing changes, the bill stays as booked.
-  const answerOverstay = async (billNights) => {
+  const answerOverstay = async (billNights, leftOn, leftTime) => {
     const o = overstay;
     setActionError('');
     setActionSubmitting(true);
     try {
       if (billNights) {
-        await apiPatch(`/bookings/${selectedBookingId}/rooms/${o.roomId}/extend-overstay`, {}, { token });
+        await apiPatch(
+          `/bookings/${selectedBookingId}/rooms/${o.roomId}/extend-overstay`,
+          { checkOutDate: leftOn },
+          { token }
+        );
+      }
+      // No time means "left just now": the server stamps it when the bill settles.
+      if (leftTime) {
+        checkOutTimesRef.current[o.roomId] = `${leftOn}T${leftTime}+05:30`;
+      } else {
+        delete checkOutTimesRef.current[o.roomId];
       }
       setOverstay(null);
       await openCheckOut(checkOutRoomId, true);
@@ -3853,6 +3865,7 @@ export default function Bookings({
   // Each room is asked about on its own: it has its own dates, so an overstay on
   // one is no answer for the others.
   const openCheckOutAll = () => {
+    checkOutTimesRef.current = {};
     const ids = (bookingDetail?.rooms ?? []).filter((r) => r.status === 'CHECKED_IN').map((r) => r.roomId);
     if (ids.length <= 1) {
       checkOutAllRef.current = false;
@@ -3866,6 +3879,7 @@ export default function Bookings({
 
   // One room on its own: billed and checked out as a single step (see commitCheckOut).
   const openCheckOutRoom = (roomId) => {
+    checkOutTimesRef.current = {};
     checkOutAllRef.current = false;
     checkOutQueueRef.current = [];
     openCheckOut(roomId);
@@ -3893,6 +3907,9 @@ export default function Bookings({
     const wholeStay = checkOutAllRef.current || roomId == null;
     const settle = {
       roomId: wholeStay ? null : roomId,
+      ...(Object.keys(checkOutTimesRef.current).length
+        ? { roomCheckOutTimes: checkOutTimesRef.current }
+        : {}),
       // Runs once the bill is paid and the guest is checked out. A room that left
       // while others stay takes you back to the stay; a finished stay is over.
       onDone: (result) => {
@@ -7221,6 +7238,7 @@ export default function Bookings({
 
       {overstay && (
         <OverstayDialog
+          key={overstay.roomId}
           data={overstay}
           submitting={actionSubmitting}
           error={actionError}
@@ -8111,66 +8129,119 @@ function VehicleEditor({ vehicles, onAdd, onRemove, onUpdate, idPrefix, fieldErr
 
 // Shown at checkout when the guest has stayed past the booked nights.
 function OverstayDialog({ data, submitting, error, onCancel, onAnswer }) {
-  const total = data.plannedNights + data.overstayNights;
+  const [leftOn, setLeftOn] = useState(data.today);
+  // 0 when the guest left on the booked day; also 0 while the field is blank.
+  const extra = leftOn ? Math.round((new Date(leftOn) - new Date(data.checkOutDate)) / 86400000) : 0;
+  // null until typed: the property's check-out time for an earlier day, now for today.
+  const [time, setTime] = useState(null);
+  const nowTime = new Date().toLocaleTimeString('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' });
+  const earlier = leftOn < data.today;
+  const shownTime = time ?? (earlier ? data.checkOutTime.slice(0, 5) : nowTime);
+  const future = leftOn === data.today && shownTime > nowTime;
+  const valid = leftOn >= data.checkOutDate && leftOn <= data.today && shownTime !== '' && !future;
+  const leftTime = earlier || time != null ? shownTime : null;
+  // Whether the extra nights go on the bill. Only a choice when there are any.
+  const [addNights, setAddNights] = useState(true);
+  const adding = extra > 0 && addNights;
+  const total = data.plannedNights + extra;
   const nights = (n) => `${n} night${n === 1 ? '' : 's'}`;
   return (
-    <div className="glass-backdrop bookings-panel__backdrop" onClick={() => !submitting && onCancel()}>
+    <div className="glass-backdrop bookings-panel__backdrop">
       <div
         className="glass-panel bookings-panel__modal late-modal"
         role="dialog"
         aria-modal="true"
         aria-labelledby="overstayTitle"
-        onClick={(e) => e.stopPropagation()}
       >
-        <h3 id="overstayTitle">Guest stayed longer than booked</h3>
+        <div className="late-modal__head">
+          <h3 id="overstayTitle">Guest did not check out on time</h3>
+          <button
+            type="button"
+            className="bookings-panel__close"
+            onClick={onCancel}
+            disabled={submitting}
+            aria-label="Close"
+            title="Close"
+          >
+            ×
+          </button>
+        </div>
         <p className="late-modal__lead">
-          The guest in Room <strong>{data.roomNumber}</strong> was due to check out on{' '}
-          <strong>{formatDateLong(data.checkOutDate)}</strong> but is still in the room.
+          Room {data.roomNumber} · booked for {nights(data.plannedNights)} · checkout was {formatDateLong(data.checkOutDate)}
         </p>
-        <dl className="late-modal__facts">
-          <dt>Booked stay</dt>
-          <dd>{nights(data.plannedNights)}</dd>
-          <dt>Extra nights stayed</dt>
-          <dd>
-            {nights(data.overstayNights)} ({formatDateLong(data.checkOutDate)} → {formatDateLong(data.today)})
-          </dd>
-          <dt>Extra charge</dt>
-          <dd>
-            ≈ {formatPrice(data.overstayAmount)}
-            {data.lastNightRate > 0 && (
-              <span className="late-modal__facts-note">
-                {' '}
-                ({nights(data.overstayNights)} × {formatPrice(data.lastNightRate)}, the last night’s rate)
+
+        <div className="late-modal__when">
+          <label>
+            <span>Checkout date</span>
+            <input
+              type="date"
+              value={leftOn}
+              min={data.checkOutDate}
+              max={data.today}
+              onChange={(e) => {
+                setLeftOn(e.target.value);
+                setTime(null);
+              }}
+              disabled={submitting}
+            />
+          </label>
+          <label>
+            <span>Checkout time</span>
+            <input type="time" value={shownTime} onChange={(e) => setTime(e.target.value)} disabled={submitting} />
+          </label>
+        </div>
+        {future && <p className="late-modal__warn" role="alert">This time is still to come. Enter an earlier time.</p>}
+
+        {valid && extra > 0 && (
+          <fieldset className="late-modal__choices" disabled={submitting}>
+            <legend>How many nights to charge?</legend>
+            <label className="late-modal__choice">
+              <input type="radio" name="overstayBill" checked={addNights} onChange={() => setAddNights(true)} />
+              <span>
+                <strong>Charge {extra} extra night{extra === 1 ? '' : 's'}</strong>
+                <small>
+                  Total {nights(total)}, up to {formatDateLong(leftOn)}
+                </small>
               </span>
-            )}
-          </dd>
-        </dl>
-        {data.overstayConflict && (
+              <span className="late-modal__price">
+                +{formatPrice(extra * data.lastNightRate)}
+                <small>
+                  about {extra} × {formatPrice(data.lastNightRate)}
+                </small>
+              </span>
+            </label>
+            <label className="late-modal__choice">
+              <input type="radio" name="overstayBill" checked={!addNights} onChange={() => setAddNights(false)} />
+              <span>
+                <strong>Charge booked nights only</strong>
+                <small>{nights(data.plannedNights)}, no extra charge</small>
+              </span>
+              <span className="late-modal__price">{formatPrice(0)}</span>
+            </label>
+          </fieldset>
+        )}
+        {valid && extra === 0 && (
+          <p className="late-modal__note">Checkout is on the booked date. The bill is for {nights(data.plannedNights)}.</p>
+        )}
+
+        {data.overstayConflict && adding && (
           <div className="form-banner form-banner--error">
-            This room is booked from {formatDateLong(data.overstayConflict.checkInDate)} (
-            {data.overstayConflict.guestName}). Adding the nights will be refused until that booking is moved.
+            This room is booked for another guest from {formatDateLong(data.overstayConflict.checkInDate)} (
+            {data.overstayConflict.guestName}). Move that booking first to charge these nights.
           </div>
         )}
-        <ul className="late-modal__choices">
-          <li>
-            <strong>Yes, add {nights(data.overstayNights)}</strong> — the check-out date moves to today and the
-            bill is for all {nights(total)}.
-          </li>
-          <li>
-            <strong>No, bill as booked</strong> — the bill is for the {nights(data.plannedNights)} booked only;
-            the extra nights are not charged.
-          </li>
-        </ul>
         {error && <div className="form-banner form-banner--error">{error}</div>}
         <div className="bookings-panel__actions late-modal__actions">
           <button type="button" className="btn-secondary" onClick={onCancel} disabled={submitting}>
             Back
           </button>
-          <button type="button" className="btn-secondary" onClick={() => onAnswer(false)} disabled={submitting}>
-            No, bill as booked
-          </button>
-          <button type="button" className="btn-accent" onClick={() => onAnswer(true)} disabled={submitting}>
-            {submitting ? 'Working…' : `Yes, add ${data.overstayNights} night${data.overstayNights === 1 ? '' : 's'}`}
+          <button
+            type="button"
+            className="btn-accent"
+            onClick={() => onAnswer(adding, leftOn, leftTime)}
+            disabled={submitting || !valid}
+          >
+            {submitting ? 'Working…' : 'Make bill'}
           </button>
         </div>
       </div>

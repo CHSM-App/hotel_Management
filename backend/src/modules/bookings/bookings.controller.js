@@ -660,14 +660,20 @@ async function getOverstayHandler(req, res, next) {
   }
 }
 
-// Overstay checkout, "bill the extra nights": sets the room's check-out to today.
+// Overstay checkout, "bill the extra nights": sets the room's check-out to the
+// given date, or today when none is sent.
 async function extendOverstayHandler(req, res, next) {
   try {
+    const checkOutDate = req.body?.checkOutDate ?? null;
+    if (checkOutDate !== null && !DATE_RE.test(checkOutDate)) {
+      throw new ApiError('Enter the check-out date as YYYY-MM-DD.', 400);
+    }
     const { editLog, ...booking } = await bookingsService.extendOverstayToToday(
       req.user.lodgeId,
       Number(req.params.id),
       Number(req.params.roomId),
-      req.user.sub
+      req.user.sub,
+      checkOutDate
     );
     res.locals.editLog = editLog; // read by middleware/bookingEditLog.js
     res.json({ booking });

@@ -628,6 +628,8 @@ class BillingViewModel extends StateNotifier<BillingState> {
         // (an order added from the kitchen meanwhile) instead of settling it
         // for the wrong amount.
         if (settle != null) 'expectedDue': state.balanceDue > 0 ? state.balanceDue : 0,
+        if (settle?.roomCheckOutTimes != null)
+          'roomCheckOutTimes': settle!.roomCheckOutTimes,
       };
 
       if (settle != null) {

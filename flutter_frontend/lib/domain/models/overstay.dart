@@ -19,6 +19,9 @@ class Overstay {
   /// the rate the extra nights are priced at (the stay's last night).
   final String? checkOutDate;
   final String? today;
+
+  /// The property's check-out time, HH:MM:SS.
+  final String? checkOutTime;
   final num lastNightRate;
 
   /// Whole nights stayed past the booked check-out (0 = no overstay), what they
@@ -36,6 +39,7 @@ class Overstay {
     this.plannedNights = 0,
     this.checkOutDate,
     this.today,
+    this.checkOutTime,
     this.lastNightRate = 0,
     this.overstayNights = 0,
     this.overstayAmount = 0,
@@ -51,6 +55,7 @@ class Overstay {
     plannedNights: asInt(json['plannedNights']),
     checkOutDate: asStringOrNull(json['checkOutDate']),
     today: asStringOrNull(json['today']),
+    checkOutTime: asStringOrNull(json['checkOutTime']),
     lastNightRate: asNum(json['lastNightRate']),
     overstayNights: asInt(json['overstayNights']),
     overstayAmount: asNum(json['overstayAmount']),

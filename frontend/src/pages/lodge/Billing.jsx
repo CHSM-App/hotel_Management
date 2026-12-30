@@ -1196,6 +1196,7 @@ export default function Billing({ lodge, billNowBookingId = null, billNowEventId
           // What the screen showed, so the server can refuse a bill that moved
           // (an order added) rather than settle it for the wrong amount.
           ...(settleReq ? { expectedDue: Math.max(0, balanceDue) } : {}),
+          ...(settleReq?.roomCheckOutTimes ? { roomCheckOutTimes: settleReq.roomCheckOutTimes } : {}),
           ...(billTarget.kind === 'SERVICE' ? { usageIds: billTarget.usageIds } : {}),
           collectedAmount: collected,
           ...(collected > 0 ? { paymentMethod } : {}),

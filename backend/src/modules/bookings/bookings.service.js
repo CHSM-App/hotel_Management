@@ -3234,11 +3234,11 @@ async function sendOverstayPushes() {
 }
 
 // "Yes, bill the overstay nights": moves ONE checked-in room's check-out date to
-// today so the extra nights price as ordinary room nights (via updateBooking's
+// the day the guest left (today unless the desk says earlier) so the extra nights price as ordinary room nights (via updateBooking's
 // reconcile + re-price + overlap check). Other rooms are passed through as they
 // are, since a rooms list leaves out = removes. Throws the usual overlap 409 if
 // a later booking already holds those nights; the desk then resolves that first.
-async function extendOverstayToToday(lodgeId, bookingId, roomId, userId = null) {
+async function extendOverstayToToday(lodgeId, bookingId, roomId, userId = null, checkOutDate = null) {
   const pool = await getPool();
   const today = todayIsoIST();
   const rows = (
@@ -3255,7 +3255,12 @@ async function extendOverstayToToday(lodgeId, bookingId, roomId, userId = null) 
   ).recordset;
   const target = rows.find((r) => Number(r.room_id) === Number(roomId) && r.status === 'CHECKED_IN');
   if (!target) throw new ApiError('That room is not checked in.', 409);
-  if (toIsoDate(target.check_out_date) >= today) throw new ApiError('This stay is not overstaying.', 409);
+  const booked = toIsoDate(target.check_out_date);
+  if (booked >= today) throw new ApiError('This stay is not overstaying.', 409);
+  const leftOn = checkOutDate ?? today;
+  if (leftOn <= booked || leftOn > today) {
+    throw new ApiError('Pick a date after the booked check-out and no later than today.', 400);
+  }
   return updateBooking(
     lodgeId,
     bookingId,
@@ -3263,7 +3268,7 @@ async function extendOverstayToToday(lodgeId, bookingId, roomId, userId = null) 
       rooms: rows.map((r) => ({
         bookingRoomId: Number(r.id),
         roomId: Number(r.room_id),
-        ...(r === target ? { checkOutDate: today } : {}),
+        ...(r === target ? { checkOutDate: leftOn } : {}),
       })),
     },
     userId,

@@ -83,6 +83,9 @@ const issueInvoiceSchema = z
     // the controller (bookings/clientTime.js).
     checkedOutAt: z.string().trim().max(40).optional(),
     invoiceAt: z.string().trim().max(40).optional(),
+    // A forgotten checkout being closed late: when each room (by room id) was
+    // really left. Unlike checkedOutAt it does not backdate the bill.
+    roomCheckOutTimes: z.record(z.string(), z.string().trim().max(40)).optional(),
   })
   // A method, or lines, or nothing collected at all. The middle case is the one
   // this had to grow: without it every lines-only settlement is refused for a

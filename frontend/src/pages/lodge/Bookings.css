@@ -1363,63 +1363,124 @@
   max-width: 460px;
 }
 
-.late-modal__lead {
-  margin: 0 0 18px;
-  font-size: 16.5px;
-  line-height: 1.5;
-  color: var(--ink);
+.late-modal__head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
 }
 
-.late-modal__facts {
+.late-modal .late-modal__lead {
+  margin: -12px 0 18px;
+  font-size: 13.5px;
+  color: var(--text-muted);
+}
+
+.late-modal__when {
   display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 6px 16px;
-  margin: 0 0 16px;
-  padding: 10px 12px;
-  border-radius: 10px;
-  background: var(--paper);
-  box-shadow: var(--shadow-inset);
+  grid-template-columns: 1.3fr 1fr;
+  gap: 12px;
+}
+
+.late-modal__when label {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.late-modal__when input {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 12px;
   font-size: 14px;
 }
 
-.late-modal__facts dt {
-  color: var(--text-muted);
-}
-
-.late-modal__facts dd {
-  margin: 0;
-  font-weight: 600;
-  color: var(--ink);
-}
-
-.late-modal__facts-note {
-  font-weight: 400;
-  color: var(--text-muted);
+.late-modal__warn {
+  margin: 6px 0 0;
   font-size: 12.5px;
+  color: var(--danger);
+}
+
+.late-modal__note {
+  margin: 16px 0 0;
+  font-size: 13.5px;
+  color: var(--text);
 }
 
 .late-modal__choices {
-  margin: 0;
-  padding-left: 18px;
-  font-size: 13px;
-  line-height: 1.5;
-  color: var(--text-muted);
+  display: grid;
+  gap: 8px;
+  margin: 18px 0 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
 }
 
-.late-modal__choices strong {
+.late-modal__choices legend {
+  margin-bottom: 8px;
+  padding: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.late-modal__choice {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  cursor: pointer;
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+
+.late-modal__choice:has(input:checked) {
+  border-color: var(--brand);
+  background: var(--brand-wash);
+}
+
+.late-modal__choice:has(input:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.late-modal__choice input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--brand);
+}
+
+.late-modal__choice strong {
+  display: block;
+  font-size: 14.5px;
   color: var(--ink);
 }
 
-.late-modal__help {
-  margin: 6px 0 0;
-  font-size: 12.5px;
-  line-height: 1.4;
-  color: var(--text-muted);
+.late-modal__choice small {
+  display: block;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--text);
+}
+
+.late-modal__price {
+  text-align: right;
+  font-size: 15px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
 }
 
 .late-modal__actions {
-  margin-top: 18px;
-  flex-wrap: wrap;
+  justify-content: space-between;
+  margin-top: 20px;
 }
 
 /* ------------------------------------------------- booking form: closing

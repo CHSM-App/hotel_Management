@@ -109,8 +109,9 @@ abstract class BookingRepository {
 
   Future<Booking> checkOut(int id, Map<String, dynamic> body);
 
-  /// Bill an overstay's extra nights: the room's check-out moves to today.
-  Future<void> extendOverstay(int id, int roomId);
+  /// Bill an overstay's extra nights: the room's check-out moves to
+  /// [checkOutDate] (YYYY-MM-DD).
+  Future<void> extendOverstay(int id, int roomId, String checkOutDate);
 
   /// One room of a multi-room stay, checked out on its own while the rest
   /// stay in.

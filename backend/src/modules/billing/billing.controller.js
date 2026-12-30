@@ -117,10 +117,16 @@ async function settleCheckoutHandler(req, res, next) {
     const checkedOutAt = parseClientTime(parsed.data.checkedOutAt, 'The check-out time');
     let invoiceAt = parseClientTime(parsed.data.invoiceAt, 'The bill time') ?? checkedOutAt;
     if (checkedOutAt && invoiceAt && invoiceAt < checkedOutAt) invoiceAt = checkedOutAt;
+    const roomTimes = parsed.data.roomCheckOutTimes;
+    const departures = roomTimes
+      ? Object.fromEntries(
+          Object.entries(roomTimes).map(([id, at]) => [id, parseClientTime(at, 'The check-out time')])
+        )
+      : checkedOutAt;
     const warnings = [];
     const data = {
       ...parsed.data,
-      checkedOutAt,
+      checkedOutAt: departures,
       invoiceAt,
       offlineReplay: req.get('X-Offline-Replay') === '1',
       warnings,
@@ -132,7 +138,7 @@ async function settleCheckoutHandler(req, res, next) {
         : {
             mode: 'FINAL',
             invoice: await billingService.issueInvoice(req.user.lodgeId, req.user.sub, bookingId, data, {
-              settle: { lateCharge: 0, checkedOutAt, invoiceAt },
+              settle: { lateCharge: 0, checkedOutAt: departures, invoiceAt },
             }),
           };
     logChanges(

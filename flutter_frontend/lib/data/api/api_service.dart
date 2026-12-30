@@ -575,8 +575,11 @@ class ApiService {
 
   /// "Yes, bill the extra nights": moves this overstaying room's check-out to
   /// today (re-priced server-side) so the nights land on the bill.
-  Future<void> extendOverstay(int id, int roomId) async {
-    await _dio.patch('/bookings/$id/rooms/$roomId/extend-overstay', data: {});
+  Future<void> extendOverstay(int id, int roomId, String checkOutDate) async {
+    await _dio.patch(
+      '/bookings/$id/rooms/$roomId/extend-overstay',
+      data: {'checkOutDate': checkOutDate},
+    );
   }
 
   Future<Booking> checkOut(int id, Map<String, dynamic> body) async {

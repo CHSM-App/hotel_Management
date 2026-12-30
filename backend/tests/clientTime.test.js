@@ -34,7 +34,10 @@ test('check-in writes the supplied time and judges the date by it', () => {
 });
 test('settle passes the times through, never billing before departure', () => {
   const c = src('billing/billing.controller.js');
-  assert.match(c, /settle: \{ lateCharge: 0, checkedOutAt, invoiceAt \}/);
+  assert.match(c, /settle: \{ lateCharge: 0, checkedOutAt: departures, invoiceAt \}/);
+  // Per-room departures (a late-closed checkout) never backdate the bill.
+  assert.match(c, /roomTimes\s*\? Object\.fromEntries/);
+  assert.match(c, /invoiceAt = parseClientTime\(parsed\.data\.invoiceAt, 'The bill time'\) \?\? checkedOutAt;/);
   assert.match(c, /invoiceAt < checkedOutAt/);
   assert.match(src('billing/billing.service.js'), /prepareCheckOut\(lodgeId, bookingId, roomId, input\.checkedOutAt/);
 });
