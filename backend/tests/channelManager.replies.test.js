@@ -21,17 +21,21 @@ const bookings = require('../src/modules/bookings/bookings.service');
 const service = require('../src/modules/channelManager/channel.service');
 const { ApiError, errorHandler } = require('../src/middleware/errorHandler');
 
+// Relative to today: the service refuses a check-in in the past or over a year away.
+const day = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
+const [IN, NIGHT_2, OUT] = [day(30), day(31), day(32)];
+
 const payload = (over = {}) => ({
   action: 'book',
   hotelCode: 'HRP',
   channel: 'Goibibo',
   bookingId: 'B-1',
-  checkin: '2026-12-20',
-  checkout: '2026-12-22',
+  checkin: IN,
+  checkout: OUT,
   pah: false,
   amount: { amountAfterTax: 3000, currency: 'INR' },
   guest: { firstName: 'Test', lastName: 'Guest', phone: '9999999999' },
-  rooms: [{ roomCode: 'Deluxe', occupancy: { adults: 2, children: 0 }, prices: [{ date: '2026-12-20', sellRate: 1500 }, { date: '2026-12-21', sellRate: 1500 }] }],
+  rooms: [{ roomCode: 'Deluxe', occupancy: { adults: 2, children: 0 }, prices: [{ date: IN, sellRate: 1500 }, { date: NIGHT_2, sellRate: 1500 }] }],
   ...over,
 });
 
@@ -81,7 +85,7 @@ test('book: a room code with no mapping is a 422 naming it', async () => {
 
 test('book: no free room is a 409', async () => {
   answers = world(mapped);
-  await refused(payload(), 409, 'NO_ROOM', /No free room for Deluxe on 2026-12-20 to 2026-12-22/);
+  await refused(payload(), 409, 'NO_ROOM', new RegExp(`No free room for Deluxe on ${IN} to ${OUT}`));
 });
 
 test('book: success only when the booking was made, and it names the booking', async () => {
@@ -139,7 +143,7 @@ test('cancel: success only when it was cancelled', async () => {
 test('an invalid request is refused before the database is asked anything', async () => {
   let asked = 0;
   answers = () => (asked += 1, []);
-  await assert.rejects(() => service.handleReservation(payload({ checkin: '2026-02-31' })), (err) => err.statusCode === 400 && err.code === 'INVALID_REQUEST' && err.errors.length === 1);
+  await assert.rejects(() => service.handleReservation(payload({ checkin: '2099-02-31' })), (err) => err.statusCode === 400 && err.code === 'INVALID_REQUEST' && err.errors.length === 1);
   assert.strictEqual(asked, 0);
 });
 
