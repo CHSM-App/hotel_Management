@@ -1,0 +1,1 @@
+import{t as e}from"./jsx-runtime-NZYk81nU.js";var t=e();function n({label:e=`required`}){return(0,t.jsxs)(`span`,{className:`field__req`,title:e,children:[(0,t.jsx)(`span`,{"aria-hidden":`true`,children:`*`}),(0,t.jsx)(`span`,{className:`field__req-text`,children:` (${e})`})]})}export{n as t};
